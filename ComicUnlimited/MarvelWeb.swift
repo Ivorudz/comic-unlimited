@@ -123,6 +123,9 @@ struct MarvelQuery: Equatable {
     var series: String
     var number: String
     var year: Int?
+    /// Tapa de Comic Vine, para la pantalla de espera mientras se abre (no se guarda).
+    var cover: URL? = nil
+    var title: String { number.isEmpty ? series : "\(series) #\(number)" }
     var text: String { [series, number].filter { !$0.isEmpty }.joined(separator: " ") }
 
     /// La búsqueda de Marvel Comics ya hecha, en la pestaña de números: /explore?q=…&tab=Issues
@@ -241,6 +244,14 @@ struct MarvelWebScreen: View {
     @State private var hideBrightness: Task<Void, Never>?
     @State private var hideChrome: Task<Void, Never>?
     @State private var rotationLocked = false
+    /// La página de Marvel ya se ve (antes, nuestra pantalla de espera tapa la búsqueda y el inicio de sesión).
+    @State private var revealed = false
+    /// Se destapó a mano, por no encontrarlo o por tardar: no se vuelve a tapar.
+    @State private var stayRevealed = false
+    /// Mostrar las barras del lector de Marvel (de entrada se esconden y quedan solo las nuestras).
+    @AppStorage(MarvelWebModel.showTheirBarsKey) private var showTheirBars = false
+    /// Veces que se volvió al lector después de iniciar sesión (como mucho 3).
+    @State private var viewerReturns = 0
     private var links: MarvelLinks { MarvelLinks.shared }
     private var searchText: String { query.text }
     /// Estás leyendo (lector de Marvel): la pantalla se comporta como nuestro lector.
@@ -250,7 +261,7 @@ struct MarvelWebScreen: View {
         ZStack(alignment: .top) {
             MarvelWebView(model: model, start: startURL,
                           autoQuery: links.id(forCV: cvID) == nil ? query : nil)
-                .padding(.top, reading ? 0 : 52)
+                .padding(.top, reading || !revealed ? 0 : 52)
                 .ignoresSafeArea(edges: reading ? .all : .bottom)
 
             if reading {
@@ -271,8 +282,16 @@ struct MarvelWebScreen: View {
                 }
             }
 
-            if !reading || model.showChrome {
+            if revealed && (!reading || model.showChrome) {
                 topBar.transition(.opacity)
+            }
+
+            if !revealed {
+                MarvelLoadingCover(query: query, status: coverStatus,
+                                   onClose: { dismiss() },
+                                   onShowPage: { stayRevealed = true; reveal() })
+                    .transition(.opacity)
+                    .zIndex(1)
             }
         }
         .background(Color.black.ignoresSafeArea())
@@ -299,19 +318,51 @@ struct MarvelWebScreen: View {
                 )
             }
         }
-        .statusBarHidden(reading && !model.showChrome)
+        .statusBarHidden(revealed && reading && !model.showChrome)
         .onChange(of: reading) { _, now in
-            // Al entrar al lector se ven los controles un momento y después se esconden (tocá el medio para verlos).
+            // Al entrar al lector se ven los controles un momento y después se esconden.
+            // Después quedan como los dejes: tocá el medio para mostrarlos u ocultarlos.
             model.showChrome = true
-            if now { scheduleHideChrome() }
+            if now && revealed { scheduleHideChrome() }
         }
-        .onChange(of: model.showChrome) { _, shown in if shown && reading { scheduleHideChrome() } }
+        .task(id: "\(reading)|\(model.loading)") {
+            // Llegó al lector y terminó de cargar: se saca la pantalla de espera.
+            guard !revealed, reading, !model.loading else { return }
+            try? await Task.sleep(for: .milliseconds(1200))
+            if !Task.isCancelled, reading { reveal() }
+        }
+        .task(id: onLoginPage) {
+            // Trabado en una página de inicio de sesión (por ejemplo, Google pide algo): se muestra para que termines vos.
+            guard onLoginPage, !revealed else { return }
+            try? await Task.sleep(for: .seconds(20))
+            if !Task.isCancelled, onLoginPage, !revealed { stayRevealed = true; reveal() }
+        }
+        .onChange(of: onLoginPage) { _, now in
+            // El lector pidió iniciar sesión: se vuelve a tapar mientras la app lo hace sola.
+            if now && revealed && !stayRevealed { withAnimation(.easeOut(duration: 0.25)) { revealed = false } }
+        }
+        .task(id: model.pageURL) {
+            // Después de iniciar sesión la página puede quedar en el inicio de Marvel: se vuelve al cómic.
+            guard !revealed, model.auto != .searching, !reading, !onLoginPage, viewerReturns < 3,
+                  let id = links.id(forCV: cvID), model.pageURL.contains("marvelcomicsapp.com"),
+                  !model.pageURL.contains("/explore") else { return }
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled, !revealed, !reading, !onLoginPage else { return }
+            viewerReturns += 1
+            model.webView?.load(URLRequest(url: MarvelLinks.viewerURL(id)))
+        }
+        .task {
+            // Por las dudas: si en un minuto no llegó a ningún lado, se muestra la página.
+            try? await Task.sleep(for: .seconds(60))
+            if !Task.isCancelled, !revealed { stayRevealed = true; reveal() }
+        }
+        .onChange(of: showTheirBars) { _, show in model.applyTheirBars(show) }
         .onChange(of: brightnessOn) { _, on in ReaderBrightness.apply(on, brightness) }
         .onChange(of: brightness) { _, value in ReaderBrightness.apply(brightnessOn, value) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { ReaderBrightness.apply(brightnessOn, brightness) } else { ReaderBrightness.restore() }
         }
-        .overlay(alignment: .bottom) { banner.padding(14) }
+        .overlay(alignment: .bottom) { if revealed { banner.padding(14) } }
         .preferredColorScheme(.dark)
         .onAppear {
             AppOrientation.readerOpened(keepAwake: true)
@@ -332,7 +383,11 @@ struct MarvelWebScreen: View {
             model.webView?.load(URLRequest(url: MarvelLinks.viewerURL(found)))
         }
         .onChange(of: model.auto) { _, state in
-            if state == .notFound { copiedNotice = true }
+            if state == .notFound {
+                copiedNotice = true
+                stayRevealed = true
+                reveal()
+            }
         }
         .task(id: "\(model.auto == .searching)|\(model.pageURL)") {
             // Si en la página de resultados no aparece en 40 segundos, se pasa a buscar a mano.
@@ -358,6 +413,39 @@ struct MarvelWebScreen: View {
                 }
             }
         }
+    }
+
+    /// Una página de inicio de sesión (de Marvel, WEBTOON, Google, Disney…).
+    private var onLoginPage: Bool {
+        guard let url = URL(string: model.pageURL), let host = url.host?.lowercased() else { return false }
+        if !host.hasSuffix("marvelcomicsapp.com") { return true }
+        return url.absoluteString.range(of: "login|signin|sign-in|auth|oauth|account",
+                                         options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Lo que dice la pantalla de espera.
+    private var coverStatus: String {
+        if onLoginPage { return "Iniciando sesión…" }
+        if model.auto == .searching { return "Buscando en Marvel Comics…" }
+        return "Abriendo el cómic…"
+    }
+
+    private func reveal() {
+        guard !revealed else { return }
+        withAnimation(.easeOut(duration: 0.35)) { revealed = true }
+        if reading {
+            model.showChrome = true
+            scheduleHideChrome()
+        }
+    }
+
+    /// "No es este": se olvida el número y se pasa a buscarlo a mano.
+    private func notThisOne() {
+        links.set(nil, forCV: cvID)
+        if let wrong = model.foundID ?? model.currentID { model.rejected.insert(wrong) }
+        model.foundID = nil
+        model.auto = .notFound
+        model.webView?.load(URLRequest(url: query.searchURL))
     }
 
     private var startURL: URL {
@@ -410,6 +498,7 @@ struct MarvelWebScreen: View {
                     if brightnessOn {
                         Button { brightnessOn = false } label: { Label("Volver al brillo del iPhone", systemImage: "sun.max") }
                     }
+                    Toggle(isOn: $showTheirBars) { Label("Barras de Marvel", systemImage: "rectangle.topthird.inset.filled") }
                 }
                 Button { model.reload() } label: { Label("Recargar", systemImage: "arrow.clockwise") }
                 if let id = model.currentID {
@@ -421,6 +510,9 @@ struct MarvelWebScreen: View {
                     }
                 }
                 if links.id(forCV: cvID) != nil {
+                    Button { notThisOne() } label: {
+                        Label("No es este cómic: buscar a mano", systemImage: "magnifyingglass")
+                    }
                     Button(role: .destructive) { links.set(nil, forCV: cvID) } label: {
                         Label("Olvidar el link de este cómic", systemImage: "link.badge.plus")
                     }
@@ -458,11 +550,13 @@ struct MarvelWebScreen: View {
         .allowsHitTesting(false)
     }
 
+    /// Se esconden solos una sola vez, al abrir el cómic. Si tocás el medio antes, quedan como los dejaste.
     private func scheduleHideChrome() {
         hideChrome?.cancel()
+        let token = model.chromeTaps
         hideChrome = Task {
             try? await Task.sleep(for: .milliseconds(2500))
-            if Task.isCancelled { return }
+            if Task.isCancelled || model.chromeTaps != token { return }
             withAnimation(.easeOut(duration: 0.25)) { model.showChrome = false }
         }
     }
@@ -488,21 +582,23 @@ struct MarvelWebScreen: View {
                     .font(.footnote.weight(.semibold))
                     .lineLimit(2)
                 Spacer(minLength: 4)
-                Button("No es este") {
-                    // Se olvida y se vuelve a buscar a mano.
-                    links.set(nil, forCV: cvID)
-                    if let wrong = model.foundID { model.rejected.insert(wrong) }
-                    model.foundID = nil
-                    model.auto = .notFound
-                    model.webView?.load(URLRequest(url: query.searchURL))
+                Button("No es este") { notThisOne() }
+                    .font(.footnote.weight(.bold))
+                    .frame(minHeight: 44)
+                Button { foundDismissed = true } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
                 }
-                .font(.footnote.weight(.bold))
-                Button { foundDismissed = true } label: { Image(systemName: "xmark") }
-                    .accessibilityLabel("Cerrar aviso")
+                .accessibilityLabel("Cerrar aviso")
             }
             .foregroundStyle(.white)
-            .padding(12)
+            .padding(.leading, 12)
+            .padding(.vertical, 2)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .task {
+                // Se va solo a los 6 segundos para no tapar la página ("No es este" sigue en el menú ⋯).
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.3)) { foundDismissed = true } }
+            }
         } else if let current = model.currentID, !(model.inViewer && current == links.id(forCV: cvID)) {
             let isSaved = current == links.id(forCV: cvID)
             // Abriste un cómic en Marvel Comics: ¿es este? Al guardarlo, el botón de la ficha abre directo la app.
@@ -549,6 +645,91 @@ struct MarvelWebScreen: View {
     }
 }
 
+/// Pantalla de espera: tapa la página de Marvel mientras la app busca el cómic e inicia sesión sola.
+private struct MarvelLoadingCover: View {
+    let query: MarvelQuery
+    let status: String
+    let onClose: () -> Void
+    let onShowPage: () -> Void
+
+    var body: some View {
+        ZStack {
+            // La tapa difuminada de fondo (en un overlay, así no agranda la pantalla).
+            Color.black
+                .overlay {
+                    if query.cover != nil {
+                        RemoteCover(url: query.cover)
+                            .frame(width: 520)
+                            .blur(radius: 50)
+                            .opacity(0.45)
+                    }
+                }
+                .overlay {
+                    LinearGradient(colors: [.black.opacity(0.2), .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+                }
+                .clipped()
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            VStack(spacing: 18) {
+                Group {
+                    if query.cover != nil {
+                        RemoteCover(url: query.cover)
+                    } else {
+                        RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08))
+                            .aspectRatio(2 / 3, contentMode: .fit)
+                            .overlay(Image(systemName: "book.closed").font(.largeTitle).foregroundStyle(.white.opacity(0.5)))
+                    }
+                }
+                .frame(width: 150)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .shadow(color: .black.opacity(0.6), radius: 24, y: 12)
+                .accessibilityHidden(true)
+
+                Text(query.title)
+                    .font(.title3.weight(.bold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+
+                HStack(spacing: 10) {
+                    ProgressView().tint(.white)
+                    Text(status)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .contentTransition(.opacity)
+                        .animation(.easeOut(duration: 0.25), value: status)
+                }
+            }
+            .padding(.horizontal, 32)
+            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topLeading) {
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.headline)
+                    .frame(width: 44, height: 44)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .accessibilityLabel("Cerrar")
+            .padding(.leading, 12)
+            .padding(.top, 6)
+        }
+        .overlay(alignment: .bottom) {
+            // Por si querés ver qué está haciendo (o terminar vos el inicio de sesión).
+            Button("Ver la página", action: onShowPage)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.8))
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.bottom, 20)
+        }
+        .foregroundStyle(.white)
+    }
+}
+
 /// Estado de la página: si está cargando, si se puede volver y en qué cómic estás.
 @MainActor
 @Observable
@@ -572,8 +753,16 @@ final class MarvelWebModel {
     /// Los que dijiste "No es este" (no se vuelven a elegir solos).
     var rejected: Set<Int> = []
 
-    /// Controles de nuestra app a la vista (en el lector de Marvel se esconden solos).
+    /// Controles de nuestra app a la vista (al abrir el cómic se esconden solos una vez; después, tocando el medio).
     var showChrome = true
+    /// Cuántas veces tocaste el medio (si tocaste, no se esconden solos).
+    var chromeTaps = 0
+
+    /// Mostrar las barras del lector de Marvel (UserDefaults). De entrada se esconden.
+    static let showTheirBarsKey = "marvel.showTheirBars"
+    func applyTheirBars(_ show: Bool) {
+        webView?.evaluateJavaScript(MarvelScripts.setBars(show), in: nil, in: .defaultClient) { _ in }
+    }
 
     func goBack() { webView?.goBack() }
 
@@ -639,6 +828,10 @@ private struct MarvelWebView: UIViewRepresentable {
                                                      password: MarvelAccount.isSet ? MarvelAccount.password : "",
                                                      useGoogle: MarvelAccount.useGoogle),
                          injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
+        // Sin las barras del lector de Marvel: quedan solo nuestros controles (se pueden volver a mostrar en ⋯).
+        config.userContentController.addUserScript(
+            WKUserScript(source: MarvelScripts.hideBars(show: UserDefaults.standard.bool(forKey: MarvelWebModel.showTheirBarsKey)),
+                         injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         if let autoQuery {
             config.userContentController.addUserScript(
                 WKUserScript(source: MarvelScripts.search(autoQuery), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -687,6 +880,7 @@ private struct MarvelWebView: UIViewRepresentable {
             let x = tap.location(in: view).x / view.bounds.width
             // El medio muestra u oculta nuestros controles (los bordes los maneja el lector de Marvel).
             if x > 0.3 && x < 0.7 {
+                model.chromeTaps += 1
                 withAnimation(.easeOut(duration: 0.2)) { model.showChrome.toggle() }
             }
         }
@@ -806,6 +1000,43 @@ enum MarvelScripts {
         guard let host = host?.lowercased() else { return false }
         return ["marvelcomicsapp.com", "webtoons.com", "webtoon.com", "disney.com", "go.com", "disneyplus.com"]
             .contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    /// Esconde las barras de arriba y de abajo del lector de Marvel (con estilos; la página no cambia).
+    /// Se revisa cada segundo por si la página rearma su encabezado.
+    static func hideBars(show: Bool) -> String {
+        """
+        (function () {
+          if (window.__cuBars) return;
+          window.__cuBars = true;
+          window.__cuShowBars = \(show ? "true" : "false");
+          var css = ['viewer-top-bar', 'viewer-bottom-bar', 'viewer-seek-bar', 'viewer-seek-preview']
+            .map(function (t) { return '[data-testid="' + t + '"]'; }).join(',') + '{display:none!important}';
+          function apply() {
+            var s = document.getElementById('cu-hide-bars');
+            if (!s) {
+              s = document.createElement('style');
+              s.id = 'cu-hide-bars';
+              s.textContent = css;
+              (document.head || document.documentElement).appendChild(s);
+            }
+            var media = window.__cuShowBars ? 'not all' : 'all';
+            if (s.media !== media) s.media = media;
+          }
+          apply();
+          setInterval(apply, 1000);
+        })();
+        """
+    }
+
+    /// Mostrar u ocultar las barras de Marvel con la página abierta.
+    static func setBars(_ show: Bool) -> String {
+        """
+        window.__cuShowBars = \(show ? "true" : "false");
+        var s = document.getElementById('cu-hide-bars');
+        if (s) { s.media = window.__cuShowBars ? 'not all' : 'all'; }
+        true;
+        """
     }
 
     private static func json(_ value: [String: Any]) -> String {

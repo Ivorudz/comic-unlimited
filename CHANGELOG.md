@@ -2,6 +2,12 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## 0.49.1 · Marvel Comics más limpio
+- Mientras la app busca el cómic e inicia sesión, ya no se ve la página de Marvel: aparece una **pantalla de espera** con la tapa y "Buscando… / Iniciando sesión… / Abriendo el cómic…". La página aparece cuando el cómic ya está abierto (o si algo se traba, para que lo termines vos; también con "Ver la página").
+- En el lector se **esconden las barras de Marvel**: quedan solo las nuestras (se pueden volver a mostrar en ⋯ → "Barras de Marvel").
+- Nuestra barra se esconde sola **una sola vez** al abrir el cómic; después queda como la dejes (tocá el medio para mostrarla u ocultarla).
+- El aviso "Encontré y guardé" se va solo a los 6 segundos; "No es este cómic" también está en ⋯.
+
 ## 0.49 · El lector de Marvel, como nuestro lector
 - En el lector de Marvel Comics (dentro de la app): **pantalla completa**; nuestros controles arriba se esconden solos y aparecen tocando el medio.
 - **Deslizar hacia arriba pasa a la página siguiente y hacia abajo vuelve a la anterior** (de costado sigue funcionando como siempre).
