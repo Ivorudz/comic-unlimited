@@ -7,6 +7,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - En el lector se **esconden las barras de Marvel**: quedan solo las nuestras (se pueden volver a mostrar en ⋯ → "Barras de Marvel").
 - Nuestra barra se esconde sola **una sola vez** al abrir el cómic; después queda como la dejes (tocá el medio para mostrarla u ocultarla).
 - El aviso "Encontré y guardé" se va solo a los 6 segundos; "No es este cómic" también está en ⋯.
+- **La sesión de Marvel queda guardada** aunque cierres la app (antes se borraba y había que iniciar sesión cada vez): los cómics abren mucho más rápido.
 
 ## 0.49 · El lector de Marvel, como nuestro lector
 - En el lector de Marvel Comics (dentro de la app): **pantalla completa**; nuestros controles arriba se esconden solos y aparecen tocando el medio.

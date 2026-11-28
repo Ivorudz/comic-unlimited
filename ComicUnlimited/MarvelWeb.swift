@@ -787,6 +787,40 @@ final class MarvelWebModel {
     }
 }
 
+/// Mantiene iniciada la sesión de Marvel Comics aunque cierres la app.
+/// La página guarda tu sesión en cookies "de sesión" (se borran al cerrar la app, por eso pedía iniciar sesión cada vez).
+/// Acá se guardan esas mismas cookies con vencimiento de 30 días, solo en este iPhone. Si Marvel la vence, la página la borra sola.
+@MainActor
+final class MarvelSessionKeeper: NSObject, WKHTTPCookieStoreObserver {
+    static let shared = MarvelSessionKeeper()
+    private static let names: Set<String> = ["D-Comics-Token", "d-comics-profile-id", "d-comics-auth-token"]
+    private var attached = false
+
+    func attach(_ store: WKHTTPCookieStore) {
+        if !attached {
+            attached = true
+            store.add(self)
+        }
+        Task { await keep(store) }
+    }
+
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        Task { await keep(cookieStore) }
+    }
+
+    private func keep(_ store: WKHTTPCookieStore) async {
+        let cookies = await store.allCookies()
+        for cookie in cookies where cookie.isSessionOnly && Self.names.contains(cookie.name)
+            && cookie.domain.lowercased().hasSuffix("marvelcomicsapp.com") {
+            var props = cookie.properties ?? [:]
+            props.removeValue(forKey: .discard)
+            props.removeValue(forKey: .maximumAge)
+            props[.expires] = Date().addingTimeInterval(30 * 24 * 3600)
+            if let saved = HTTPCookie(properties: props) { await store.setCookie(saved) }
+        }
+    }
+}
+
 /// El navegador (WKWebView), presentado como una computadora para que la página deje leer.
 private struct MarvelWebView: UIViewRepresentable {
     let model: MarvelWebModel
@@ -813,6 +847,8 @@ private struct MarvelWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()   // la sesión queda guardada
+        // Marvel guarda su sesión en una cookie que se borra al cerrar la app: se la deja guardada.
+        MarvelSessionKeeper.shared.attach(config.websiteDataStore.httpCookieStore)
         config.defaultWebpagePreferences.preferredContentMode = .desktop
         config.userContentController.addUserScript(
             WKUserScript(source: Self.desktopScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
