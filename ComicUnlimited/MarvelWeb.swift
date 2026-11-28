@@ -228,21 +228,94 @@ struct MarvelWebScreen: View {
     @State private var showSignOut = false
     @State private var foundDismissed = false
     @State private var diagnosticsCopied = false
+    // Lo mismo que nuestro lector (LocalReader.swift): brillo, modo nocturno, hora y batería, candado de giro.
+    @AppStorage(ReaderSettings.brightnessOn) private var brightnessOn = false
+    @AppStorage(ReaderSettings.brightness) private var brightness = 0.6
+    @AppStorage(ReaderSettings.night) private var night = false
+    @AppStorage(ReaderSettings.warmth) private var warmth = 0.5
+    @AppStorage(ReaderSettings.dim) private var dim = 0.25
+    @AppStorage(ReaderSettings.clock) private var showClock = true
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var adjustingBrightness = false
+    @State private var brightnessStart: Double = 0
+    @State private var hideBrightness: Task<Void, Never>?
+    @State private var hideChrome: Task<Void, Never>?
+    @State private var rotationLocked = false
     private var links: MarvelLinks { MarvelLinks.shared }
     private var searchText: String { query.text }
+    /// Estás leyendo (lector de Marvel): la pantalla se comporta como nuestro lector.
+    private var reading: Bool { model.inViewer }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
+        ZStack(alignment: .top) {
             MarvelWebView(model: model, start: startURL,
                           autoQuery: links.id(forCV: cvID) == nil ? query : nil)
-                .ignoresSafeArea(edges: .bottom)
+                .padding(.top, reading ? 0 : 52)
+                .ignoresSafeArea(edges: reading ? .all : .bottom)
+
+            if reading {
+                if night { nightFilter }
+                if showClock && !model.showChrome {
+                    ReaderClock()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 2)
+                        .allowsHitTesting(false)
+                }
+                if adjustingBrightness {
+                    BrightnessIndicator(value: brightness)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(.leading, 18)
+                        .padding(.bottom, 24)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+
+            if !reading || model.showChrome {
+                topBar.transition(.opacity)
+            }
         }
         .background(Color.black.ignoresSafeArea())
+        // Brillo como en nuestro lector: deslizar arriba o abajo en el rincón de abajo a la izquierda.
+        .background {
+            if reading {
+                BrightnessCornerGesture(
+                    onBegan: {
+                        brightnessStart = brightnessOn ? brightness : Double(UIScreen.main.brightness)
+                        hideBrightness?.cancel()
+                        withAnimation(.easeOut(duration: 0.15)) { adjustingBrightness = true }
+                    },
+                    onChanged: { moved in
+                        brightness = min(max(brightnessStart + Double(-moved / 260), 0.02), 1)
+                        brightnessOn = true
+                    },
+                    onEnded: {
+                        hideBrightness = Task {
+                            try? await Task.sleep(for: .milliseconds(900))
+                            if Task.isCancelled { return }
+                            withAnimation(.easeOut(duration: 0.3)) { adjustingBrightness = false }
+                        }
+                    }
+                )
+            }
+        }
+        .statusBarHidden(reading && !model.showChrome)
+        .onChange(of: reading) { _, now in
+            // Al entrar al lector se ven los controles un momento y después se esconden (tocá el medio para verlos).
+            model.showChrome = true
+            if now { scheduleHideChrome() }
+        }
+        .onChange(of: model.showChrome) { _, shown in if shown && reading { scheduleHideChrome() } }
+        .onChange(of: brightnessOn) { _, on in ReaderBrightness.apply(on, brightness) }
+        .onChange(of: brightness) { _, value in ReaderBrightness.apply(brightnessOn, value) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { ReaderBrightness.apply(brightnessOn, brightness) } else { ReaderBrightness.restore() }
+        }
         .overlay(alignment: .bottom) { banner.padding(14) }
         .preferredColorScheme(.dark)
         .onAppear {
             AppOrientation.readerOpened(keepAwake: true)
+            ReaderBrightness.apply(brightnessOn, brightness)
             if links.id(forCV: cvID) == nil {
                 // Todavía no sabemos su número: la app lo busca sola en Marvel Comics.
                 // (Se copia el nombre también, por si hay que buscarlo a mano.)
@@ -268,7 +341,10 @@ struct MarvelWebScreen: View {
             try? await Task.sleep(for: .seconds(40))
             if model.auto == .searching, model.pageURL.contains("/explore") { model.auto = .notFound }
         }
-        .onDisappear { AppOrientation.readerClosed() }
+        .onDisappear {
+            ReaderBrightness.restore()
+            AppOrientation.readerClosed()
+        }
         .alert("Diagnóstico copiado", isPresented: $diagnosticsCopied) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -302,9 +378,39 @@ struct MarvelWebScreen: View {
             .accessibilityLabel("Atrás")
             Text("Marvel Comics")
                 .font(.subheadline.weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
             if model.loading { ProgressView().tint(.white) }
+            if reading {
+                // Smart Panel de Marvel (su viñeta por viñeta), zoom y candado de giro.
+                Button { model.toggleSmartPanel() } label: {
+                    Image(systemName: "rectangle.split.2x2").font(.system(size: 16, weight: .bold)).frame(width: 40, height: 36)
+                }
+                .accessibilityLabel("Viñeta por viñeta (Smart Panel)")
+                Button { model.toggleZoom() } label: {
+                    Image(systemName: "plus.magnifyingglass").font(.system(size: 16, weight: .bold)).frame(width: 40, height: 36)
+                }
+                .accessibilityLabel("Zoom")
+                Button {
+                    rotationLocked.toggle()
+                    AppOrientation.lockRotation(rotationLocked)
+                } label: {
+                    Image(systemName: rotationLocked ? "lock.rotation" : "lock.rotation.open")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(rotationLocked ? Theme.magenta : .white)
+                        .frame(width: 40, height: 36)
+                }
+                .accessibilityLabel(rotationLocked ? "Destrabar el giro" : "Trabar el giro")
+            }
             Menu {
+                if reading {
+                    Toggle(isOn: $night) { Label("Modo nocturno", systemImage: "moon") }
+                    Toggle(isOn: $showClock) { Label("Hora y batería", systemImage: "clock") }
+                    if brightnessOn {
+                        Button { brightnessOn = false } label: { Label("Volver al brillo del iPhone", systemImage: "sun.max") }
+                    }
+                }
                 Button { model.reload() } label: { Label("Recargar", systemImage: "arrow.clockwise") }
                 if let id = model.currentID {
                     Button { MarvelLinks.openInApp(id) } label: {
@@ -334,11 +440,31 @@ struct MarvelWebScreen: View {
             } label: {
                 Image(systemName: "ellipsis.circle").font(.system(size: 18, weight: .semibold)).frame(width: 40, height: 36)
             }
+            .accessibilityLabel("Más opciones")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(.black)
+        .background(Color.black.opacity(reading ? 0.8 : 1).ignoresSafeArea(edges: .top))
+    }
+
+    /// Modo nocturno: luz más cálida y tenue encima (igual que nuestro lector).
+    private var nightFilter: some View {
+        ZStack {
+            Color(red: 1, green: 0.55, blue: 0.15).opacity(warmth * 0.35).blendMode(.multiply)
+            Color.black.opacity(dim * 0.8)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private func scheduleHideChrome() {
+        hideChrome?.cancel()
+        hideChrome = Task {
+            try? await Task.sleep(for: .milliseconds(2500))
+            if Task.isCancelled { return }
+            withAnimation(.easeOut(duration: 0.25)) { model.showChrome = false }
+        }
     }
 
     @ViewBuilder
@@ -446,7 +572,20 @@ final class MarvelWebModel {
     /// Los que dijiste "No es este" (no se vuelven a elegir solos).
     var rejected: Set<Int> = []
 
+    /// Controles de nuestra app a la vista (en el lector de Marvel se esconden solos).
+    var showChrome = true
+
     func goBack() { webView?.goBack() }
+
+    /// El lector de Marvel responde a teclas (como en la computadora): → siguiente, ← anterior, S Smart Panel, Z zoom.
+    private func sendKey(_ key: String, code: String, keyCode: Int) {
+        let js = "window.dispatchEvent(new KeyboardEvent('keydown',{key:'\(key)',code:'\(code)',keyCode:\(keyCode),which:\(keyCode),bubbles:true,cancelable:true}));"
+        webView?.evaluateJavaScript(js) { _, _ in }
+    }
+    func nextPage() { sendKey("ArrowRight", code: "ArrowRight", keyCode: 39) }
+    func previousPage() { sendKey("ArrowLeft", code: "ArrowLeft", keyCode: 37) }
+    func toggleSmartPanel() { sendKey("s", code: "KeyS", keyCode: 83) }
+    func toggleZoom() { sendKey("z", code: "KeyZ", keyCode: 90) }
     func reload() { webView?.reload() }
 
     /// Borra la sesión y lo guardado de Marvel Comics (solo de esa página).
@@ -507,6 +646,17 @@ private struct MarvelWebView: UIViewRepresentable {
         let web = WKWebView(frame: .zero, configuration: config)
         web.customUserAgent = Self.desktopAgent
         web.allowsBackForwardNavigationGestures = true
+        // En el lector: deslizar hacia arriba = página siguiente, hacia abajo = anterior; tocar el medio = nuestros controles.
+        let up = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipedUp))
+        up.direction = .up
+        let down = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipedDown))
+        down.direction = .down
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
+        tap.cancelsTouchesInView = false
+        for gesture in [up, down, tap] as [UIGestureRecognizer] {
+            gesture.delegate = context.coordinator
+            web.addGestureRecognizer(gesture)
+        }
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.isOpaque = false
@@ -521,7 +671,26 @@ private struct MarvelWebView: UIViewRepresentable {
     func updateUIView(_ web: WKWebView, context: Context) {}
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
+        // MARK: Gestos del lector
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { model.inViewer }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        @objc func swipedUp() { model.nextPage() }
+        @objc func swipedDown() { model.previousPage() }
+
+        @objc func tapped(_ tap: UITapGestureRecognizer) {
+            guard let view = tap.view, view.bounds.width > 0 else { return }
+            let x = tap.location(in: view).x / view.bounds.width
+            // El medio muestra u oculta nuestros controles (los bordes los maneja el lector de Marvel).
+            if x > 0.3 && x < 0.7 {
+                withAnimation(.easeOut(duration: 0.2)) { model.showChrome.toggle() }
+            }
+        }
+
         let model: MarvelWebModel
         private var watchers: [NSKeyValueObservation] = []
         weak var web: WKWebView?

@@ -2,6 +2,13 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## 0.49 · El lector de Marvel, como nuestro lector
+- En el lector de Marvel Comics (dentro de la app): **pantalla completa**; nuestros controles arriba se esconden solos y aparecen tocando el medio.
+- **Deslizar hacia arriba pasa a la página siguiente y hacia abajo vuelve a la anterior** (de costado sigue funcionando como siempre).
+- Botones arriba: **viñeta por viñeta** (el Smart Panel de Marvel), **zoom** y **candado de giro**.
+- Como en nuestro lector: **brillo** deslizando en el rincón de abajo a la izquierda, **modo nocturno** y **hora y batería** (en ⋯), pantalla siempre encendida.
+- Las páginas las sigue mostrando el lector de Marvel: la app no las guarda ni las copia.
+
 ## 0.48.6 · Marvel Comics: no se rinde mientras iniciás sesión
 - La búsqueda se rendía a los 18 segundos aunque estuvieras iniciando sesión con Google; cuando llegaban los resultados ya había dicho "No lo encontré". Ahora sigue mirando los resultados hasta encontrarlo, y el aviso de "buscalo a mano" aparece recién después de 40 segundos en la página de resultados.
 - Si el cómic aparece después de ese aviso, igual se guarda y se abre.

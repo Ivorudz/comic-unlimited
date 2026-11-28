@@ -1729,7 +1729,7 @@ private struct ScrubPreview: View {
 }
 
 /// Hora y batería en chiquito, abajo, mientras leés (el lector esconde las del iPhone).
-private struct ReaderClock: View {
+struct ReaderClock: View {
     private static let format: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
@@ -1770,7 +1770,7 @@ private struct ReaderClock: View {
 }
 
 /// La barrita de brillo que se ve mientras deslizás en el rincón de abajo a la izquierda.
-private struct BrightnessIndicator: View {
+struct BrightnessIndicator: View {
     let value: Double
 
     var body: some View {
@@ -1793,7 +1793,7 @@ private struct BrightnessIndicator: View {
 
 /// Rincón invisible de abajo a la izquierda: deslizar hacia arriba o abajo cambia el brillo.
 /// Un toque suelto ahí sigue pasando de página, y deslizar de costado sigue pasando de página.
-private struct BrightnessCornerGesture: UIViewRepresentable {
+struct BrightnessCornerGesture: UIViewRepresentable {
     var onBegan: () -> Void
     var onChanged: (CGFloat) -> Void
     var onEnded: () -> Void
