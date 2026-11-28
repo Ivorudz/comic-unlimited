@@ -257,11 +257,12 @@ struct MarvelWebScreen: View {
     /// Estás leyendo (lector de Marvel): la pantalla se comporta como nuestro lector.
     private var reading: Bool { model.inViewer }
 
-    var body: some View {
+    /// La página, nuestros controles y la pantalla de espera (separado para que el compilador no tarde de más).
+    private var screen: some View {
         ZStack(alignment: .top) {
             MarvelWebView(model: model, start: startURL,
                           autoQuery: links.id(forCV: cvID) == nil ? query : nil)
-                .padding(.top, reading || !revealed ? 0 : 52)
+                .padding(.top, webTopInset)
                 .ignoresSafeArea(edges: reading ? .all : .bottom)
 
             if reading {
@@ -319,6 +320,11 @@ struct MarvelWebScreen: View {
             }
         }
         .statusBarHidden(revealed && reading && !model.showChrome)
+    }
+
+    /// Cuándo se saca (o se vuelve a poner) la pantalla de espera.
+    private var revealing: some View {
+        screen
         .onChange(of: reading) { _, now in
             // Al entrar al lector se ven los controles un momento y después se esconden.
             // Después quedan como los dejes: tocá el medio para mostrarlos u ocultarlos.
@@ -356,6 +362,10 @@ struct MarvelWebScreen: View {
             try? await Task.sleep(for: .seconds(60))
             if !Task.isCancelled, !revealed { stayRevealed = true; reveal() }
         }
+    }
+
+    var body: some View {
+        revealing
         .onChange(of: showTheirBars) { _, show in model.applyTheirBars(show) }
         .onChange(of: brightnessOn) { _, on in ReaderBrightness.apply(on, brightness) }
         .onChange(of: brightness) { _, value in ReaderBrightness.apply(brightnessOn, value) }
@@ -414,6 +424,9 @@ struct MarvelWebScreen: View {
             }
         }
     }
+
+    /// Lugar para nuestra barra arriba de la página (leyendo o con la pantalla de espera, la página ocupa todo).
+    private var webTopInset: CGFloat { (reading || !revealed) ? 0 : 52 }
 
     /// Una página de inicio de sesión (de Marvel, WEBTOON, Google, Disney…).
     private var onLoginPage: Bool {
