@@ -120,7 +120,7 @@ struct LibraryView: View {
                 Button { showImporter = true } label: {
                     Image(systemName: "plus")
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                         .frame(width: 44, height: 44)
                         .background(Theme.magenta, in: Circle())
                 }

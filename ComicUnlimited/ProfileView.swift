@@ -304,7 +304,7 @@ private struct EntryRow: View {
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                         .background(Theme.magenta, in: RoundedRectangle(cornerRadius: 4))
                 }
                 Text(entry.title)

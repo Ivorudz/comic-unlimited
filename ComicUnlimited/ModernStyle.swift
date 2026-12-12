@@ -97,7 +97,7 @@ extension View {
             switch kind {
             case .primary, .accent:
                 self
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAccent)
                     .background(LinearGradient(colors: [Theme.magenta, Theme.magenta.opacity(0.72)],
                                                startPoint: .topLeading, endPoint: .bottomTrailing),
                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -116,7 +116,7 @@ extension View {
             case .secondary:
                 self.foregroundStyle(Theme.ink).background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
             case .accent:
-                self.foregroundStyle(.white).background(Theme.magenta, in: RoundedRectangle(cornerRadius: 12))
+                self.foregroundStyle(Theme.onAccent).background(Theme.magenta, in: RoundedRectangle(cornerRadius: 12))
             }
         }
     }

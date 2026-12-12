@@ -254,7 +254,7 @@ struct MarvelReadButton: View {
                     // Igual que el botón "Descargar" (mismo color, tamaño y letra).
                     Label(saved == nil ? "Buscar en Marvel Comics" : "Leer en Marvel Comics",
                           systemImage: saved == nil ? "magnifyingglass" : "book.pages")
-                        .font(.system(size: 16, weight: .heavy))
+                        .font(.body.weight(.heavy))
                         .frame(maxWidth: .infinity)
                         .padding(13)
                         .detailButtonBackground(.accent)
@@ -357,6 +357,12 @@ struct MarvelWebScreen: View {
 
             if revealed && (!reading || model.showChrome) {
                 topBar.transition(.opacity)
+            }
+
+            if let message = model.loadError {
+                MarvelErrorView(message: message, onRetry: { model.retry() }, onClose: { dismiss() })
+                    .transition(.opacity)
+                    .zIndex(2)
             }
 
             if !revealed {
@@ -548,13 +554,13 @@ struct MarvelWebScreen: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 2) {
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 40, height: 36)
+                Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Cerrar")
             Button { model.goBack() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).frame(width: 36, height: 36)
+                Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
             }
             .disabled(!model.canGoBack)
             .accessibilityLabel("Atrás")
@@ -567,11 +573,11 @@ struct MarvelWebScreen: View {
             if reading {
                 // Smart Panel de Marvel (su viñeta por viñeta), zoom y candado de giro.
                 Button { model.toggleSmartPanel() } label: {
-                    Image(systemName: "rectangle.split.2x2").font(.system(size: 16, weight: .bold)).frame(width: 40, height: 36)
+                    Image(systemName: "rectangle.split.2x2").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Viñeta por viñeta (Smart Panel)")
                 Button { model.toggleZoom() } label: {
-                    Image(systemName: "plus.magnifyingglass").font(.system(size: 16, weight: .bold)).frame(width: 40, height: 36)
+                    Image(systemName: "plus.magnifyingglass").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Zoom")
                 Button {
@@ -581,7 +587,7 @@ struct MarvelWebScreen: View {
                     Image(systemName: rotationLocked ? "lock.rotation" : "lock.rotation.open")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(rotationLocked ? Theme.magenta : .white)
-                        .frame(width: 40, height: 36)
+                        .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(rotationLocked ? "Destrabar el giro" : "Trabar el giro")
             }
@@ -629,13 +635,12 @@ struct MarvelWebScreen: View {
                     Label("Cerrar sesión de Marvel", systemImage: "rectangle.portrait.and.arrow.right")
                 }
             } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 18, weight: .semibold)).frame(width: 40, height: 36)
+                Image(systemName: "ellipsis.circle").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Más opciones")
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 4)
         .background(Color.black.opacity(reading ? 0.8 : 1).ignoresSafeArea(edges: .top))
     }
 
@@ -712,7 +717,7 @@ struct MarvelWebScreen: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .background(Theme.magenta, in: Capsule())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                 } else {
                     Button("Guardar") {
                         links.set(current, forCV: cvID)
@@ -722,7 +727,7 @@ struct MarvelWebScreen: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(Theme.magenta, in: Capsule())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAccent)
                 }
             }
             .padding(12)
@@ -741,6 +746,45 @@ struct MarvelWebScreen: View {
             .padding(12)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
+    }
+}
+
+/// Cuando la página no carga (por ejemplo, sin internet): qué pasó y botones para reintentar o cerrar.
+private struct MarvelErrorView: View {
+    let message: String
+    let onRetry: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(.largeTitle))
+                .foregroundStyle(.white.opacity(0.7))
+                .accessibilityHidden(true)
+            Text("No se pudo abrir Marvel Comics")
+                .font(.title3.weight(.bold))
+                .multilineTextAlignment(.center)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.75))
+                .multilineTextAlignment(.center)
+            Button(action: onRetry) {
+                Label("Reintentar", systemImage: "arrow.clockwise")
+                    .font(.body.weight(.heavy))
+                    .frame(maxWidth: 260)
+                    .padding(13)
+                    .detailButtonBackground(.accent)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 6)
+            Button("Cerrar", action: onClose)
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+        }
+        .foregroundStyle(.white)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
     }
 }
 
@@ -851,6 +895,16 @@ final class MarvelWebModel {
     var foundID: Int?
     /// Los que dijiste "No es este" (no se vuelven a elegir solos).
     var rejected: Set<Int> = []
+
+    /// La página no se pudo cargar (sin internet, etc.): el mensaje para mostrar y qué dirección reintentar.
+    var loadError: String?
+    var failedURL: URL?
+
+    /// Reintentar después de un error de carga.
+    func retry() {
+        loadError = nil
+        if let failedURL { webView?.load(URLRequest(url: failedURL)) } else { webView?.reload() }
+    }
 
     /// Controles de nuestra app a la vista (al abrir el cómic se esconden solos una vez; después, tocando el medio).
     var showChrome = true
@@ -1165,6 +1219,35 @@ private struct MarvelWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             pageChanged(webView)
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            model.loadError = nil
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            failed(error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            failed(error)
+        }
+
+        /// Sin internet o la página no responde: se avisa con un botón para reintentar.
+        /// (Las cargas cortadas a propósito, como un link que se abre afuera, no cuentan.)
+        private func failed(_ error: Error) {
+            let ns = error as NSError
+            if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
+            if ns.domain == "WebKitErrorDomain" && ns.code == 102 { return }   // carga interrumpida (se abrió afuera)
+            model.failedURL = ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+            switch ns.code {
+            case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed:
+                model.loadError = "No hay conexión a internet. Revisá el Wi-Fi o los datos móviles."
+            case NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed:
+                model.loadError = "Marvel Comics no responde. Probá de nuevo en un rato."
+            default:
+                model.loadError = "No se pudo cargar la página (\(ns.localizedDescription))."
+            }
         }
 
         /// Cada página nueva: completar el inicio de sesión si hace falta y, en Explorar, buscar el cómic.

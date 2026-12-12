@@ -78,7 +78,7 @@ struct LibraryAvailability: View {
                         actions?.onRead(mine)
                     } label: {
                         Label(mine.isFinished ? "Volver a leer" : mine.hasStarted ? "Seguir leyendo" : "Leer", systemImage: "book.fill")
-                            .font(.system(size: 16, weight: .heavy))
+                            .font(.body.weight(.heavy))
                             .frame(maxWidth: .infinity)
                             .padding(13)
                             .detailButtonBackground(.primary)
@@ -114,7 +114,7 @@ struct LibraryAvailability: View {
                         actions?.onRead(tpb)
                     } label: {
                         Label(start == nil ? "Leer el TPB" : "Leer este número", systemImage: "book.fill")
-                            .font(.system(size: 16, weight: .heavy))
+                            .font(.body.weight(.heavy))
                             .frame(maxWidth: .infinity)
                             .padding(13)
                             .detailButtonBackground(.primary)
@@ -136,7 +136,7 @@ struct LibraryAvailability: View {
                 NavigationLink(value: LibraryRoute.findInSources(series: detail.volume?.name ?? "",
                                                                  number: detail.issueNumber)) {
                     Label("Descargar", systemImage: "arrow.down.circle.fill")
-                        .font(.system(size: 16, weight: .heavy))
+                        .font(.body.weight(.heavy))
                         .frame(maxWidth: .infinity)
                         .padding(13)
                         .detailButtonBackground(.accent)

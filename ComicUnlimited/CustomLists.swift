@@ -213,7 +213,7 @@ struct CustomListsSection: View {
                         .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(11)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                         .background(Theme.magenta, in: RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
@@ -370,7 +370,7 @@ struct CustomListView: View {
                                 .font(.system(size: 15, weight: .heavy))
                                 .frame(maxWidth: .infinity)
                                 .padding(11)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.onAccent)
                                 .background(Theme.magenta, in: RoundedRectangle(cornerRadius: 12))
                         }
                         .buttonStyle(.plain)

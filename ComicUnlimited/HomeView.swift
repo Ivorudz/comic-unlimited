@@ -92,7 +92,7 @@ struct HomeView: View {
         NavigationLink(value: CVRoute.search) {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .heavy))
+                    .font(.body.weight(.heavy))
                     .foregroundStyle(Theme.paper)
                     .frame(width: 36, height: 36)
                     .background(Theme.magenta, in: Circle())

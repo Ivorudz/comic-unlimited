@@ -13,6 +13,9 @@ enum Theme {
     static let cyan = Color(light: 0x0090C4, dark: 0x3CC3F0)
     /// El color principal que elegiste en Personalizar (de fábrica, magenta).
     static var magenta: Color { AppearanceSettings.shared.accent.color }
+    /// Letra sobre tu color: blanca en modo claro y casi negra en modo oscuro
+    /// (en modo oscuro los colores son más claros y la letra blanca casi no se lee).
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x14101A)
     static let star = Color(light: 0xE8A800, dark: 0xFFD400)
     static let yellow = Color(hex: 0xFFD400)
 

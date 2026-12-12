@@ -155,7 +155,7 @@ private struct ReviewLinkRow: View {
                             .font(.subheadline.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(10)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.onAccent)
                             .background(Theme.magenta, in: RoundedRectangle(cornerRadius: 10))
                     }
                     .buttonStyle(.plain)

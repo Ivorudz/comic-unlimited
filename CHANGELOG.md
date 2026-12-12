@@ -2,6 +2,12 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## 0.49.3 · Más fácil de leer y de tocar
+- En modo oscuro, los botones de tu color ahora tienen **letra oscura** (con algunos colores la letra blanca casi no se leía). En modo claro siguen con letra blanca.
+- Los botones grandes (Leer, Descargar, Leer en Marvel Comics…) **agrandan la letra** si subís el tamaño de letra del iPhone.
+- En el lector de Marvel, los **botones de arriba son más grandes** (más fáciles de tocar).
+- Si Marvel Comics **no carga** (sin internet o la página no responde), aparece un aviso con **Reintentar** y **Cerrar**, en vez de quedar la pantalla en blanco.
+
 ## 0.49.2 · Marvel Comics: sesión guardada y Seguir leyendo
 - La sesión de Marvel (y de WEBTOON) se guarda también en una copia en el llavero del iPhone, y al abrir un cómic se devuelve antes de cargar la página.
 - Ya no solo se guardan algunas cookies: se guardan todas las de Marvel, WEBTOON y Disney, y también al salir de la app.

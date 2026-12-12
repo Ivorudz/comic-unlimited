@@ -449,10 +449,10 @@ struct WebShareView: View {
                         share.start()
                     } label: {
                         Label("Empezar a compartir", systemImage: "desktopcomputer")
-                            .font(.system(size: 16, weight: .heavy))
+                            .font(.body.weight(.heavy))
                             .frame(maxWidth: .infinity)
                             .padding(13)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.onAccent)
                             .background(Theme.magenta, in: RoundedRectangle(cornerRadius: 12))
                     }
                     .buttonStyle(.plain)

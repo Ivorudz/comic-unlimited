@@ -144,7 +144,7 @@ struct SourceCard: View {
                     Text("Nueva: v\(newVersion)")
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                         .background(Theme.magenta, in: Capsule())
                 }
             }
@@ -231,7 +231,7 @@ private struct AddSourceView: View {
                             dismiss()
                         } label: {
                             Text("Agregar fuente")
-                                .font(.system(size: 16, weight: .heavy))
+                                .font(.body.weight(.heavy))
                                 .frame(maxWidth: .infinity)
                                 .padding(14)
                                 .foregroundStyle(Theme.paper)

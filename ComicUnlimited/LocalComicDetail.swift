@@ -61,7 +61,7 @@ struct LocalComicDetailView: View {
                 actions?.onRead(comic)
             } label: {
                 Label(comic.isFinished ? "Volver a leer" : comic.hasStarted ? "Seguir leyendo" : "Leer", systemImage: "book.fill")
-                    .font(.system(size: 16, weight: .heavy))
+                    .font(.body.weight(.heavy))
                     .frame(maxWidth: .infinity)
                     .padding(13)
                     .detailButtonBackground(.primary)

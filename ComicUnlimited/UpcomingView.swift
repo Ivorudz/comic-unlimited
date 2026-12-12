@@ -779,7 +779,7 @@ struct AccountsForm: View {
     private func saveButton(disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text("Guardar")
-                .font(.system(size: 16, weight: .heavy))
+                .font(.body.weight(.heavy))
                 .frame(maxWidth: .infinity)
                 .padding(12)
                 .foregroundStyle(Theme.paper)

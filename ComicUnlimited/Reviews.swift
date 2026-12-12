@@ -245,7 +245,7 @@ struct CommunityView: View {
                         HStack(spacing: 14) {
                             Image(systemName: "calendar")
                                 .font(.system(size: 24, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.onAccent)
                                 .frame(width: 48, height: 48)
                                 .background(Theme.magenta, in: RoundedRectangle(cornerRadius: 12))
                                 .shadow(color: Theme.magenta.opacity(AppearanceSettings.shared.modern ? 0.5 : 0), radius: 10, y: 4)
