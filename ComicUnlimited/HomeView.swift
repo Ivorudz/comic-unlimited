@@ -12,6 +12,8 @@ struct HomeView: View {
     @State private var discover = DiscoverModel()
     @State private var forYou = ForYouModel()
     @State private var genres = GenreModel()
+    /// Un cómic de "Seguir leyendo" que se lee en Marvel Comics.
+    @State private var marvelOpen: MarvelReading.Entry?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.selectTab) private var selectTab
     private var appearance: AppearanceSettings { AppearanceSettings.shared }
@@ -131,8 +133,10 @@ struct HomeView: View {
     /// Una sola fila con lo último que leíste (cómics de la app y tus archivos), lo más reciente primero.
     @ViewBuilder
     private var continueReading: some View {
-        // Solo tus archivos de la Biblioteca (los cómics de prueba ya no se muestran en Inicio).
-        let recent = LocalLibrary.shared.recentlyRead.map { RecentItem.local($0) }
+        // Tus archivos de la Biblioteca y lo que leés en Marvel Comics, lo más reciente primero.
+        let recent = (LocalLibrary.shared.recentlyRead.map { RecentItem.local($0) }
+            + MarvelReading.shared.recent.map { RecentItem.marvel($0) })
+            .sorted { $0.time > $1.time }
         HomeSectionTitle("Seguir leyendo")
         if recent.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -189,6 +193,27 @@ struct HomeView: View {
                                     Label("Quitar de Seguir leyendo", systemImage: "eye.slash")
                                 }
                             }
+                        case .marvel(let entry):
+                            Button { marvelOpen = entry } label: {
+                                MarvelContinueCard(entry: entry)
+                            }
+                            .buttonStyle(CardPressStyle())
+                            .contextMenu {
+                                Button { marvelOpen = entry } label: {
+                                    Label("Seguir leyendo en Marvel Comics", systemImage: "book")
+                                }
+                                NavigationLink(value: CVRoute.issue(id: entry.id, title: entry.query.title)) {
+                                    Label("Ver el cómic", systemImage: "info.circle")
+                                }
+                                Button { MarvelReading.shared.finished(entry) } label: {
+                                    Label("Ya lo terminé", systemImage: "checkmark.circle")
+                                }
+                                Button(role: .destructive) {
+                                    MarvelReading.shared.remove(entry.id)
+                                } label: {
+                                    Label("Quitar de Seguir leyendo", systemImage: "eye.slash")
+                                }
+                            }
                         }
                     }
                 }
@@ -197,6 +222,9 @@ struct HomeView: View {
             }
             .padding(.horizontal, -18)
             .padding(.vertical, -14)
+            .fullScreenCover(item: $marvelOpen) { entry in
+                MarvelWebScreen(cvID: entry.id, query: entry.query)
+            }
         }
     }
 
@@ -241,11 +269,13 @@ extension HomeView {
 private enum RecentItem: Identifiable {
     case sample(Comic, Double)
     case local(LocalComic)
+    case marvel(MarvelReading.Entry)
 
     var id: String {
         switch self {
         case .sample(let c, _): return "app-\(c.id)"
         case .local(let c): return "file-\(c.id)"
+        case .marvel(let e): return "marvel-\(e.id)"
         }
     }
 
@@ -253,6 +283,7 @@ private enum RecentItem: Identifiable {
         switch self {
         case .sample(_, let t): return t
         case .local(let c): return c.lastOpened ?? 0
+        case .marvel(let e): return e.lastOpened
         }
     }
 }
@@ -328,6 +359,60 @@ private struct LocalContinueCard: View {
     }
 
     private var pagesLeft: String { comic.progressText }
+}
+
+/// Tarjeta de "Seguir leyendo" para un cómic que leés en Marvel Comics (tapa de Comic Vine).
+private struct MarvelContinueCard: View {
+    let entry: MarvelReading.Entry
+
+    var body: some View {
+        let modern = AppearanceSettings.shared.modern
+        HStack(spacing: 12) {
+            RemoteCover(url: entry.query.cover)
+                .frame(width: 62, height: 93)
+                .clipShape(RoundedRectangle(cornerRadius: modern ? 8 : 4, style: .continuous))
+                .shadow(color: .black.opacity(modern ? 0.35 : 0), radius: 8, y: 4)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.query.title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(modern ? Color.white : Theme.ink)
+                    .lineLimit(2)
+                Label("En Marvel Comics", systemImage: "book.pages")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.magenta)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(modern ? 12 : 10)
+        .frame(width: 290)
+        .background {
+            if modern {
+                Color.black
+                    .overlay {
+                        RemoteCover(url: entry.query.cover)
+                            .frame(width: 320)
+                            .blur(radius: 24)
+                            .opacity(0.85)
+                    }
+                    .overlay {
+                        LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: 14).fill(Theme.card)
+            }
+        }
+        .overlay {
+            if modern {
+                RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.2), lineWidth: 1)
+            } else {
+                RoundedRectangle(cornerRadius: 14).stroke(Theme.line)
+            }
+        }
+        .shadow(color: .black.opacity(modern ? 0.25 : 0), radius: 12, y: 6)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 // MARK: - Piezas reutilizables

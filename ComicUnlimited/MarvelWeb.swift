@@ -136,6 +136,78 @@ struct MarvelQuery: Equatable {
     }
 }
 
+/// Los cómics que estás leyendo en Marvel Comics (para "Seguir leyendo" de Inicio).
+/// Solo datos de Comic Vine (título, link de la tapa) y cuándo lo abriste; se guarda en el iPhone.
+@MainActor
+@Observable
+final class MarvelReading {
+    static let shared = MarvelReading()
+
+    struct Entry: Codable, Identifiable, Hashable {
+        /// Código de Comic Vine del número.
+        var id: Int
+        var series: String
+        var number: String
+        var year: Int?
+        var cover: String?
+        var lastOpened: Double
+
+        var query: MarvelQuery {
+            MarvelQuery(series: series, number: number, year: year, cover: cover.flatMap { URL(string: $0) })
+        }
+    }
+
+    private(set) var entries: [Int: Entry] = [:]
+
+    private static let file: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base.appendingPathComponent("marvel-leyendo.json")
+    }()
+
+    private init() {
+        if let data = try? Data(contentsOf: Self.file),
+           let saved = try? JSONDecoder().decode([Entry].self, from: data) {
+            entries = Dictionary(uniqueKeysWithValues: saved.map { ($0.id, $0) })
+        }
+    }
+
+    /// Lo más reciente primero.
+    var recent: [Entry] { entries.values.sorted { $0.lastOpened > $1.lastOpened } }
+
+    /// Abriste el cómic en el lector de Marvel: va a "Seguir leyendo" y a tu lista "Leyendo".
+    func opened(cvID: Int, query: MarvelQuery) {
+        entries[cvID] = Entry(id: cvID, series: query.series, number: query.number, year: query.year,
+                              cover: query.cover?.absoluteString, lastOpened: Date().timeIntervalSince1970)
+        save()
+        RealLibrary.shared.startedOrFinished(template(cvID: cvID, query: query), finished: false)
+    }
+
+    /// "Ya lo terminé": sale de "Seguir leyendo" y pasa a "Leído".
+    func finished(_ entry: Entry) {
+        RealLibrary.shared.startedOrFinished(template(cvID: entry.id, query: entry.query), finished: true)
+        remove(entry.id)
+    }
+
+    /// "Quitar de Seguir leyendo" (vuelve si lo abrís de nuevo).
+    func remove(_ cvID: Int) {
+        entries[cvID] = nil
+        save()
+    }
+
+    private func template(cvID: Int, query: MarvelQuery) -> RealLibrary.Entry {
+        RealLibrary.Entry(id: cvID, kind: .issue, title: query.title, coverURL: query.cover?.absoluteString,
+                          series: nil, writers: [], characters: [], status: nil, rating: nil,
+                          updated: Date().timeIntervalSince1970)
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(Array(entries.values)) {
+            try? data.write(to: Self.file, options: .atomic)
+        }
+    }
+}
+
 /// ¿La serie es de Marvel? Se mira tu Biblioteca y, si no, se le pregunta a Comic Vine (una vez por serie; queda guardado).
 enum MarvelPublisher {
     private static let key = "marvel.publisherByVolume"
@@ -325,7 +397,16 @@ struct MarvelWebScreen: View {
     /// Cuándo se saca (o se vuelve a poner) la pantalla de espera.
     private var revealing: some View {
         screen
+        .onChange(of: model.currentID) { _, current in
+            // Abriste este cómic en el lector de Marvel: queda en "Seguir leyendo" de Inicio.
+            if model.inViewer, let current, current == links.id(forCV: cvID) {
+                MarvelReading.shared.opened(cvID: cvID, query: query)
+            }
+        }
         .onChange(of: reading) { _, now in
+            if now, let current = model.currentID, current == links.id(forCV: cvID) {
+                MarvelReading.shared.opened(cvID: cvID, query: query)
+            }
             // Al entrar al lector se ven los controles un momento y después se esconden.
             // Después quedan como los dejes: tocá el medio para mostrarlos u ocultarlos.
             model.showChrome = true

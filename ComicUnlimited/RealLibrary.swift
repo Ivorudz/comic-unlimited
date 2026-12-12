@@ -132,6 +132,11 @@ final class RealLibrary {
 
     func updateFromReading(_ comic: LocalComic, finished: Bool) {
         guard let template = Self.makeEntry(comic) else { return }
+        startedOrFinished(template, finished: finished)
+    }
+
+    /// Empezaste un número (pasa a "Leyendo", salvo que ya esté en "Leído") o lo terminaste (pasa a "Leído").
+    func startedOrFinished(_ template: Entry, finished: Bool) {
         var entry = entries[template.key] ?? template
         if finished {
             guard entry.status != .read else { return }
@@ -140,7 +145,7 @@ final class RealLibrary {
             guard entry.status != .read && entry.status != .reading else { return }
             entry.status = .reading
         }
-        if entry.coverURL == nil { entry.coverURL = comic.cvCoverURL }
+        if entry.coverURL == nil { entry.coverURL = template.coverURL }
         save(entry)
         shareWithFriends(entry.key)
     }
