@@ -2,6 +2,12 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## 0.49.2 · Marvel Comics: la sesión queda guardada de verdad
+- La sesión de Marvel (y de WEBTOON) se guarda también en una copia en el llavero del iPhone, y al abrir un cómic se devuelve antes de cargar la página.
+- Ya no solo se guardan algunas cookies: se guardan todas las de Marvel, WEBTOON y Disney, y también al salir de la app.
+- "Copiar diagnóstico" ahora dice qué partes de la sesión hay guardadas y cuándo vencen (solo los nombres, nunca el contenido).
+- "Cerrar sesión de Marvel" borra también la copia.
+
 ## 0.49.1 · Marvel Comics más limpio
 - Mientras la app busca el cómic e inicia sesión, ya no se ve la página de Marvel: aparece una **pantalla de espera** con la tapa y "Buscando… / Iniciando sesión… / Abriendo el cómic…". La página aparece cuando el cómic ya está abierto (o si algo se traba, para que lo termines vos; también con "Ver la página").
 - En el lector se **esconden las barras de Marvel**: quedan solo las nuestras (se pueden volver a mostrar en ⋯ → "Barras de Marvel").

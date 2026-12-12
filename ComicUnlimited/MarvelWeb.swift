@@ -532,9 +532,14 @@ struct MarvelWebScreen: View {
                 }
                 Button {
                     // Lo que ve la app en esta página, para pegarlo en el chat si algo se traba.
+                    // También los nombres de las cookies de la sesión (nunca su contenido).
                     model.webView?.evaluateJavaScript(MarvelScripts.diagnostics) { result, _ in
-                        UIPasteboard.general.string = (result as? String) ?? "Sin datos de la página"
-                        diagnosticsCopied = true
+                        let page = (result as? String) ?? "Sin datos de la página"
+                        Task { @MainActor in
+                            let cookies = await MarvelSessionKeeper.describe(WKWebsiteDataStore.default().httpCookieStore)
+                            UIPasteboard.general.string = page + "\n\nSesión guardada:\n" + cookies.joined(separator: "\n")
+                            diagnosticsCopied = true
+                        }
                     }
                 } label: {
                     Label("Copiar diagnóstico", systemImage: "stethoscope")
@@ -797,39 +802,170 @@ final class MarvelWebModel {
         let records = await store.dataRecords(ofTypes: types)
         let marvel = records.filter { $0.displayName.lowercased().contains("marvelcomicsapp") }
         await store.removeData(ofTypes: types, for: marvel)
+        MarvelSessionKeeper.forget()
     }
 }
 
 /// Mantiene iniciada la sesión de Marvel Comics aunque cierres la app.
 /// La página guarda tu sesión en cookies "de sesión" (se borran al cerrar la app, por eso pedía iniciar sesión cada vez).
-/// Acá se guardan esas mismas cookies con vencimiento de 30 días, solo en este iPhone. Si Marvel la vence, la página la borra sola.
+/// Acá se hacen dos cosas, solo en este iPhone:
+/// 1. Las cookies de sesión de Marvel Comics / WEBTOON / Disney se vuelven a guardar con vencimiento de 30 días.
+/// 2. Se guarda una copia en el llavero, y al abrir se devuelven las que falten (por si el navegador no las guardó).
+/// Si Marvel cierra la sesión, la página borra la cookie y la copia se actualiza sin ella. Nada se manda a ningún lado.
 @MainActor
 final class MarvelSessionKeeper: NSObject, WKHTTPCookieStoreObserver {
     static let shared = MarvelSessionKeeper()
-    private static let names: Set<String> = ["D-Comics-Token", "d-comics-profile-id", "d-comics-auth-token"]
     private var attached = false
+    private weak var store: WKHTTPCookieStore?
+    private static let service = "ComicUnlimited.marvel"
+    private static let account = "session-cookies"
+    private static let fallbackKey = "marvel.session.fallback"
+    /// Cuándo se guardó la copia por última vez (para el diagnóstico).
+    private(set) var lastBackup: Date?
+
+    /// Es de Marvel Comics, WEBTOON o Disney (las páginas de la cuenta de Marvel).
+    static func isOurs(_ cookie: HTTPCookie) -> Bool {
+        let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
+        return MarvelScripts.isLoginHost(domain)
+    }
 
     func attach(_ store: WKHTTPCookieStore) {
+        self.store = store
         if !attached {
             attached = true
             store.add(self)
+            // Al salir de la app se guarda lo último.
+            NotificationCenter.default.addObserver(self, selector: #selector(appWillResign),
+                                                   name: UIApplication.willResignActiveNotification, object: nil)
         }
+    }
+
+    @objc private func appWillResign() {
+        guard let store else { return }
         Task { await keep(store) }
     }
 
-    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
-        Task { await keep(cookieStore) }
+    nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        Task { @MainActor in await self.keep(cookieStore) }
     }
 
-    private func keep(_ store: WKHTTPCookieStore) async {
-        let cookies = await store.allCookies()
-        for cookie in cookies where cookie.isSessionOnly && Self.names.contains(cookie.name)
-            && cookie.domain.lowercased().hasSuffix("marvelcomicsapp.com") {
-            var props = cookie.properties ?? [:]
-            props.removeValue(forKey: .discard)
-            props.removeValue(forKey: .maximumAge)
-            props[.expires] = Date().addingTimeInterval(30 * 24 * 3600)
-            if let saved = HTTPCookie(properties: props) { await store.setCookie(saved) }
+    /// Antes de abrir la página: devuelve las cookies guardadas que falten.
+    func restore(into store: WKHTTPCookieStore) async {
+        let current = await store.allCookies()
+        let have = Set(current.map { "\($0.name)|\($0.domain)" })
+        for saved in Self.readBackup() where !have.contains("\(saved.name)|\(saved.domain)") {
+            if let cookie = saved.cookie { await store.setCookie(cookie) }
+        }
+    }
+
+    /// Las de sesión pasan a durar 30 días, y se actualiza la copia.
+    func keep(_ store: WKHTTPCookieStore) async {
+        let cookies = await store.allCookies().filter(Self.isOurs)
+        var kept: [SavedCookie] = []
+        for cookie in cookies {
+            if cookie.isSessionOnly {
+                var props = cookie.properties ?? [:]
+                props.removeValue(forKey: .discard)
+                props.removeValue(forKey: .maximumAge)
+                props[.expires] = Date().addingTimeInterval(30 * 24 * 3600)
+                if let lasting = HTTPCookie(properties: props) {
+                    await store.setCookie(lasting)
+                    kept.append(SavedCookie(lasting))
+                    continue
+                }
+            }
+            kept.append(SavedCookie(cookie))
+        }
+        Self.writeBackup(kept)
+        lastBackup = Date()
+    }
+
+    /// Al cerrar sesión: se borra la copia.
+    static func forget() {
+        SecItemDelete(baseQuery as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: fallbackKey)
+    }
+
+    /// Para el diagnóstico: nombres de las cookies (nunca su contenido) y cuándo vencen.
+    static func describe(_ store: WKHTTPCookieStore) async -> [String] {
+        let format = DateFormatter()
+        format.dateFormat = "dd/MM HH:mm"
+        let cookies = await store.allCookies().filter(isOurs)
+        var live: [String] = []
+        for cookie in cookies {
+            var when = "se borra al cerrar"
+            if !cookie.isSessionOnly, let date = cookie.expiresDate { when = "vence " + format.string(from: date) }
+            live.append(cookie.domain + " · " + cookie.name + " · " + when)
+        }
+        return live.sorted() + ["copia guardada: \(readBackup().count) cookies"]
+    }
+
+    // MARK: Copia en el llavero
+
+    private static var baseQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    private static func writeBackup(_ cookies: [SavedCookie]) {
+        guard let data = try? JSONEncoder().encode(cookies) else { return }
+        SecItemDelete(baseQuery as CFDictionary)
+        var item = baseQuery
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        if SecItemAdd(item as CFDictionary, nil) == errSecSuccess {
+            UserDefaults.standard.removeObject(forKey: fallbackKey)
+        } else {
+            // Si el llavero no anda (puede pasar dentro de LiveContainer), queda guardada en el iPhone igual.
+            UserDefaults.standard.set(data, forKey: fallbackKey)
+        }
+    }
+
+    private static func readBackup() -> [SavedCookie] {
+        var query = baseQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        var data = UserDefaults.standard.data(forKey: fallbackKey)
+        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let found = result as? Data {
+            data = found
+        }
+        guard let data, let cookies = try? JSONDecoder().decode([SavedCookie].self, from: data) else { return [] }
+        return cookies.filter { ($0.expires ?? .distantFuture) > Date() }
+    }
+
+    /// Una cookie guardada (nombre, valor, dónde vale y cuándo vence).
+    struct SavedCookie: Codable {
+        var name: String
+        var value: String
+        var domain: String
+        var path: String
+        var secure: Bool
+        var httpOnly: Bool
+        var sameSite: String?
+        var expires: Date?
+
+        init(_ cookie: HTTPCookie) {
+            name = cookie.name
+            value = cookie.value
+            domain = cookie.domain
+            path = cookie.path
+            secure = cookie.isSecure
+            httpOnly = cookie.isHTTPOnly
+            sameSite = cookie.sameSitePolicy?.rawValue
+            expires = cookie.expiresDate ?? Date().addingTimeInterval(30 * 24 * 3600)
+        }
+
+        var cookie: HTTPCookie? {
+            var props: [HTTPCookiePropertyKey: Any] = [
+                .name: name, .value: value, .domain: domain, .path: path,
+                .expires: expires ?? Date().addingTimeInterval(30 * 24 * 3600),
+            ]
+            if secure { props[.secure] = "TRUE" }
+            if httpOnly { props[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
+            if let sameSite { props[.sameSitePolicy] = sameSite }
+            return HTTPCookie(properties: props)
         }
     }
 }
@@ -906,7 +1042,13 @@ private struct MarvelWebView: UIViewRepresentable {
         context.coordinator.observe(web)
         context.coordinator.web = web
         model.webView = web
-        web.load(URLRequest(url: start))
+        // Primero se devuelve la sesión guardada (si falta) y después se abre la página.
+        let store = config.websiteDataStore.httpCookieStore
+        let first = URLRequest(url: start)
+        Task { @MainActor [weak web] in
+            await MarvelSessionKeeper.shared.restore(into: store)
+            web?.load(first)
+        }
         return web
     }
 
