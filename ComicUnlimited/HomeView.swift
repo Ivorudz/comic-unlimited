@@ -14,6 +14,7 @@ struct HomeView: View {
     @State private var genres = GenreModel()
     /// Un cómic de "Seguir leyendo" que se lee en Marvel Comics.
     @State private var marvelOpen: MarvelReading.Entry?
+    @AppStorage(MarvelFeature.key) private var marvelOn = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.selectTab) private var selectTab
     private var appearance: AppearanceSettings { AppearanceSettings.shared }
@@ -135,7 +136,7 @@ struct HomeView: View {
     private var continueReading: some View {
         // Tus archivos de la Biblioteca y lo que leés en Marvel Comics, lo más reciente primero.
         let recent = (LocalLibrary.shared.recentlyRead.map { RecentItem.local($0) }
-            + MarvelReading.shared.recent.map { RecentItem.marvel($0) })
+            + (marvelOn ? MarvelReading.shared.recent.map { RecentItem.marvel($0) } : [RecentItem]()))
             .sorted { $0.time > $1.time }
         HomeSectionTitle("Seguir leyendo")
         if recent.isEmpty {

@@ -10,6 +10,7 @@ struct ProfileView: View {
     @AppStorage(MetronSync.enabledKey) private var metronSync = true
     @AppStorage(TranslationSettings.enabledKey) private var translate = true
     @AppStorage(TranslationSettings.languageKey) private var language = "es"
+    @AppStorage(WelcomeGuide.doneKey) private var welcomeDone = true
     private var library: RealLibrary { RealLibrary.shared }
 
     private static let tabs: [(status: RealLibrary.Status, label: String)] = [
@@ -121,13 +122,32 @@ struct ProfileView: View {
 
                         Divider().padding(.vertical, 8)
 
-                        settingsLink(LibraryRoute.accounts, title: "Cuentas de Metron y Comic Vine",
-                                     detail: "Tu usuario de Metron y tu clave de Comic Vine (quedan guardados solo en este iPhone).")
+                        settingsLink(LibraryRoute.accounts, title: "Cuentas",
+                                     detail: "Metron, Comic Vine y Marvel Comics (quedan guardadas solo en este iPhone).")
 
                         Divider().padding(.vertical, 8)
 
                         settingsLink(LibraryRoute.diagnostics, title: "Revisar conexión",
                                      detail: "Prueba si Metron y Comic Vine responden, y arma un texto para copiar.")
+
+                        Divider().padding(.vertical, 8)
+
+                        Button { welcomeDone = false } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Ver la bienvenida otra vez")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.ink)
+                                    Text("La guía del principio, para cargar las cuentas paso a paso.")
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.ink2)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(Theme.ink2)
+                            }
+                        }
+                        .buttonStyle(CardPressStyle())
 
                         Divider().padding(.vertical, 8)
 

@@ -2,6 +2,12 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## 0.50 · Bienvenida y Marvel opcional
+- **Pantalla de bienvenida** la primera vez que se abre la app: cuenta qué hace la app y ayuda, paso a paso, a cargar la clave de Comic Vine (con botón para conseguirla y botón Pegar), la cuenta de Metron (opcional) y Marvel Comics (opcional). Todo se puede saltear. Termina con "Importar mis cómics".
+- Si ya usabas la app, no aparece sola. Se vuelve a ver en Perfil → Configuración → "Ver la bienvenida otra vez".
+- **Leer en Marvel Comics ahora es opcional** y viene apagado para quien recién instala la app. Se prende en la bienvenida o en Perfil → Configuración → Cuentas, después de un aviso. Apagado, no aparece el botón en las fichas ni lo de Marvel en "Seguir leyendo". Si ya lo usabas, sigue prendido.
+- "Cuentas de Metron y Comic Vine" pasa a llamarse **Cuentas**.
+
 ## 0.49.4 · Logo nuevo
 - Ícono nuevo de la app: tres viñetas de colores (rosa, violeta y celeste) sobre un fondo oscuro con manchas de color, como el Estilo moderno. Dibujado con código.
 

@@ -230,6 +230,54 @@ enum MarvelPublisher {
     }
 }
 
+// MARK: - Prender o apagar la función
+
+/// "Leer en Marvel Comics" es opcional y viene apagado: cada persona lo prende si quiere
+/// (bienvenida o Perfil → Configuración → Cuentas), después de un aviso.
+enum MarvelFeature {
+    static let key = "marvel.enabled"
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
+
+    static let warning = "Necesitás tu propia cuenta de Marvel Comics con suscripción. La página de Marvel solo deja leer en computadora, así que la app se presenta como una computadora y entra sola a tu cuenta. Marvel no lo ofrece oficialmente y podría no permitirlo: usalo solo para uso personal y bajo tu responsabilidad. Se apaga cuando quieras en Perfil → Configuración → Cuentas."
+
+    /// Quien ya la venía usando (antes de que fuera opcional) la sigue teniendo prendida.
+    static func migrate() {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: key) == nil else { return }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let files = FileManager.default
+        let used = !MarvelAccount.email.isEmpty
+            || defaults.object(forKey: MarvelAccount.useGoogleKey) != nil
+            || defaults.object(forKey: "marvel.publisherByVolume") != nil
+            || files.fileExists(atPath: base.appendingPathComponent("marvel-comics.json").path)
+            || files.fileExists(atPath: base.appendingPathComponent("marvel-leyendo.json").path)
+        defaults.set(used, forKey: key)
+    }
+}
+
+/// Interruptor de "Leer en Marvel Comics": antes de prenderlo muestra el aviso.
+struct MarvelFeatureToggle: View {
+    @AppStorage(MarvelFeature.key) private var enabled = false
+    @State private var confirming = false
+
+    var body: some View {
+        Toggle("Leer en Marvel Comics", isOn: Binding(
+            get: { enabled },
+            set: { on in
+                if on { confirming = true } else { enabled = false }
+            }))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.ink)
+            .tint(Theme.magenta)
+            .alert("¿Prender Marvel Comics?", isPresented: $confirming) {
+                Button("Prender") { enabled = true }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text(MarvelFeature.warning)
+            }
+    }
+}
+
 // MARK: - Botón en la ficha
 
 /// "Leer en Marvel Comics" (solo en cómics de Marvel).
@@ -240,12 +288,14 @@ struct MarvelReadButton: View {
     let query: MarvelQuery
     @State private var isMarvel = false
     @State private var open = false
+    /// Apagado: no aparece el botón ni se pregunta la editorial.
+    @AppStorage(MarvelFeature.key) private var enabled = false
     private var links: MarvelLinks { MarvelLinks.shared }
 
     var body: some View {
         // Siempre hay una vista (aunque sea vacía), así la consulta de la editorial de abajo arranca.
         VStack(spacing: 0) {
-            if isMarvel {
+            if enabled && isMarvel {
                 let saved = links.id(forCV: cvID)
                 Button {
                     // Con el número guardado abre el lector; si no, el buscador de Marvel Comics.
@@ -285,8 +335,8 @@ struct MarvelReadButton: View {
         .fullScreenCover(isPresented: $open) {
             MarvelWebScreen(cvID: cvID, query: query)
         }
-        .task(id: volumeID) {
-            guard let volumeID else { return }
+        .task(id: "\(enabled)-\(volumeID ?? 0)") {
+            guard enabled, let volumeID else { return }
             isMarvel = await MarvelPublisher.isMarvel(volumeID: volumeID)
         }
     }

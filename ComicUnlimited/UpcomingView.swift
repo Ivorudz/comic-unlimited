@@ -291,7 +291,7 @@ struct UpcomingView: View {
             }
             footer(source)
         }
-        Text("Cuentas de Metron y Comic Vine, y Revisar conexión: en Perfil → Configuración.")
+        Text("Cuentas y Revisar conexión: en Perfil → Configuración.")
             .font(.footnote)
             .foregroundStyle(Theme.ink2)
             .padding(.top, 14)
@@ -681,6 +681,7 @@ struct AccountsForm: View {
     @State private var marvelPassword = ""
     @State private var marvelSaved = MarvelAccount.isSet
     @AppStorage(MarvelAccount.useGoogleKey) private var marvelUseGoogle = true
+    @AppStorage(MarvelFeature.key) private var marvelOn = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -725,31 +726,34 @@ struct AccountsForm: View {
 
             card {
                 Text("Marvel Comics").font(.headline).foregroundStyle(Theme.ink)
-                Text("Para leer cómics de Marvel adentro de la app (botón \"Leer en Marvel Comics\" de cada ficha): la app entra sola a tu cuenta y busca cada cómic la primera vez.")
+                Text("Opcional. Si tenés suscripción a Marvel Comics, leé esos cómics adentro de la app (botón \"Leer en Marvel Comics\" de cada ficha): la app entra sola a tu cuenta y busca cada cómic la primera vez.")
                     .font(.subheadline).foregroundStyle(Theme.ink2)
-                Toggle("Entrar con Google", isOn: $marvelUseGoogle)
-                    .font(.subheadline.weight(.semibold))
-                    .tint(Theme.magenta)
-                Text(marvelUseGoogle
-                     ? "La app toca \"Get Started\" y \"Continue with Google\" sola, con la cuenta de Google que la página ya recuerde. No hace falta poner contraseña acá."
-                     : "La app toca \"Log in with Another Account\" y completa tu mail y contraseña de WEBTOON (solo en páginas de inicio de sesión de Marvel Comics, WEBTOON o Disney).")
-                    .font(.footnote).foregroundStyle(Theme.ink2)
-                if marvelUseGoogle {
-                    EmptyView()
-                } else if marvelSaved {
-                    Text("Guardada: \(MarvelAccount.email)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                    Button("Quitar cuenta de Marvel Comics", role: .destructive) {
-                        MarvelAccount.forget()
-                        marvelSaved = false
-                    }
-                    .font(.subheadline)
-                } else {
-                    field(TextField("Mail de Marvel Comics", text: $marvelEmail).keyboardType(.emailAddress))
-                    field(SecureField("Contraseña de Marvel Comics", text: $marvelPassword))
-                    saveButton(disabled: marvelEmail.trimmingCharacters(in: .whitespaces).isEmpty || marvelPassword.isEmpty) {
-                        MarvelAccount.save(email: marvelEmail, password: marvelPassword)
-                        marvelPassword = ""
-                        marvelSaved = MarvelAccount.isSet
+                MarvelFeatureToggle()
+                if marvelOn {
+                    Toggle("Entrar con Google", isOn: $marvelUseGoogle)
+                        .font(.subheadline.weight(.semibold))
+                        .tint(Theme.magenta)
+                    Text(marvelUseGoogle
+                         ? "La app toca \"Get Started\" y \"Continue with Google\" sola, con la cuenta de Google que la página ya recuerde. No hace falta poner contraseña acá."
+                         : "La app toca \"Log in with Another Account\" y completa tu mail y contraseña de WEBTOON (solo en páginas de inicio de sesión de Marvel Comics, WEBTOON o Disney).")
+                        .font(.footnote).foregroundStyle(Theme.ink2)
+                    if marvelUseGoogle {
+                        EmptyView()
+                    } else if marvelSaved {
+                        Text("Guardada: \(MarvelAccount.email)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                        Button("Quitar cuenta de Marvel Comics", role: .destructive) {
+                            MarvelAccount.forget()
+                            marvelSaved = false
+                        }
+                        .font(.subheadline)
+                    } else {
+                        field(TextField("Mail de Marvel Comics", text: $marvelEmail).keyboardType(.emailAddress))
+                        field(SecureField("Contraseña de Marvel Comics", text: $marvelPassword))
+                        saveButton(disabled: marvelEmail.trimmingCharacters(in: .whitespaces).isEmpty || marvelPassword.isEmpty) {
+                            MarvelAccount.save(email: marvelEmail, password: marvelPassword)
+                            marvelPassword = ""
+                            marvelSaved = MarvelAccount.isSet
+                        }
                     }
                 }
             }

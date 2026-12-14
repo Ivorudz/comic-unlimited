@@ -8,6 +8,10 @@ struct ComicUnlimitedApp: App {
     @State private var store = ReadingStore()
 
     init() {
+        // Marvel Comics es opcional (apagado de entrada; sigue prendido para quien ya lo usaba).
+        MarvelFeature.migrate()
+        // La bienvenida solo la ve quien recién instala la app.
+        WelcomeGuide.migrate()
         // Portadas guardadas: se borran las viejas (por detrás, sin frenar la app).
         Task.detached(priority: .background) { CoverLoader.trim() }
         // Estilo moderno: se esconde la barra de pestañas del sistema y se usa la flotante (FloatingTabBar).
@@ -48,6 +52,8 @@ struct RootView: View {
     @State private var libraryActions = LibraryActions(onRead: { _ in })
     /// Pestaña elegida (se puede cambiar desde adentro, por ejemplo "Ir a la Biblioteca").
     @State private var tab: AppTab = .home
+    /// false = se muestra la bienvenida (la primera vez, o desde Perfil → Configuración).
+    @AppStorage(WelcomeGuide.doneKey) private var welcomeDone = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -105,6 +111,16 @@ struct RootView: View {
                 }
                 // Cada cómic es un lector nuevo (si no, quedaban las páginas y la posición del anterior).
                 .id(session.id)
+            }
+        }
+        .background {
+            // Bienvenida (Welcome.swift).
+            Color.clear.fullScreenCover(isPresented: Binding(get: { !welcomeDone },
+                                                             set: { if !$0 { welcomeDone = true } })) {
+                WelcomeView { goToLibrary in
+                    if goToLibrary { tab = .library }
+                    welcomeDone = true
+                }
             }
         }
     }

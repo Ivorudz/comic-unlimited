@@ -466,7 +466,7 @@ struct GuideSeriesView: View {
         }
         .task {
             if ComicVineKey.current.isEmpty && GuideLookup.found(query, year) == nil {
-                errorText = "Para ver la ficha, cargá tu clave de Comic Vine en Perfil → Configuración → Cuentas de Metron y Comic Vine."
+                errorText = "Para ver la ficha, cargá tu clave de Comic Vine en Perfil → Configuración → Cuentas."
             } else {
                 do { found = try await GuideLookup.resolve(query, year) } catch {
                     errorText = CVText.message(for: error)
