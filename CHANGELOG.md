@@ -2,6 +2,9 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## 0.49.4 · Logo nuevo
+- Ícono nuevo de la app: tres viñetas de colores (rosa, violeta y celeste) sobre un fondo oscuro con manchas de color, como el Estilo moderno. Dibujado con código.
+
 ## 0.49.3 · Más fácil de leer y de tocar
 - En modo oscuro, los botones de tu color ahora tienen **letra oscura** (con algunos colores la letra blanca casi no se leía). En modo claro siguen con letra blanca.
 - Los botones grandes (Leer, Descargar, Leer en Marvel Comics…) **agrandan la letra** si subís el tamaño de letra del iPhone.
