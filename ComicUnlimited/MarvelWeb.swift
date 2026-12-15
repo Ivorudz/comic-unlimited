@@ -209,7 +209,7 @@ final class MarvelReading {
         save()
     }
 
-    private func template(cvID: Int, query: MarvelQuery) -> RealLibrary.Entry {
+    func template(cvID: Int, query: MarvelQuery) -> RealLibrary.Entry {
         RealLibrary.Entry(id: cvID, kind: .issue, title: query.title, coverURL: query.cover?.absoluteString,
                           series: nil, writers: [], characters: [], status: nil, rating: nil,
                           updated: Date().timeIntervalSince1970)
@@ -418,6 +418,13 @@ struct MarvelWebScreen: View {
     @State private var strayID: Int?
     /// Aviso "Seguís con …" (con lo necesario para deshacerlo).
     @State private var nextNotice: NextNotice?
+    /// "¿Qué te pareció?" del cómic que terminaste al pasar al siguiente.
+    @State private var rateTarget: RateTarget?
+
+    struct RateTarget: Identifiable {
+        let id: Int
+        let template: RealLibrary.Entry
+    }
 
     struct NextNotice: Equatable {
         let title: String
@@ -599,6 +606,9 @@ struct MarvelWebScreen: View {
             if phase == .active { ReaderBrightness.apply(brightnessOn, brightness) } else { ReaderBrightness.restore() }
         }
         .overlay(alignment: .bottom) { if revealed { banner.padding(14) } }
+        .sheet(item: $rateTarget) { target in
+            MarvelRateSheet(template: target.template)
+        }
         .preferredColorScheme(.dark)
         .onAppear {
             AppOrientation.readerOpened(keepAwake: true)
@@ -704,6 +714,9 @@ struct MarvelWebScreen: View {
         }
         links.set(marvelID, forCV: next.cvID)
         MarvelReading.shared.finished(cvID: previousCV, query: previousQuery)
+        // Como al terminar tus archivos: estrellas, manitos y comentario del que terminaste.
+        rateTarget = RateTarget(id: previousCV,
+                                template: MarvelReading.shared.template(cvID: previousCV, query: previousQuery))
         cvID = next.cvID
         query = next.query
         lastReadID = marvelID
@@ -950,6 +963,52 @@ struct MarvelWebScreen: View {
             .foregroundStyle(.white)
             .padding(12)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+}
+
+/// "¿Qué te pareció?" del cómic que terminaste en Marvel Comics (sale al pasar al siguiente).
+/// Al cerrarla, se marca como leído en tu colección de Metron (con tus estrellas), como con tus archivos.
+private struct MarvelRateSheet: View {
+    let template: RealLibrary.Entry
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 14) {
+                        RemoteCover(url: template.coverURL.flatMap { URL(string: $0) })
+                            .frame(width: 64)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Terminaste")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.ink2)
+                            Text(template.title)
+                                .font(.title3.weight(.bold))
+                                .foregroundStyle(Theme.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .combine)
+                    RateCard(template: template)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(18)
+            }
+            .background(Theme.paper)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Listo") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .onDisappear {
+            let cv = template.id
+            Task { await MetronSync.markRead(cvID: cv) }
         }
     }
 }

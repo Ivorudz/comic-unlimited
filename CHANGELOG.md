@@ -6,6 +6,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - Cuando terminás un cómic en Marvel Comics y tocás **leer el siguiente**, la app se da cuenta de qué cómic es: el que terminaste pasa a **Leído** (sale de "Seguir leyendo") y el nuevo aparece en **Seguir leyendo** de Inicio, con su tapa.
 - Abajo aparece un aviso corto "Seguís con …". Si la app se equivocó, tocá **No es este** y queda como antes.
 - El número de Marvel del siguiente queda guardado, así que la próxima vez su botón abre directo el lector.
+- Al pasar al siguiente aparece **"¿Qué te pareció?"** del que terminaste, como con tus archivos: estrellas, manitos y comentario. Al cerrarla, si tenés Metron, se marca como leído en tu colección con tus estrellas.
 
 ## 0.50 · Bienvenida y Marvel opcional
 - **Pantalla de bienvenida** la primera vez que se abre la app: cuenta qué hace la app y ayuda, paso a paso, a cargar la clave de Comic Vine (con botón para conseguirla y botón Pegar), la cuenta de Metron (opcional) y Marvel Comics (opcional). Todo se puede saltear. Termina con "Importar mis cómics".

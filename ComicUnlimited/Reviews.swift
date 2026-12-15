@@ -112,15 +112,20 @@ struct ReviewEditor: View {
 
 /// "¿Qué te pareció?": estrellas, manitos y comentario, al final del lector.
 struct RateCard: View {
-    let comic: LocalComic
+    /// El cómic en tu lista de cómics reales (sin ficha de Comic Vine no se puede puntuar).
+    let template: RealLibrary.Entry?
     @State private var editing = false
+
+    init(comic: LocalComic) { template = RealLibrary.makeEntry(comic) }
+    /// Un cómic leído fuera de tus archivos (por ejemplo, en Marvel Comics).
+    init(template: RealLibrary.Entry) { self.template = template }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("¿Qué te pareció?")
                 .font(.headline)
                 .foregroundStyle(Theme.ink)
-            if let template = RealLibrary.makeEntry(comic) {
+            if let template {
                 RealLibraryControls(template: template, showsStatus: false)
                 Button {
                     editing = true
