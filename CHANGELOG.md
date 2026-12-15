@@ -2,6 +2,11 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## 0.51 · Marvel Comics: el número siguiente
+- Cuando terminás un cómic en Marvel Comics y tocás **leer el siguiente**, la app se da cuenta de qué cómic es: el que terminaste pasa a **Leído** (sale de "Seguir leyendo") y el nuevo aparece en **Seguir leyendo** de Inicio, con su tapa.
+- Abajo aparece un aviso corto "Seguís con …". Si la app se equivocó, tocá **No es este** y queda como antes.
+- El número de Marvel del siguiente queda guardado, así que la próxima vez su botón abre directo el lector.
+
 ## 0.50 · Bienvenida y Marvel opcional
 - **Pantalla de bienvenida** la primera vez que se abre la app: cuenta qué hace la app y ayuda, paso a paso, a cargar la clave de Comic Vine (con botón para conseguirla y botón Pegar), la cuenta de Metron (opcional) y Marvel Comics (opcional). Todo se puede saltear. Termina con "Importar mis cómics".
 - Si ya usabas la app, no aparece sola. Se vuelve a ver en Perfil → Configuración → "Ver la bienvenida otra vez".

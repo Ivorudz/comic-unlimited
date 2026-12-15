@@ -36,6 +36,9 @@ final class MarvelLinks {
 
     func id(forCV cvID: Int) -> Int? { ids[cvID] }
 
+    /// El código de Comic Vine de un número de Marvel Comics ya guardado.
+    func cv(forMarvel marvelID: Int) -> Int? { ids.first { $0.value == marvelID }?.key }
+
     func set(_ marvelID: Int?, forCV cvID: Int) {
         ids[cvID] = marvelID
         let saved = Dictionary(uniqueKeysWithValues: ids.map { (String($0.key), $0.value) })
@@ -125,6 +128,8 @@ struct MarvelQuery: Equatable {
     var year: Int?
     /// Tapa de Comic Vine, para la pantalla de espera mientras se abre (no se guarda).
     var cover: URL? = nil
+    /// Serie de Comic Vine (para saber cuál es el número siguiente).
+    var volumeID: Int? = nil
     var title: String { number.isEmpty ? series : "\(series) #\(number)" }
     var text: String { [series, number].filter { !$0.isEmpty }.joined(separator: " ") }
 
@@ -151,9 +156,12 @@ final class MarvelReading {
         var year: Int?
         var cover: String?
         var lastOpened: Double
+        /// Serie de Comic Vine (los guardados antes de la 0.51 no la tienen).
+        var volumeID: Int?
 
         var query: MarvelQuery {
-            MarvelQuery(series: series, number: number, year: year, cover: cover.flatMap { URL(string: $0) })
+            MarvelQuery(series: series, number: number, year: year, cover: cover.flatMap { URL(string: $0) },
+                        volumeID: volumeID)
         }
     }
 
@@ -178,15 +186,21 @@ final class MarvelReading {
     /// Abriste el cómic en el lector de Marvel: va a "Seguir leyendo" y a tu lista "Leyendo".
     func opened(cvID: Int, query: MarvelQuery) {
         entries[cvID] = Entry(id: cvID, series: query.series, number: query.number, year: query.year,
-                              cover: query.cover?.absoluteString, lastOpened: Date().timeIntervalSince1970)
+                              cover: query.cover?.absoluteString, lastOpened: Date().timeIntervalSince1970,
+                              volumeID: query.volumeID)
         save()
         RealLibrary.shared.startedOrFinished(template(cvID: cvID, query: query), finished: false)
     }
 
     /// "Ya lo terminé": sale de "Seguir leyendo" y pasa a "Leído".
     func finished(_ entry: Entry) {
-        RealLibrary.shared.startedOrFinished(template(cvID: entry.id, query: entry.query), finished: true)
-        remove(entry.id)
+        finished(cvID: entry.id, query: entry.query)
+    }
+
+    /// Terminaste el cómic (también al pasar al siguiente en el lector de Marvel).
+    func finished(cvID: Int, query: MarvelQuery) {
+        RealLibrary.shared.startedOrFinished(template(cvID: cvID, query: query), finished: true)
+        remove(cvID)
     }
 
     /// "Quitar de Seguir leyendo" (vuelve si lo abrís de nuevo).
@@ -228,6 +242,54 @@ enum MarvelPublisher {
         UserDefaults.standard.set(saved, forKey: key)
         return isMarvel(name)
     }
+}
+
+// MARK: - El número siguiente
+
+/// Al terminar un cómic, el lector de Marvel ofrece leer el siguiente y pasa a otro número (/viewer/N).
+/// Acá se averigua qué cómic es, solo con datos que ya tenemos y con Comic Vine (no se lee nada de la página).
+enum MarvelNext {
+    struct Found {
+        let cvID: Int
+        let query: MarvelQuery
+    }
+
+    @MainActor
+    static func identify(marvelID: Int, after cvID: Int, query: MarvelQuery) async -> Found? {
+        let client = ComicVineKey.client
+        // 1. Ese número de Marvel ya estaba guardado para otro cómic.
+        if let known = MarvelLinks.shared.cv(forMarvel: marvelID), known != cvID {
+            if let entry = MarvelReading.shared.entries[known] { return Found(cvID: known, query: entry.query) }
+            guard !ComicVineKey.current.isEmpty,
+                  let issue = (try? await client.issues(ids: [known]))?.first else { return nil }
+            return Found(cvID: known, query: MarvelQuery(series: issue.volume?.name ?? query.series,
+                                                         number: issue.issueNumber ?? "",
+                                                         year: year(issue.coverDate), cover: issue.image?.medium,
+                                                         volumeID: issue.volume?.id))
+        }
+        // 2. Lo más común: el número que sigue de la misma serie (#9 → #10), según Comic Vine.
+        guard !ComicVineKey.current.isEmpty, let number = following(query.number) else { return nil }
+        var volumeID = query.volumeID
+        if volumeID == nil {
+            volumeID = (try? await client.issues(ids: [cvID]))?.first?.volume?.id
+        }
+        guard let volumeID,
+              let issue = try? await client.findIssue(seriesID: volumeID, number: number),
+              issue.id != cvID else { return nil }
+        return Found(cvID: issue.id, query: MarvelQuery(series: query.series, number: issue.issueNumber ?? number,
+                                                        year: year(issue.coverDate), cover: issue.image?.medium,
+                                                        volumeID: volumeID))
+    }
+
+    /// "9" → "10"; "9.1" → "10". Sin número, nada.
+    static func following(_ number: String) -> String? {
+        let text = number.trimmingCharacters(in: .whitespaces)
+        if let value = Int(text) { return String(value + 1) }
+        if let value = Double(text) { return String(Int(value.rounded(.down)) + 1) }
+        return nil
+    }
+
+    private static func year(_ date: String?) -> Int? { date.flatMap { Int($0.prefix(4)) } }
 }
 
 // MARK: - Prender o apagar la función
@@ -345,8 +407,29 @@ struct MarvelReadButton: View {
 // MARK: - Página de Marvel Comics adentro de la app
 
 struct MarvelWebScreen: View {
-    let cvID: Int
-    let query: MarvelQuery
+    /// El cómic que estás leyendo (cambia si en el lector de Marvel pasás al siguiente).
+    @State private var cvID: Int
+    @State private var query: MarvelQuery
+    /// Número de Marvel del último cómic abierto en el lector (para darse cuenta cuando pasás a otro).
+    @State private var lastReadID: Int?
+    /// Averiguando qué cómic es el siguiente.
+    @State private var resolvingNext = false
+    /// Un número de Marvel que se está viendo y no es el cómic de esta pantalla (no se pregunta "¿Es …?").
+    @State private var strayID: Int?
+    /// Aviso "Seguís con …" (con lo necesario para deshacerlo).
+    @State private var nextNotice: NextNotice?
+
+    struct NextNotice: Equatable {
+        let title: String
+        let previousCV: Int
+        let previousQuery: MarvelQuery
+        let marvelID: Int
+    }
+
+    init(cvID: Int, query: MarvelQuery) {
+        _cvID = State(initialValue: cvID)
+        _query = State(initialValue: query)
+    }
     @Environment(\.dismiss) private var dismiss
     @State private var model = MarvelWebModel()
     @State private var copiedNotice = false
@@ -454,14 +537,20 @@ struct MarvelWebScreen: View {
     private var revealing: some View {
         screen
         .onChange(of: model.currentID) { _, current in
-            // Abriste este cómic en el lector de Marvel: queda en "Seguir leyendo" de Inicio.
-            if model.inViewer, let current, current == links.id(forCV: cvID) {
+            guard model.inViewer, let current else { return }
+            if current == links.id(forCV: cvID) {
+                // Abriste este cómic en el lector de Marvel: queda en "Seguir leyendo" de Inicio.
                 MarvelReading.shared.opened(cvID: cvID, query: query)
+                lastReadID = current
+            } else if let last = lastReadID, last != current, last == links.id(forCV: cvID) {
+                // Pasaste a otro número desde el lector de Marvel (por ejemplo, "leer el siguiente").
+                Task { await followNext(to: current) }
             }
         }
         .onChange(of: reading) { _, now in
             if now, let current = model.currentID, current == links.id(forCV: cvID) {
                 MarvelReading.shared.opened(cvID: cvID, query: query)
+                lastReadID = current
             }
             // Al entrar al lector se ven los controles un momento y después se esconden.
             // Después quedan como los dejes: tocá el medio para mostrarlos u ocultarlos.
@@ -598,6 +687,47 @@ struct MarvelWebScreen: View {
         model.webView?.load(URLRequest(url: query.searchURL))
     }
 
+    /// Pasaste a otro número en el lector de Marvel: si es el siguiente, el que terminaste pasa a "Leído"
+    /// y el nuevo queda en "Seguir leyendo" (y su número de Marvel guardado).
+    @MainActor
+    private func followNext(to marvelID: Int) async {
+        let previousCV = cvID
+        let previousQuery = query
+        resolvingNext = true
+        let next = await MarvelNext.identify(marvelID: marvelID, after: previousCV, query: previousQuery)
+        resolvingNext = false
+        // Si mientras tanto pasaste a otro, no se hace nada.
+        guard model.currentID == marvelID, cvID == previousCV else { return }
+        guard let next else {
+            strayID = marvelID
+            return
+        }
+        links.set(marvelID, forCV: next.cvID)
+        MarvelReading.shared.finished(cvID: previousCV, query: previousQuery)
+        cvID = next.cvID
+        query = next.query
+        lastReadID = marvelID
+        strayID = nil
+        foundDismissed = true
+        MarvelReading.shared.opened(cvID: next.cvID, query: next.query)
+        withAnimation(.easeOut(duration: 0.3)) {
+            nextNotice = NextNotice(title: next.query.title, previousCV: previousCV,
+                                    previousQuery: previousQuery, marvelID: marvelID)
+        }
+    }
+
+    /// "No es este" en el aviso del siguiente: se olvida esa unión y vuelve el anterior a "Seguir leyendo".
+    @MainActor
+    private func undoNext(_ notice: NextNotice) {
+        links.set(nil, forCV: cvID)
+        MarvelReading.shared.remove(cvID)
+        cvID = notice.previousCV
+        query = notice.previousQuery
+        MarvelReading.shared.opened(cvID: cvID, query: query)
+        strayID = notice.marvelID
+        withAnimation(.easeOut(duration: 0.3)) { nextNotice = nil }
+    }
+
     private var startURL: URL {
         if let id = links.id(forCV: cvID) { return MarvelLinks.viewerURL(id) }
         return query.searchURL
@@ -717,7 +847,31 @@ struct MarvelWebScreen: View {
 
     @ViewBuilder
     private var banner: some View {
-        if model.auto == .searching {
+        if let notice = nextNotice {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.forward.circle.fill").foregroundStyle(Theme.magenta)
+                Text("Seguís con \(notice.title)")
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Button("No es este") { undoNext(notice) }
+                    .font(.footnote.weight(.bold))
+                    .frame(minHeight: 44)
+                Button { withAnimation(.easeOut(duration: 0.3)) { nextNotice = nil } } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Cerrar aviso")
+            }
+            .foregroundStyle(.white)
+            .padding(.leading, 12)
+            .padding(.vertical, 2)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .task(id: notice.marvelID) {
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.3)) { nextNotice = nil } }
+            }
+        } else if model.auto == .searching {
             HStack(spacing: 10) {
                 ProgressView().tint(.white)
                 Text("Buscando \"\(searchText)\" en Marvel Comics…")
@@ -753,7 +907,8 @@ struct MarvelWebScreen: View {
                 try? await Task.sleep(for: .seconds(6))
                 if !Task.isCancelled { withAnimation(.easeOut(duration: 0.3)) { foundDismissed = true } }
             }
-        } else if let current = model.currentID, !(model.inViewer && current == links.id(forCV: cvID)) {
+        } else if let current = model.currentID, !resolvingNext, current != strayID,
+                  !(model.inViewer && current == links.id(forCV: cvID)) {
             let isSaved = current == links.id(forCV: cvID)
             // Abriste un cómic en Marvel Comics: ¿es este? Al guardarlo, el botón de la ficha abre directo la app.
             HStack(spacing: 10) {
