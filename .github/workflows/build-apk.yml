@@ -80,3 +80,23 @@ jobs:
             --title "Cómic Unlimited para Android ${VERSION} (compilación ${{ github.run_number }})" \
             --notes "Archivo para instalar en Android. Rama: ${{ github.ref_name }}. Descargá ComicUnlimited.apk desde el teléfono Android y abrilo (la primera vez, Android pide permiso para instalar apps de esa fuente)." \
             --latest=false
+
+      # Link fijo que siempre baja la versión más nueva:
+      # https://github.com/<dueño>/<repo>/releases/download/android/ComicUnlimited.apk
+      - name: Actualizar el link fijo "android" (siempre la más nueva)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
+          TITLE="Cómic Unlimited para Android · siempre la última (ahora ${VERSION}, compilación ${{ github.run_number }})"
+          NOTES="Este link baja siempre la versión más nueva para Android: https://github.com/${{ github.repository }}/releases/download/android/ComicUnlimited.apk — Abrilo desde el navegador del teléfono Android, bajá ComicUnlimited.apk y tocalo para instalar o actualizar."
+          if gh release view android --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload android ComicUnlimited.apk --repo "${{ github.repository }}" --clobber
+            gh release edit android --repo "${{ github.repository }}" --title "$TITLE" --notes "$NOTES" --latest=false
+          else
+            gh release create android ComicUnlimited.apk \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "$TITLE" --notes "$NOTES" --latest=false
+          fi

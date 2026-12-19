@@ -2,6 +2,9 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## Android · link fijo
+- Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
+
 ## Android 0.3 (arreglo) · Elegir la ficha correcta
 - **Elegir ficha de Comic Vine**: arriba aparecen las series que llegan al número de tu archivo; los tomos (TPB) y ediciones especiales van abajo, aparte. Si elegís una serie que no tiene ese número, avisa ("Esta serie no tiene el #15… seguramente es un tomo") con un botón para elegir otra. En series largas, el número se busca directo en Comic Vine aunque no esté entre los primeros 100.
 - La búsqueda trae también todas las series con ese nombre (el buscador de Comic Vine a veces dejaba afuera la principal). Si el nombre con subtítulo ("Spectacular Spider-Man - Disassembled") no encuentra nada, busca sin el subtítulo.
