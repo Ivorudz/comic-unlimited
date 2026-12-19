@@ -2,7 +2,12 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
-## 0.52 · Marvel Comics: de qué ruta o arco venís
+## 0.52 · Marvel Comics: seguir la ruta
+- **Manda la ruta, no Marvel:** si abriste un cómic de Marvel desde una ruta (o una lista, o un arco con orden de lectura), al terminarlo y tocar "leer el siguiente" de Marvel, la app abre **el siguiente de la ruta** en vez del que sugiere Marvel. Si es la primera vez, lo busca sola en Marvel Comics (con la pantalla de espera) y guarda su número.
+- Sigue el camino que elegiste en la ruta: en "Esencial" y "+ Extras" se saltean los extras, como en "Seguí por acá".
+- También está en el menú ⋯ del lector: **"Siguiente en …"**, para pasar al siguiente de la ruta sin esperar al final.
+- Lo que terminás en Marvel Comics **cuenta como leído en las rutas** (avanza "Seguí por acá", medallas y puntos).
+- Si abriste el cómic desde una serie (o sin ruta), sigue como antes: el número siguiente que ofrece Marvel.
 - Los cómics de Marvel en **"Seguir leyendo"** ahora dicen desde dónde los abriste, como tus archivos: "Ruta: …", "Arco: …", "Serie: …" o "Lista: …". Abajo sigue diciendo "En Marvel Comics".
 - Al pasar al número siguiente en Marvel, si ese también es parte de la misma ruta, arco, serie o lista, la etiqueta sigue.
 - Abrir un cómic de Marvel desde un arco pasa ese arco a "Leyendo" en Perfil (como con tus archivos).

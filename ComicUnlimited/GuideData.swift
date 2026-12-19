@@ -229,6 +229,13 @@ final class GuideProgress {
 
     func isMarked(_ cvID: Int) -> Bool { saved.marked.contains(cvID) }
 
+    /// Lo leíste fuera de tus archivos (por ejemplo, en Marvel Comics): cuenta como leído en las rutas.
+    func markRead(_ cvID: Int) {
+        guard !saved.marked.contains(cvID) else { return }
+        saved.marked.insert(cvID)
+        save()
+    }
+
     /// Marca (o desmarca, si ya estaban todos marcados) estos números.
     func toggle(_ ids: [Int]) {
         let read = readSet()

@@ -208,6 +208,8 @@ final class MarvelReading {
     /// Terminaste el cómic (también al pasar al siguiente en el lector de Marvel).
     func finished(cvID: Int, query: MarvelQuery) {
         RealLibrary.shared.startedOrFinished(template(cvID: cvID, query: query), finished: true)
+        // Cuenta como leído en las rutas (avanza "Seguí por acá", medallas y puntos).
+        GuideProgress.shared.markRead(cvID)
         remove(cvID)
     }
 
@@ -308,6 +310,53 @@ enum MarvelNext {
         return Found(cvID: issue.id, query: MarvelQuery(series: query.series, number: issue.issueNumber ?? number,
                                                         year: year(issue.coverDate), cover: issue.image?.medium,
                                                         volumeID: volumeID))
+    }
+
+    /// El que sigue en la ruta, la lista o el arco (con orden de lectura guardado) desde donde lo abriste.
+    /// Para una serie no hay: ahí lo que sigue es el número siguiente (lo que ofrece Marvel).
+    @MainActor
+    static func inContext(after cvID: Int, context: ReadContext) async -> Found? {
+        var nextID: Int?
+        var fallback: MarvelQuery?
+        switch context.kind {
+        case .series:
+            return nil
+        case .route:
+            guard context.id >= 0, context.id < RouteInfo.all.count,
+                  let route = GuideRoutesStore.route(RouteInfo.all[context.id].id),
+                  let position = route.items.lastIndex(where: { $0.cvID == cvID }) else { return nil }
+            // Como "Seguí por acá": en Esencial y + Extras se saltean los extras.
+            let path = GuideProgress.shared.path(route.id)
+            if let item = route.items[(position + 1)...].first(where: { path == .everything || !$0.isExtra }) {
+                nextID = item.cvID
+                let name = item.series >= 0 && item.series < route.series.count ? route.series[item.series].name : ""
+                fallback = MarvelQuery(series: name, number: item.number, year: nil, cover: GuideCovers.shared.url(item.cvID))
+            }
+        case .list:
+            guard let items = CustomListStore.shared.list(context.id)?.items,
+                  let position = items.lastIndex(where: { $0.cvID == cvID }),
+                  let item = items[(position + 1)...].first(where: { $0.cvID != nil }) else { return nil }
+            nextID = item.cvID
+            fallback = MarvelQuery(series: item.series ?? item.title, number: item.number ?? "", year: nil)
+        case .arc:
+            guard let items = ReadingOrderStore.shared.orders[context.id]?.items,
+                  let position = items.lastIndex(where: { $0.cvID == cvID }),
+                  let item = items[(position + 1)...].first(where: { $0.cvID != nil }) else { return nil }
+            nextID = item.cvID
+            fallback = MarvelQuery(series: item.series, number: item.number ?? "",
+                                   year: item.coverDate.flatMap { Int($0.prefix(4)) })
+        }
+        guard let nextID else { return nil }
+        // Serie, número, año y tapa exactos de Comic Vine (para encontrarlo bien en Marvel Comics).
+        if !ComicVineKey.current.isEmpty, let issue = (try? await ComicVineKey.client.issues(ids: [nextID]))?.first {
+            return Found(cvID: nextID, query: MarvelQuery(series: issue.volume?.name ?? fallback?.series ?? "",
+                                                          number: issue.issueNumber ?? fallback?.number ?? "",
+                                                          year: year(issue.coverDate),
+                                                          cover: issue.image?.medium ?? fallback?.cover,
+                                                          volumeID: issue.volume?.id))
+        }
+        guard let fallback, !fallback.series.isEmpty else { return nil }
+        return Found(cvID: nextID, query: fallback)
     }
 
     /// "9" → "10"; "9.1" → "10". Sin número, nada.
@@ -469,7 +518,8 @@ struct MarvelWebScreen: View {
         let previousCV: Int
         let previousQuery: MarvelQuery
         let previousContext: ReadContext?
-        let marvelID: Int
+        /// El número de Marvel que se adivinó (nil = es el siguiente de la ruta, lista o arco: no hay "No es este").
+        let marvelID: Int?
     }
 
     /// Desde qué arco, serie, lista o ruta lo abriste (sigue con el siguiente si también es parte).
@@ -594,7 +644,12 @@ struct MarvelWebScreen: View {
                 lastReadID = current
             } else if let last = lastReadID, last != current, last == links.id(forCV: cvID) {
                 // Pasaste a otro número desde el lector de Marvel (por ejemplo, "leer el siguiente").
-                Task { await followNext(to: current) }
+                // Si venías de una ruta, lista o arco, manda ese orden (no lo que sugiere Marvel).
+                lastReadID = nil
+                Task {
+                    let handled = await goToNextInContext()
+                    if !handled { await followNext(to: current) }
+                }
             }
         }
         .onChange(of: reading) { _, now in
@@ -780,6 +835,45 @@ struct MarvelWebScreen: View {
         }
     }
 
+    /// El siguiente de la ruta, lista o arco desde donde abriste el cómic: el que terminaste pasa a "Leído"
+    /// (con "¿Qué te pareció?") y se abre el siguiente de ese orden; si su número de Marvel no está guardado,
+    /// se busca. Devuelve false si no hay orden que seguir (entonces vale lo que ofrece Marvel).
+    @MainActor
+    private func goToNextInContext() async -> Bool {
+        guard let context, context.kind != .series else { return false }
+        let previousCV = cvID
+        let previousQuery = query
+        resolvingNext = true
+        let target = await MarvelNext.inContext(after: previousCV, context: context)
+        resolvingNext = false
+        guard let target, cvID == previousCV else { return false }
+        // Se tapa la página mientras se abre (o se busca) el siguiente.
+        stayRevealed = false
+        withAnimation(.easeOut(duration: 0.25)) { revealed = false }
+        MarvelReading.shared.finished(cvID: previousCV, query: previousQuery)
+        rateTarget = RateTarget(id: previousCV,
+                                template: MarvelReading.shared.template(cvID: previousCV, query: previousQuery))
+        cvID = target.cvID
+        query = target.query
+        strayID = nil
+        foundDismissed = true
+        viewerReturns = 0
+        // Ya queda en "Seguir leyendo" (aunque haya que buscarlo a mano).
+        MarvelReading.shared.opened(cvID: target.cvID, query: target.query, context: context)
+        withAnimation(.easeOut(duration: 0.3)) {
+            nextNotice = NextNotice(title: target.query.title, previousCV: previousCV, previousQuery: previousQuery,
+                                    previousContext: context, marvelID: nil)
+        }
+        if let saved = links.id(forCV: target.cvID) {
+            model.webView?.load(URLRequest(url: MarvelLinks.viewerURL(saved)))
+        } else {
+            UIPasteboard.general.string = target.query.text
+            copiedNotice = false
+            model.search(for: target.query)
+        }
+        return true
+    }
+
     /// "No es este" en el aviso del siguiente: se olvida esa unión y vuelve el anterior a "Seguir leyendo".
     @MainActor
     private func undoNext(_ notice: NextNotice) {
@@ -844,6 +938,15 @@ struct MarvelWebScreen: View {
                         Button { brightnessOn = false } label: { Label("Volver al brillo del iPhone", systemImage: "sun.max") }
                     }
                     Toggle(isOn: $showTheirBars) { Label("Barras de Marvel", systemImage: "rectangle.topthird.inset.filled") }
+                    if let context, context.kind != .series {
+                        // Terminar este y pasar al siguiente de la ruta, lista o arco (sin esperar el final de Marvel).
+                        Button {
+                            lastReadID = nil
+                            Task { _ = await goToNextInContext() }
+                        } label: {
+                            Label("Siguiente en \(context.name)", systemImage: "arrow.forward.circle")
+                        }
+                    }
                 }
                 Button { model.reload() } label: { Label("Recargar", systemImage: "arrow.clockwise") }
                 if let id = model.currentID {
@@ -915,13 +1018,17 @@ struct MarvelWebScreen: View {
         if let notice = nextNotice {
             HStack(spacing: 10) {
                 Image(systemName: "arrow.forward.circle.fill").foregroundStyle(Theme.magenta)
-                Text("Seguís con \(notice.title)")
+                Text(notice.marvelID == nil
+                     ? "Siguiente en \(notice.previousContext?.name ?? "tu orden"): \(notice.title)"
+                     : "Seguís con \(notice.title)")
                     .font(.footnote.weight(.semibold))
                     .lineLimit(2)
                 Spacer(minLength: 4)
-                Button("No es este") { undoNext(notice) }
-                    .font(.footnote.weight(.bold))
-                    .frame(minHeight: 44)
+                if notice.marvelID != nil {
+                    Button("No es este") { undoNext(notice) }
+                        .font(.footnote.weight(.bold))
+                        .frame(minHeight: 44)
+                }
                 Button { withAnimation(.easeOut(duration: 0.3)) { nextNotice = nil } } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
                 }
@@ -932,7 +1039,7 @@ struct MarvelWebScreen: View {
             .padding(.vertical, 2)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .transition(.move(edge: .bottom).combined(with: .opacity))
-            .task(id: notice.marvelID) {
+            .task(id: notice.title) {
                 try? await Task.sleep(for: .seconds(6))
                 if !Task.isCancelled { withAnimation(.easeOut(duration: 0.3)) { nextNotice = nil } }
             }
@@ -1246,6 +1353,20 @@ final class MarvelWebModel {
     func toggleZoom() { sendKey("z", code: "KeyZ", keyCode: 90) }
     func reload() { webView?.reload() }
 
+    /// Buscar otro cómic en esta misma página (por ejemplo, el siguiente de la ruta): se cambia la búsqueda
+    /// automática por la de este cómic y se abre su búsqueda en Marvel Comics.
+    func search(for query: MarvelQuery) {
+        guard let webView else { return }
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        for script in MarvelWebView.scripts(autoQuery: query) { controller.addUserScript(script) }
+        self.query = query
+        foundID = nil
+        rejected = []
+        auto = .searching
+        webView.load(URLRequest(url: query.searchURL))
+    }
+
     /// Borra la sesión y lo guardado de Marvel Comics (solo de esa página).
     static func signOut() async {
         let store = WKWebsiteDataStore.default()
@@ -1444,34 +1565,38 @@ private struct MarvelWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
+    /// Lo que se agrega a cada página: la computadora, el inicio de sesión, las barras y (si hace falta) la búsqueda.
+    static func scripts(autoQuery: MarvelQuery?) -> [WKUserScript] {
+        var list = [
+            WKUserScript(source: desktopScript, injectionTime: .atDocumentStart, forMainFrameOnly: false),
+            // Inicio de sesión: corre en cada página y también adentro de las ventanitas (iframes),
+            // en un espacio aparte del de la página (la página no ve la contraseña ni el código).
+            WKUserScript(source: MarvelScripts.login(email: MarvelAccount.isSet ? MarvelAccount.email : "",
+                                                     password: MarvelAccount.isSet ? MarvelAccount.password : "",
+                                                     useGoogle: MarvelAccount.useGoogle),
+                         injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient),
+            // Sin las barras del lector de Marvel: quedan solo nuestros controles (se pueden volver a mostrar en ⋯).
+            WKUserScript(source: MarvelScripts.hideBars(show: UserDefaults.standard.bool(forKey: MarvelWebModel.showTheirBarsKey)),
+                         injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient),
+        ]
+        if let autoQuery {
+            list.append(WKUserScript(source: MarvelScripts.search(autoQuery), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
+        return list
+    }
+
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()   // la sesión queda guardada
         // Marvel guarda su sesión en una cookie que se borra al cerrar la app: se la deja guardada.
         MarvelSessionKeeper.shared.attach(config.websiteDataStore.httpCookieStore)
         config.defaultWebpagePreferences.preferredContentMode = .desktop
-        config.userContentController.addUserScript(
-            WKUserScript(source: Self.desktopScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         config.allowsInlineMediaPlayback = true
         // La página avisa lo que encontró la búsqueda automática.
         let proxy = MarvelScriptProxy()
         proxy.target = context.coordinator
         config.userContentController.add(proxy, name: "cuMarvel")
-        // Inicio de sesión: corre en cada página y también adentro de las ventanitas (iframes),
-        // en un espacio aparte del de la página (la página no ve la contraseña ni el código).
-        config.userContentController.addUserScript(
-            WKUserScript(source: MarvelScripts.login(email: MarvelAccount.isSet ? MarvelAccount.email : "",
-                                                     password: MarvelAccount.isSet ? MarvelAccount.password : "",
-                                                     useGoogle: MarvelAccount.useGoogle),
-                         injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
-        // Sin las barras del lector de Marvel: quedan solo nuestros controles (se pueden volver a mostrar en ⋯).
-        config.userContentController.addUserScript(
-            WKUserScript(source: MarvelScripts.hideBars(show: UserDefaults.standard.bool(forKey: MarvelWebModel.showTheirBarsKey)),
-                         injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
-        if let autoQuery {
-            config.userContentController.addUserScript(
-                WKUserScript(source: MarvelScripts.search(autoQuery), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        }
+        for script in Self.scripts(autoQuery: autoQuery) { config.userContentController.addUserScript(script) }
         let web = WKWebView(frame: .zero, configuration: config)
         web.customUserAgent = Self.desktopAgent
         web.allowsBackForwardNavigationGestures = true
