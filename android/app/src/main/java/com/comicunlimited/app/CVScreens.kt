@@ -211,8 +211,8 @@ private fun LazyListScope.issueContent(d: CVIssueDetail) {
                 Text(it, color = AppColors.ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             }
             Column(Modifier.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                CVText.fullDate(d.storeDate)?.let { Text("Salida en comiquerías: $it", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium) }
-                CVText.monthYear(d.coverDate)?.let { Text("Fecha de tapa: $it", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium) }
+                CVText.fullDate(d.storeDate)?.let { Text("Salida en comiquerías: $it", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
+                CVText.monthYear(d.coverDate)?.let { Text("Fecha de tapa: $it", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
             }
             d.volume?.let { v -> AccentLink("Ver toda la serie", Icons.AutoMirrored.Filled.LibraryBooks) { Nav.push(Route.Series(v.id, v.name ?: "Serie")) } }
         }
