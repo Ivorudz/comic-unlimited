@@ -256,6 +256,24 @@ object ComicVine {
         "field_list" to "id,name,start_year,count_of_issues,publisher,image", "limit" to "30",
     ), cached = true).results.map(::volume)
 
+    /**
+     * Series cuyo nombre contiene `name` (hasta 100, las de más números primero). El buscador de Comic Vine a veces deja
+     * afuera la serie principal cuando hay muchas con el mismo nombre (tomos, ediciones de otros países).
+     */
+    suspend fun seriesNamed(name: String): List<CVVolume> = list("volumes", mapOf(
+        "filter" to "name:" + name.replace(",", " "), "sort" to "count_of_issues:desc",
+        "field_list" to "id,name,start_year,count_of_issues,publisher,image", "limit" to "100",
+    ), cached = true).results.map(::volume)
+
+    /** Las dos búsquedas juntas y sin repetidos (primero las del buscador). Si una falla, quedan las de la otra. */
+    suspend fun searchSeriesWide(query: String): List<CVVolume> {
+        val first = runCatching { searchSeries(query) }
+        val second = runCatching { seriesNamed(query) }
+        if (first.isFailure && second.isFailure) throw first.exceptionOrNull()!!
+        val seen = HashSet<Int>()
+        return (first.getOrDefault(emptyList()) + second.getOrDefault(emptyList())).filter { seen.add(it.id) }
+    }
+
     suspend fun series(id: Int): CVVolumeDetail {
         val o = single("volume/4050-$id", mapOf("field_list" to
             "id,name,start_year,count_of_issues,publisher,image,deck,description,site_detail_url,person_credits,character_credits"))

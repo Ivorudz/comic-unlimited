@@ -73,12 +73,19 @@ object ComicVineMatcher {
         val words = info.series.split(' ')
         if (words.size > 1 && words[0].all { it.isDigit() }) {
             info.series = words.drop(1).joinToString(" ").trim(' ', '-', '#', ':', ',', '.')
-            return findExact(info)
+            findExact(info)?.let { return it }
         }
-        return null
+        // "Spectacular Spider-Man - Disassembled 15": el subtítulo suele ser el nombre del arco. Prueba sin él.
+        val main = info.series.split(Regex(" - |: | – ")).first().trim()
+        if (main.isNotEmpty() && main != info.series) {
+            info.series = main
+            findExact(info)?.let { return it }
+        }
+        // Último intento: todas las series con ese nombre (el buscador a veces no trae la principal).
+        return findExact(info, wide = true)
     }
 
-    private suspend fun findExact(info: FileNameInfo): Pair<CVVolume, CVIssue>? {
+    private suspend fun findExact(info: FileNameInfo, wide: Boolean = false): Pair<CVVolume, CVIssue>? {
         val number = info.number ?: return null
         if (info.series.isBlank()) return null
         val target = normalize(info.series)
@@ -95,7 +102,8 @@ object ComicVineMatcher {
             if (n != null && v.countOfIssues != null && n > v.countOfIssues) s -= 2
             return s
         }
-        val candidates = ComicVine.searchSeries(info.series).map { it to score(it) }.filter { it.second > 3 }
+        val found = if (wide) ComicVine.seriesNamed(info.series) else ComicVine.searchSeries(info.series)
+        val candidates = found.map { it to score(it) }.filter { it.second > 3 }
             .sortedByDescending { it.second }.take(3)
         for ((series, _) in candidates) {
             val issue = ComicVine.findIssue(series.id, number) ?: continue
@@ -136,6 +144,7 @@ object ComicVineMatcher {
 fun LinkPickerScreen(comicID: String) {
     val comic = Library.comic(comicID)
     var query by rememberSaveable { mutableStateOf(comic?.let { FileNameInfo(it.title).series } ?: "") }
+    val fileNumber = remember(comicID) { comic?.let { FileNameInfo(it.title).number } }
     var results by remember { mutableStateOf<List<CVVolume>?>(null) }
     var picked by remember { mutableStateOf<CVVolume?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -147,7 +156,16 @@ fun LinkPickerScreen(comicID: String) {
         if (q.isEmpty()) return
         scope.launch {
             loading = true; error = null
-            try { results = ComicVine.searchSeries(q) } catch (e: Exception) { error = CVText.message(e) }
+            try {
+                var found = ComicVine.searchSeriesWide(q)
+                // "Spectacular Spider-Man - Disassembled": si con el subtítulo no hay nada, busca sin él.
+                val main = q.split(Regex(" - |: | – ")).first().trim()
+                if (found.isEmpty() && main.isNotEmpty() && main != q) {
+                    found = ComicVine.searchSeriesWide(main)
+                    if (found.isNotEmpty()) query = main
+                }
+                results = found
+            } catch (e: Exception) { error = CVText.message(e) }
             loading = false
         }
     }
@@ -170,9 +188,23 @@ fun LinkPickerScreen(comicID: String) {
             loading -> item { LoadingRow("Buscando…") }
             error != null -> item { ErrorNotice(error!!) { search() } }
             results != null -> {
+                // Si el archivo dice el número, primero las series que llegan a ese número (un tomo suele tener 1 solo).
+                val wanted = fileNumber?.toDoubleOrNull()
+                val (fits, short) = results!!.partition { s -> wanted == null || (s.countOfIssues ?: 0) >= wanted }
                 item { SectionTitle("Elegí la serie") }
                 if (results!!.isEmpty()) item { Text("No encontré series con ese nombre.", color = AppColors.ink2) }
-                items(results!!, key = { it.id }) { s -> SeriesRow(s) { picked = s } }
+                if (wanted != null && results!!.isNotEmpty()) item {
+                    Text("Tu archivo es el #$fileNumber. Arriba están las series que llegan a ese número.",
+                         color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                }
+                items(fits, key = { it.id }) { s -> SeriesRow(s) { picked = s } }
+                if (wanted != null && short.isNotEmpty()) {
+                    item {
+                        Text("Con menos números (tomos, ediciones especiales…)", color = AppColors.ink2,
+                             fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 14.dp))
+                    }
+                    items(short, key = { it.id }) { s -> SeriesRow(s) { picked = s } }
+                }
             }
         }
         if (comic.cvIssueID != null) item {
@@ -208,7 +240,16 @@ private fun PickIssue(comic: LocalComic, series: CVVolume, onBack: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onBack)
 
     val n = number.trim(' ', '#')
-    val filtered = if (n.isEmpty()) issues.toList() else issues.filter { (it.issueNumber ?: "") == n || (it.issueNumber ?: "").startsWith(n) }
+    val local = if (n.isEmpty()) issues.toList() else issues.filter { (it.issueNumber ?: "") == n || (it.issueNumber ?: "").startsWith(n) }
+    // Si el número no está entre los ya cargados (series largas), se lo pide a Comic Vine directamente.
+    var remote by remember(series.id) { mutableStateOf<Pair<String, CVIssue?>?>(null) }
+    LaunchedEffect(series.id, n, loading, issues.size) {
+        if (n.isEmpty() || loading || local.isNotEmpty() || issues.size >= total) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        remote = n to runCatching { ComicVine.findIssue(series.id, n) }.getOrNull()
+    }
+    val filtered = if (local.isEmpty() && remote?.first == n) listOfNotNull(remote?.second) else local
+    val searching = n.isNotEmpty() && local.isEmpty() && issues.size < total && remote?.first != n
 
     androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxWidth()) {
         BackBar(series.name ?: "Serie", onBack)
@@ -222,6 +263,19 @@ private fun PickIssue(comic: LocalComic, series: CVVolume, onBack: () -> Unit) {
                 error != null -> item { Text(error!!, color = AppColors.ink2) }
                 else -> {
                     item { SectionTitle("Elegí el número") }
+                    if (searching) item { LoadingRow("Buscando el #$n…") }
+                    else if (n.isNotEmpty() && filtered.isEmpty()) item {
+                        Card(Modifier.padding(bottom = 8.dp)) {
+                            Text("Esta serie no tiene el #$n.", color = AppColors.ink, fontWeight = FontWeight.Bold)
+                            Text(
+                                (if ((series.countOfIssues ?: total) == 1) "Tiene un solo número: seguramente es un tomo (TPB) que junta varios. "
+                                 else "") +
+                                "Volvé y elegí la serie principal (la que tiene muchos números y empezó cerca de ese año).",
+                                color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium,
+                            )
+                            SecondaryButton("Elegir otra serie") { onBack() }
+                        }
+                    }
                     items(filtered, key = { it.id }) { issue ->
                         IssueRow(issue) {
                             val other = Library.owner(issue.id, except = comic.id)

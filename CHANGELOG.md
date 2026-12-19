@@ -2,6 +2,11 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## Android 0.3 (arreglo) · Elegir la ficha correcta
+- **Elegir ficha de Comic Vine**: arriba aparecen las series que llegan al número de tu archivo; los tomos (TPB) y ediciones especiales van abajo, aparte. Si elegís una serie que no tiene ese número, avisa ("Esta serie no tiene el #15… seguramente es un tomo") con un botón para elegir otra. En series largas, el número se busca directo en Comic Vine aunque no esté entre los primeros 100.
+- La búsqueda trae también todas las series con ese nombre (el buscador de Comic Vine a veces dejaba afuera la principal). Si el nombre con subtítulo ("Spectacular Spider-Man - Disassembled") no encuentra nada, busca sin el subtítulo.
+- Al importar, si no encuentra la ficha, prueba sin el subtítulo y con todas las series de ese nombre.
+
 ## Android 0.3 · Fichas, buscador, Próximos y Descubrir
 - **Buscar cómics** (barra de Inicio): series de Comic Vine con año y editorial. **Ficha de cada serie** (todos sus números, de a 100), **ficha de cada número** (tapa, fechas, "De qué se trata" de Comic Vine —en inglés—, autores con foto, personajes y arcos) y **ficha de cada arco** (sus números por fecha, los que no tenés en gris, "Tenés X de Y").
 - **Autores**: tocar una persona muestra sus obras; tocar una obra, sus números en esa serie y qué hizo.
