@@ -9,6 +9,10 @@ enum CVRoute: Hashable {
     case series(id: Int, name: String)
     case issue(id: Int, title: String)
     case arc(id: Int, name: String)
+    /// Una persona (guionista, dibujante…) y sus obras.
+    case person(id: Int, name: String)
+    /// Qué hizo una persona en una serie.
+    case personWork(personID: Int, personName: String, volumeID: Int, volumeName: String)
 }
 
 /// La clave de Comic Vine guardada en este iPhone (se carga en Perfil → Configuración → Cuentas).
@@ -32,6 +36,10 @@ struct CVDestination: View {
             IssueView(id: id, title: title)
         case .arc(let id, let name):
             ArcFolderView(arcID: id, name: name)
+        case .person(let id, let name):
+            PersonView(id: id, name: name)
+        case .personWork(let personID, let personName, let volumeID, let volumeName):
+            PersonWorkView(personID: personID, personName: personName, volumeID: volumeID, volumeName: volumeName)
         }
     }
 }
@@ -259,7 +267,7 @@ struct SeriesView: View {
     }
 }
 
-private struct IssueRow: View {
+struct IssueRow: View {
     let issue: CVIssueSummary
 
     var body: some View {
@@ -414,22 +422,7 @@ struct IssueView: View {
         let credits = CVText.groupCredits(d.personCredits ?? [])
         if !credits.isEmpty {
             SectionTitle("Autores")
-            VStack(spacing: 0) {
-                ForEach(credits) { credit in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(credit.name).font(.subheadline.weight(.bold)).foregroundStyle(Theme.ink)
-                        Spacer()
-                        Text(credit.roles).font(.footnote).foregroundStyle(Theme.ink2).multilineTextAlignment(.trailing)
-                    }
-                    .padding(.vertical, 6)
-                    .overlay(alignment: .bottom) {
-                        if credit.id != credits.last?.id || !AppearanceSettings.shared.modern {
-                            Rectangle().fill(Theme.line).frame(height: 1)
-                        }
-                    }
-                }
-            }
-            .modernOnlyCard()
+            PeopleStrip(credits: credits, volumeID: d.volume?.id)
         }
 
         let characters = d.characterCredits ?? []
@@ -463,7 +456,7 @@ struct IssueView: View {
 
 
 
-private struct LoadingRow: View {
+struct LoadingRow: View {
     let text: String
 
     var body: some View {
@@ -476,7 +469,7 @@ private struct LoadingRow: View {
     }
 }
 
-private struct ErrorNotice: View {
+struct ErrorNotice: View {
     let text: String
     let retry: () -> Void
 
@@ -511,7 +504,7 @@ private struct NoKeyNotice: View {
 }
 
 /// Aviso de dónde salen los datos, con enlace a la ficha en Comic Vine.
-private struct AttributionFooter: View {
+struct AttributionFooter: View {
     let link: URL?
 
     var body: some View {
@@ -656,29 +649,40 @@ enum CVText {
     /// Junta los roles de cada persona y los pasa a español.
     struct CreditLine: Identifiable {
         let name: String
-        let roles: String
+        let personID: Int
+        let roleList: [String]
+        var roles: String { roleList.joined(separator: ", ") }
         var id: String { name }
     }
 
-    static func groupCredits(_ credits: [CVCredit]) -> [CreditLine] {
+    /// "writer, cover" → ["Guion", "Portada"].
+    static func roleLabels(_ role: String?) -> [String] {
         let names: [String: String] = [
             "writer": "Guion", "artist": "Dibujo", "penciler": "Lápices", "penciller": "Lápices",
             "inker": "Tintas", "colorist": "Color", "letterer": "Rotulación", "cover": "Portada",
             "editor": "Edición", "other": "Otros",
         ]
+        var result: [String] = []
+        for part in (role ?? "").split(separator: ",") {
+            let key = part.trimmingCharacters(in: .whitespaces).lowercased()
+            guard !key.isEmpty else { continue }
+            let label = names[key] ?? key.capitalized
+            if !result.contains(label) { result.append(label) }
+        }
+        return result
+    }
+
+    static func groupCredits(_ credits: [CVCredit]) -> [CreditLine] {
         var order: [String] = []
+        var ids: [String: Int] = [:]
         var roles: [String: [String]] = [:]
         for credit in credits {
             guard let name = credit.name else { continue }
-            if roles[name] == nil { order.append(name); roles[name] = [] }
-            let parts = (credit.role ?? "").split(separator: ",").map {
-                $0.trimmingCharacters(in: .whitespaces).lowercased()
-            }
-            for part in parts where !part.isEmpty {
-                let label = names[part] ?? part.capitalized
-                if !(roles[name]?.contains(label) ?? false) { roles[name]?.append(label) }
+            if roles[name] == nil { order.append(name); roles[name] = []; ids[name] = credit.id }
+            for label in roleLabels(credit.role) where !(roles[name]?.contains(label) ?? false) {
+                roles[name]?.append(label)
             }
         }
-        return order.map { CreditLine(name: $0, roles: (roles[$0] ?? []).joined(separator: ", ")) }
+        return order.map { CreditLine(name: $0, personID: ids[$0] ?? 0, roleList: roles[$0] ?? []) }
     }
 }

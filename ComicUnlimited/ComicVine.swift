@@ -233,6 +233,36 @@ struct ComicVineClient {
         try await imageItems("story_arcs", ids: ids)
     }
 
+    /// Foto y enlace de varias personas (guionistas, dibujantes…) a la vez (una sola consulta).
+    func people(ids: [Int]) async throws -> [CVImageItem] {
+        try await imageItems("people", ids: ids)
+    }
+
+    /// Ficha de una persona: foto, quién es, sus series y sus números.
+    func person(id: Int) async throws -> CVPersonDetail {
+        try await requestObject("person/4040-\(id)", [
+            "field_list": "id,name,image,deck,description,birth,country,site_detail_url,volume_credits,issue_credits",
+        ])
+    }
+
+    /// Nombre, año, editorial y tapa de varias series, de a 100 por consulta.
+    func volumes(ids: [Int]) async throws -> [CVVolumeSummary] {
+        let unique = Array(Set(ids)).sorted()
+        var result: [CVVolumeSummary] = []
+        var start = 0
+        while start < unique.count {
+            let chunk = unique[start..<min(start + 100, unique.count)]
+            start += 100
+            let page: CVResponse<CVVolumeSummary> = try await request("volumes", [
+                "filter": "id:" + chunk.map(String.init).joined(separator: "|"),
+                "field_list": "id,name,start_year,count_of_issues,publisher,image",
+                "limit": "100",
+            ], cached: true)
+            result += page.results
+        }
+        return result
+    }
+
     private func imageItems(_ resource: String, ids: [Int]) async throws -> [CVImageItem] {
         guard !ids.isEmpty else { return [] }
         let unique = Array(Set(ids)).sorted().prefix(100)
@@ -484,6 +514,38 @@ struct CVCreditsDetail: Decodable {
     let id: Int
     let name: String?
     let volumeCredits: [CVRef]?
+}
+
+/// Ficha de una persona. Cada dato se lee aparte: si uno viene raro, los demás igual se muestran.
+struct CVPersonDetail: Decodable {
+    let id: Int
+    let name: String?
+    let image: CVImage?
+    let deck: String?
+    let description: String?
+    let birth: String?
+    let country: String?
+    let siteDetailUrl: String?
+    let volumeCredits: [CVRef]?
+    let issueCredits: [CVRef]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, image, deck, description, birth, country, siteDetailUrl, volumeCredits, issueCredits
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        name = try? c.decode(String.self, forKey: .name)
+        image = try? c.decode(CVImage.self, forKey: .image)
+        deck = try? c.decode(String.self, forKey: .deck)
+        description = try? c.decode(String.self, forKey: .description)
+        birth = try? c.decode(String.self, forKey: .birth)
+        country = try? c.decode(String.self, forKey: .country)
+        siteDetailUrl = try? c.decode(String.self, forKey: .siteDetailUrl)
+        volumeCredits = try? c.decode([CVRef].self, forKey: .volumeCredits)
+        issueCredits = try? c.decode([CVRef].self, forKey: .issueCredits)
+    }
 }
 
 struct CVCredit: Decodable, Identifiable {

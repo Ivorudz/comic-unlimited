@@ -13,6 +13,8 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - Abrir un cómic de Marvel desde un arco pasa ese arco a "Leyendo" en Perfil (como con tus archivos).
 - Los que ya estaban en "Seguir leyendo" no saben de dónde venían: la etiqueta aparece la próxima vez que los abras desde la ruta, el arco, la serie o la lista.
 - **Sin tarjetas repetidas:** si un cómic está en tus archivos y también lo leíste en Marvel Comics, "Seguir leyendo" muestra una sola tarjeta, la del que abriste último. Quitarla (o "Ya lo terminé") saca las dos.
+- **Autores con foto:** en la ficha de cada número, los autores (guion, dibujo, tintas, color, portada…) se ven como los personajes: foto redonda, nombre y abajo qué hizo cada uno.
+- **Ficha de cada autor:** tocando uno se ve su foto, quién es y **sus obras** (todas sus series en Comic Vine, con tapa, año y editorial; buscador si son muchas). Tocando una serie: **qué hizo ahí** (Guion, Dibujo…) y **en qué números trabajó**, con botón a la serie completa.
 
 ## 0.51 · Marvel Comics: el número siguiente
 - Cuando terminás un cómic en Marvel Comics y tocás **leer el siguiente**, la app se da cuenta de qué cómic es: el que terminaste pasa a **Leído** (sale de "Seguir leyendo") y el nuevo aparece en **Seguir leyendo** de Inicio, con su tapa.
