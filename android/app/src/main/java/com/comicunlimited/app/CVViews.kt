@@ -178,15 +178,17 @@ fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(AppColors.li
 
 /** Fila de un número: tapa, #, nombre y fecha. `gray` = no lo tenés (carpetas de la Biblioteca). */
 @Composable
-fun IssueRow(issue: CVIssue, gray: Boolean = false, onClick: () -> Unit) {
+fun IssueRow(issue: CVIssue, gray: Boolean = false, showSeries: Boolean = false, onClick: () -> Unit) {
     val owned = Library.byIssue(issue.id) != null
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RemoteCover(issue.image?.small, Modifier.width(44.dp), gray = gray)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(issue.issueNumber?.let { "#$it" } ?: "Sin número", color = if (gray) AppColors.ink2 else AppColors.ink,
-                     fontWeight = FontWeight.Bold)
+                val number = issue.issueNumber?.let { "#$it" } ?: "Sin número"
+                Text(if (showSeries && issue.volume?.name != null) "${issue.volume.name} $number" else number,
+                     color = if (gray) AppColors.ink2 else AppColors.ink, fontWeight = FontWeight.Bold,
+                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (owned) {
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Filled.Verified, contentDescription = null, tint = AppColors.accent, modifier = Modifier.size(14.dp))

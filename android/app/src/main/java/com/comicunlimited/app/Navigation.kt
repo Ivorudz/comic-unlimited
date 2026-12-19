@@ -30,6 +30,12 @@ sealed interface Route {
     /** "Ver todo" de una fila de Inicio. */
     data class HomeGrid(val id: String) : Route
     data object Accounts : Route
+    data object CustomLists : Route
+    data class CustomList(val id: Int) : Route
+    data class ReadingOrderPicker(val arcID: Int, val arcName: String) : Route
+    data class GuideRoute(val routeID: String) : Route
+    data class GuideBlock(val routeID: String, val blockID: Int, val path: String) : Route
+    data class GuideSeries(val query: String, val year: Int, val title: String) : Route
     data object Appearance : Route
 }
 
@@ -49,9 +55,26 @@ object Nav {
         if (t == tab) popToRoot(t) else tab = t
     }
 
-    fun read(comic: LocalComic) {
+    /**
+     * Abre el lector. Si lo abriste desde un arco, serie, lista o ruta a la que pertenece, se guarda
+     * (para "Siguiente número"). `context` = el del anterior, cuando viene de "Siguiente número".
+     */
+    fun read(comic: LocalComic, context: ReadContext? = null) {
+        val ctx = context ?: BrowsingContext.current
+        if (ctx != null && NextIssue.belongs(comic, ctx)) {
+            Library.setContext(comic.id, ctx)
+            // Empezar a leer desde un arco pasa el arco a "Leyendo" (en Perfil).
+            if (ctx.kind == ReadContext.Kind.ARC) RealLibrary.startedArc(ctx.id, ctx.name)
+        }
         Library.opened(comic.id)
         reader = comic.id
+    }
+
+    /** "Siguiente número": abre el otro en el mismo arco, serie, lista o ruta. El terminado sale de Seguir leyendo. */
+    fun readNext(previous: LocalComic, next: LocalComic) {
+        val context = Library.comic(previous.id)?.lastContext
+        if (Library.comic(previous.id)?.finished == true) Library.hideFromRecent(previous.id)
+        read(next, context)
     }
 
     /** Tocar un cómic tuyo abre su ficha de Comic Vine si la tiene; si no, la ficha simple. */
@@ -101,6 +124,12 @@ fun RouteScreen(route: Route) {
             Route.ReviewLinks -> ReviewLinksScreen()
             Route.Upcoming -> UpcomingScreen()
             is Route.HomeGrid -> HomeGridScreen(route.id)
+            Route.CustomLists -> CustomListsScreen()
+            is Route.CustomList -> CustomListScreen(route.id)
+            is Route.ReadingOrderPicker -> ReadingOrderPickerScreen(route.arcID, route.arcName)
+            is Route.GuideRoute -> GuideRouteScreen(route.routeID)
+            is Route.GuideBlock -> GuideBlockScreen(route.routeID, route.blockID, route.path)
+            is Route.GuideSeries -> GuideSeriesScreen(route.query, route.year, route.title)
             Route.Accounts -> { BackBar("Cuentas") { Nav.pop() }; AccountsScreen() }
             Route.Appearance -> { BackBar("Personalizar") { Nav.pop() }; AppearanceScreen() }
         }
@@ -145,4 +174,13 @@ fun <T> rememberLoad(memoryKey: String, block: suspend () -> T): Pair<Load<T>, (
         }
     }
     return state to { attempt++ }
+}
+
+/** Lo que se abra desde esta pantalla recuerda que viene de acá (null = pantalla principal de una pestaña). */
+@Composable
+fun BrowsingAs(context: ReadContext?) {
+    androidx.compose.runtime.DisposableEffect(context) {
+        BrowsingContext.current = context
+        onDispose {}
+    }
 }

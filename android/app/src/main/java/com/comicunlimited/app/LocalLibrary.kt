@@ -45,10 +45,12 @@ data class LocalComic(
     val cvCoverURL: String? = null,
     /** La ficha la eligió la app sola (false) o vos la confirmaste (true). */
     val cvReviewed: Boolean = false,
+    /** Desde qué arco, serie, lista o ruta lo abriste (para "Siguiente número"). */
+    val lastContext: ReadContext? = null,
 ) {
     val displayTitle get() = customTitle?.takeIf { it.isNotBlank() } ?: cvTitle ?: title
     val needsReview get() = cvIssueID != null && !cvReviewed
-    val started get() = (lastPage ?: 0) > 0 || finished
+    val started get() = lastPage != null || finished
     val reading get() = started && !finished
     val progress get() = if (pageCount <= 1) (if (finished) 1f else 0f) else ((lastPage ?: 0).toFloat() / (pageCount - 1)).coerceIn(0f, 1f)
 
@@ -76,21 +78,23 @@ data class LocalComic(
         cvIssueNumber?.let { put("cvIssueNumber", it) }; cvCoverDate?.let { put("cvCoverDate", it) }
         cvPublisher?.let { put("cvPublisher", it) }; cvCoverURL?.let { put("cvCoverURL", it) }
         put("cvReviewed", cvReviewed)
+        lastContext?.let { put("lastContext", it.toJson()) }
     }
 
     companion object {
         fun fromJson(o: JSONObject) = LocalComic(
             id = o.getString("id"), title = o.getString("title"), fileName = o.getString("fileName"),
             pageCount = o.getInt("pageCount"), added = o.getLong("added"),
-            lastPage = if (o.has("lastPage")) o.getInt("lastPage") else null,
+            lastPage = if (o.has("lastPage") && !o.isNull("lastPage")) o.getInt("lastPage") else null,
             finished = o.optBoolean("finished"),
-            lastOpened = if (o.has("lastOpened")) o.getLong("lastOpened") else null,
+            lastOpened = if (o.has("lastOpened") && !o.isNull("lastOpened")) o.getLong("lastOpened") else null,
             customTitle = if (o.has("customTitle")) o.getString("customTitle") else null,
             hiddenFromRecent = o.optBoolean("hiddenFromRecent"),
             cvIssueID = o.int("cvIssueID"), cvSeriesID = o.int("cvSeriesID"), cvTitle = o.str("cvTitle"),
             cvIssueName = o.str("cvIssueName"), cvSeriesName = o.str("cvSeriesName"), cvSeriesYear = o.str("cvSeriesYear"),
             cvIssueNumber = o.str("cvIssueNumber"), cvCoverDate = o.str("cvCoverDate"), cvPublisher = o.str("cvPublisher"),
             cvCoverURL = o.str("cvCoverURL"), cvReviewed = o.optBoolean("cvReviewed"),
+            lastContext = ReadContext.fromJson(o.optJSONObject("lastContext")),
         )
     }
 }
@@ -152,7 +156,8 @@ object Library {
     // MARK: Lectura
 
     fun opened(id: String) {
-        update(id) { it.copy(lastOpened = System.currentTimeMillis(), hiddenFromRecent = false) }
+        // Abrirlo ya cuenta como "Leyendo" (aparece en Seguir leyendo), como en el iPhone.
+        update(id) { it.copy(lastOpened = System.currentTimeMillis(), hiddenFromRecent = false, lastPage = it.lastPage ?: 0) }
         // Leer un cómic con ficha lo pasa a "Leyendo" en tus listas (Perfil).
         comic(id)?.let { RealLibrary.updateFromReading(it, finished = it.finished) }
     }
@@ -167,7 +172,7 @@ object Library {
     }
 
     fun setFinished(id: String, finished: Boolean) {
-        update(id) { it.copy(finished = finished, lastPage = if (finished) it.lastPage else 0) }
+        update(id) { it.copy(finished = finished, lastPage = if (finished) it.lastPage else null) }
         if (finished) comic(id)?.let { RealLibrary.updateFromReading(it, finished = true) }
     }
 
@@ -194,6 +199,8 @@ object Library {
     fun owner(issueID: Int, except: String? = null) = comics.firstOrNull { it.id != except && it.cvIssueID == issueID }
 
     fun byIssue(issueID: Int) = comics.firstOrNull { it.cvIssueID == issueID }
+
+    fun setContext(id: String, context: ReadContext) = update(id) { it.copy(lastContext = context) }
 
     fun hideFromRecent(id: String) = update(id) { it.copy(hiddenFromRecent = true) }
 

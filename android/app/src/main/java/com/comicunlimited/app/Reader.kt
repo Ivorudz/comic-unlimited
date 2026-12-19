@@ -155,7 +155,7 @@ private class PageLoader(val book: ComicBook, private val maxSide: Int) {
 private data class Spread(val pages: List<Int>, val end: Boolean = false)
 
 @Composable
-fun ReaderScreen(comicID: String, onClose: () -> Unit) {
+fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, LocalComic) -> Unit = { _, _ -> }) {
     val comic = Library.comic(comicID)
     if (comic == null) {
         LaunchedEffect(Unit) { onClose() }
@@ -306,7 +306,7 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit) {
                 ) { s ->
                     val spread = spreads[s]
                     if (spread.end) {
-                        EndPage(comic, onAgain = { goTo(0) }, onClose = onClose)
+                        EndPage(Library.comic(comicID) ?: comic, onAgain = { goTo(0) }, onClose = onClose, onOpenNext = onOpenNext)
                     } else {
                         ZoomablePage(
                             comicID = comicID, loader = l, pages = if (rtl) spread.pages.reversed() else spread.pages,
@@ -737,12 +737,37 @@ private fun BottomControls(loader: PageLoader, count: Int, page: Int, rtl: Boole
 
 /** Final del cómic. */
 @Composable
-private fun EndPage(comic: LocalComic, onAgain: () -> Unit, onClose: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+private fun EndPage(comic: LocalComic, onAgain: () -> Unit, onClose: () -> Unit, onOpenNext: (LocalComic, LocalComic) -> Unit) {
+    val next = remember(comic.id, comic.lastContext) { NextIssue.after(comic) }
+    val reward = remember(comic.id) { GuideProgress.reward(comic) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp), verticalArrangement = Arrangement.Center,
+           horizontalAlignment = Alignment.CenterHorizontally) {
         LocalCover(comic, Modifier.width(150.dp), showProgress = false)
         Text("Terminaste", color = AppColors.accent, fontWeight = FontWeight.Black, fontSize = 28.sp, modifier = Modifier.padding(top = 18.dp))
-        Text(comic.displayTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp))
-        PrimaryButton("Cerrar", onClick = onClose)
+        Text(comic.displayTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+        // Puntos en las rutas de lectura (si este número está en alguna).
+        reward?.let { (points, routes) ->
+            Text("+$points puntos · Ruta ${routes.joinToString(" y ")}", color = Color(0xFF121419), fontWeight = FontWeight.ExtraBold,
+                 style = MaterialTheme.typography.bodyMedium,
+                 modifier = Modifier.padding(bottom = 16.dp).clip(RoundedCornerShape(50)).background(Color(0xFFFFD400))
+                     .padding(horizontal = 14.dp, vertical = 8.dp))
+        }
+        if (next != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().widthIn(max = 360.dp)
+                .clip(RoundedCornerShape(16.dp)).background(AppColors.accent).clickable { onOpenNext(comic, next.first) }.padding(12.dp)) {
+                LocalCover(next.first, Modifier.width(46.dp), showProgress = false)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(next.second, color = AppColors.onAccent.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium,
+                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Siguiente número: ${next.first.displayTitle}", color = AppColors.onAccent, fontWeight = FontWeight.ExtraBold,
+                         maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton("Cerrar", onClick = onClose)
+        } else {
+            PrimaryButton("Cerrar", onClick = onClose)
+        }
         Spacer(Modifier.height(10.dp))
         Text("Volver a leer", color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.Bold,
              modifier = Modifier.clickable(onClick = onAgain).padding(12.dp))

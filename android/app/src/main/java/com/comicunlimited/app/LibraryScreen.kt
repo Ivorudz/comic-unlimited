@@ -32,6 +32,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -92,6 +94,7 @@ private fun StatusFolder.comics() = Library.comics.filter {
 
 @Composable
 fun LibraryScreen() {
+    BrowsingAs(null)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf(LibraryMode.TODOS) }
@@ -163,6 +166,14 @@ fun LibraryScreen() {
             SettingsRow(Icons.AutoMirrored.Filled.FactCheck, "Revisar fichas de Comic Vine",
                         if (review == 1) "1 ficha la eligió la app sola" else "$review fichas las eligió la app sola") {
                 Nav.push(Route.ReviewLinks)
+            }
+        }
+        CustomListStore.load()
+        val lists = CustomListStore.lists.size
+        Box(Modifier.padding(top = 10.dp)) {
+            SettingsRow(Icons.Filled.FormatListNumbered, "Mis listas",
+                        when (lists) { 0 -> "Armá tus listas o subí un orden de lectura .cbl"; 1 -> "1 lista"; else -> "$lists listas" }) {
+                Nav.push(Route.CustomLists)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -281,12 +292,15 @@ fun LocalComicCard(comic: LocalComic, modifier: Modifier = Modifier) {
 fun ComicMenu(comic: LocalComic, expanded: Boolean, onDismiss: () -> Unit, extra: @Composable (() -> Unit)? = null) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var addingToList by remember { mutableStateOf(false) }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(text = { Text(readLabel(comic)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null) },
                          onClick = { onDismiss(); Nav.read(comic) })
         DropdownMenuItem(text = { Text("Ver el cómic") }, leadingIcon = { Icon(Icons.Filled.Info, null) },
                          onClick = { onDismiss(); Nav.showDetail(comic) })
         extra?.invoke()
+        DropdownMenuItem(text = { Text("Agregar a una lista") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
+                         onClick = { onDismiss(); addingToList = true })
         DropdownMenuItem(text = { Text(if (comic.cvIssueID == null) "Elegir ficha de Comic Vine" else "Cambiar ficha de Comic Vine") },
                          leadingIcon = { Icon(Icons.Filled.Link, null) },
                          onClick = { onDismiss(); Nav.push(Route.LinkPicker(comic.id)) })
@@ -301,6 +315,7 @@ fun ComicMenu(comic: LocalComic, expanded: Boolean, onDismiss: () -> Unit, extra
     }
     if (renaming) RenameDialog(comic) { renaming = false }
     if (deleting) DeleteDialog(comic) { deleting = false }
+    if (addingToList) AddToListSheet(ListItem.from(comic)) { addingToList = false }
 }
 
 fun readLabel(comic: LocalComic) = when {
@@ -362,6 +377,7 @@ fun LocalComicDetailScreen(comic: LocalComic, onBack: () -> Unit) {
             SecondaryButton(if (cv == null) "Elegir ficha de Comic Vine" else "Cambiar ficha de Comic Vine", Icons.Filled.Link) {
                 Nav.push(Route.LinkPicker(comic.id))
             }
+            AddToListButton(ListItem.from(comic))
             SecondaryButton("Cambiar nombre", Icons.Filled.Edit) { renaming = true }
             SecondaryButton("Borrar", Icons.Filled.Delete) { deleting = true }
             Text("Archivo: ${comic.title}", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall,
@@ -394,6 +410,8 @@ fun SeriesFolderScreen(seriesID: Int?) {
         return
     }
     val title = mine.firstOrNull()?.seriesLabel ?: "Serie"
+    // Si leés un cómic desde acá, "Siguiente número" sigue esta serie.
+    BrowsingAs(ReadContext(ReadContext.Kind.SERIES, seriesID, mine.firstOrNull()?.cvSeriesName ?: title))
     val (state, _) = rememberLoad("carpeta-$seriesID") {
         val all = mutableListOf<CVIssue>()
         var total = Int.MAX_VALUE

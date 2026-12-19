@@ -126,7 +126,10 @@ private fun counts(o: JSONObject, key: String) = o.objects(key).mapNotNull { r -
 object Api {
     val comicVine get() = Settings.debugOverride("debug.cvBase") ?: "https://comicvine.gamespot.com/api/"
     val metron get() = Settings.debugOverride("debug.metronBase") ?: "https://metron.cloud/api/"
-    const val AGENT = "ComicUnlimited-Android/0.3 (app personal, uso no comercial)"
+    /** Colección pública de listas .cbl: el índice (API de GitHub) y los archivos. */
+    val cblTree get() = Settings.debugOverride("debug.cblTree") ?: "https://api.github.com/repos/DieselTech/CBL-ReadingLists/git/trees/main?recursive=1"
+    val cblRaw get() = Settings.debugOverride("debug.cblRaw") ?: "https://raw.githubusercontent.com/DieselTech/CBL-ReadingLists/main/"
+    const val AGENT = "ComicUnlimited-Android/0.4 (app personal, uso no comercial)"
 
     fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
 

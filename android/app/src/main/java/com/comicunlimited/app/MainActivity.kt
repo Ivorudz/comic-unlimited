@@ -34,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -66,6 +67,7 @@ class MainActivity : ComponentActivity() {
         RealLibrary.init()
         RemoteImages.init(applicationContext)
         PersonRoles.init(applicationContext)
+        GuideRoutesStore.init(applicationContext)
         // Como en el iPhone: la app va derecha; solo el lector deja girar el teléfono.
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
@@ -123,7 +125,10 @@ fun Root() {
     }
 
     Nav.reader?.let { id ->
-        ReaderScreen(id, onClose = { Nav.reader = null })
+        // Cada cómic es un lector nuevo (si no, quedarían las páginas y la posición del anterior).
+        key(id) {
+            ReaderScreen(id, onClose = { Nav.reader = null }, onOpenNext = { previous, next -> Nav.readNext(previous, next) })
+        }
         return
     }
 
@@ -165,7 +170,7 @@ fun Root() {
                 if (top != null) RouteScreen(top) else when (tab) {
                     Tab.INICIO -> HomeScreen()
                     Tab.BIBLIOTECA -> LibraryScreen()
-                    Tab.RUTAS -> ComingSoon("Rutas", 4, "Las rutas de lectura (Avengers, X-Men, Spider-Man, Batman, Liga de la Justicia y Todo Marvel) con puntos y medallas.")
+                    Tab.RUTAS -> RoutesTab()
                     Tab.COMUNIDAD -> CommunityTab()
                     Tab.PERFIL -> ProfileScreen()
                 }
@@ -177,6 +182,7 @@ fun Root() {
 /** Inicio: buscador, Seguir leyendo (tus archivos) y Descubrir. */
 @Composable
 private fun HomeScreen() {
+    BrowsingAs(null)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
         Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BigTitle("Inicio")
@@ -209,6 +215,7 @@ private fun HomeScreen() {
 /** Comunidad: por ahora, Próximos (lo que sale cada semana). Los amigos y comentarios llegan en la etapa 5. */
 @Composable
 private fun CommunityTab() {
+    BrowsingAs(null)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BigTitle("Comunidad")
@@ -229,6 +236,11 @@ private fun ContinueCard(comic: LocalComic) {
             LocalCover(comic, Modifier.fillMaxWidth())
             Text(comic.displayTitle, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                  maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            // De qué arco, serie, lista o ruta venías.
+            comic.lastContext?.let {
+                Text(it.label, color = AppColors.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text(comic.progressText(), color = AppColors.ink2, style = MaterialTheme.typography.labelSmall, maxLines = 2)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

@@ -194,7 +194,7 @@ La pide el dueño para que la use **otra persona** con Android. Misma app, misma
 1. Base: pestañas, colores (Personalizar), Cuentas (Comic Vine, Metron, interruptor de Marvel), bienvenida. **(0.1)**
 2. Biblioteca y lector (importar .cbz/.zip/.cbr/.cb7/PDF, lector con zoom, viñetas…). **(0.2)**
 3. Fichas de Comic Vine, buscador, autores, Próximos, Descubrir. **(0.3)**
-4. Rutas, Mis listas, órdenes de lectura.
+4. Rutas, Mis listas, órdenes de lectura, "Siguiente número". **(0.4)**
 5. Comunidad, Ver en la compu, Marvel Comics.
 
 - Kotlin + Jetpack Compose (Material 3). AGP 8.7.3, Kotlin 2.0.21, Compose BOM 2024.12.01, compileSdk/targetSdk 35, minSdk 26 (Android 8), Gradle 8.11.1, Java 17.
@@ -223,6 +223,12 @@ La pide el dueño para que la use **otra persona** con Android. Misma app, misma
   - `Upcoming.kt`: Próximos (semana o mes, editorial; Metron primero para lo que viene, Comic Vine para lo pasado). Tarjeta en Comunidad.
   - `Discover.kt`: Descubrir de Inicio: `DiscoverModel` (Recién salidos y categorías, `cache/inicio-recien-salidos.json`), `ForYouModel` (Para vos, `cache/inicio-para-vos.json`), `GenreModel` (géneros de Metron de a poco, 3,5 s entre consultas, como mucho 90 por vez, `files/generos.json`), `HomeGridScreen` ("Ver todo"), `AppFiles`.
   - Perfil: números rápidos, tus listas (`openEntry`; los números de Metron van con código negativo), "Buscar la ficha de Comic Vine al importar" (`settings.autoLink`) y "Mostrar en gris los números que te faltan" (`settings.showMissing`).
+  - `GuideData.kt`: rutas (`assets/ruta-*.json`, copia de `ComicUnlimited/Guides/`; se leen en segundo plano al abrir la app), `RouteInfo` (mismo orden que iOS: el contexto guarda la posición), `RoutePath`, `GuideRoutesStore.blocks`, `GuideProgress` (puntos, niveles, `files/guia-progreso.json`), `GuideLayout` (eras, medallas, punto de partida), `GuideCovers` (tapas de a 100, `cache/guia-tapas.json`).
+  - `RouteContinuation.kt`: lo más nuevo de cada ruta con una lista de lectura de Metron (`files/rutas-metron.json`, una vez por semana, 3,5 s entre consultas).
+  - `Routes.kt`: pestaña Rutas (estilo clásico: nivel, tarjeta de cada ruta, "Lo básico", recomendaciones `StartGuidePicks` + `GuideLookup` en la preferencia `startGuide.found`), pantalla de cada ruta (`GuideRouteScreen`: Camino en zigzag o Bloques, "Seguí por acá", "Ir a donde estoy", "Ir a una era", cartel de puntos, ajustes con camino, vista, punto de partida y "Guardar este camino en Mis listas") y detalle de cada parada (`GuideBlockScreen`). Sin "Descargar" (Android no tiene Fuentes): el que falta abre su ficha.
+  - `CustomLists.kt`: Mis listas (Biblioteca → Mis listas, `files/mis-listas.json`): crear, cambiar nombre, borrar, Editar (subir, bajar, sacar), "Leer en orden", subir .cbl (archivo, link o buscar en la colección), `AddToListButton`/`AddToListSheet` (ficha de número, ficha simple y menú de cada cómic).
+  - `ReadingOrders.kt`: listas de lectura de Metron (`MetronLists`), `ReadingOrderStore` (`files/ordenes-lectura.json`), `ArcIssues` (números de cada arco por fecha, `files/arcos.json`, para "Siguiente número"), `CBLCatalog` (índice semanal `files/listas-cbl.json`; direcciones en `Api.cblTree`/`Api.cblRaw`), `CBLParser` (XmlPullParser), `ReadingOrderPickerScreen` y `ReadingOrderControls` (ficha del arco: Orden de lectura / Por fecha, Cambiar lista).
+  - `ReadingContext.kt`: `ReadContext` (serie, arco, lista, ruta; se guarda en `LocalComic.lastContext`), `BrowsingContext` (lo pone cada pantalla con `BrowsingAs`; las pestañas lo borran) y `NextIssue.after` ("Siguiente número" al final del lector; `Nav.readNext`). "Seguir leyendo" muestra de dónde venías.
   - `app/src/debug/AndroidManifest.xml`: solo en la versión de prueba deja usar `http://` (servidor falso local para probar sin cuentas).
 - "Abrir con" / "Compartir" desde otra app (archivos, Drive, WhatsApp): filtros `VIEW`/`SEND`/`SEND_MULTIPLE` en el manifiesto (`launchMode="singleTask"`) → `MainActivity.handleOpen` importa y muestra la Biblioteca.
 - La barra de abajo usa el mismo tamaño de letra en todas las pestañas: el más grande en el que entran todas en un renglón (`rememberTabLabelStyle`), por la letra grande del teléfono.

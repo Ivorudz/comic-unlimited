@@ -180,6 +180,9 @@ object RealLibrary {
         }
     }
 
+    /** Empezaste a leer desde un arco: pasa a "Leyendo" si no estaba en Leyendo ni Leído. */
+    fun startedArc(id: Int, name: String) = startedOrFinished(RealEntry(id, EntryKind.ARC, name, null, null), finished = false)
+
     fun updateFromReading(comic: LocalComic, finished: Boolean) {
         RealEntry.of(comic)?.let { startedOrFinished(it, finished) }
     }

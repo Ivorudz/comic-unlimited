@@ -5,6 +5,12 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## Android 0.4 · Rutas, Mis listas y órdenes de lectura
+- **Pestaña Rutas**: tu nivel y tus puntos, y las rutas de lectura (Avengers, X-Men, Spider-Man, Batman, Liga de la Justicia y Todo Marvel) con el orden de CBRO. Cada ruta: camino Esencial, + Extras o Con todo; verla como **Camino** (tapas en zigzag) o **Bloques** (lista por eras); punto de partida; "Seguí por acá" con Leer o "Ya lo leí"; medallas por era; "Ir a donde estoy" e "Ir a una era"; "Guardar este camino en Mis listas". Las tapas a color son solo las que tenés. Con cuenta de Metron, se suma lo más nuevo de cada ruta. Abajo, recomendaciones "Si no sabés qué te gusta".
+- **Mis listas** (Biblioteca → Mis listas): listas propias con tu orden ("Agregar a una lista" desde la ficha de cualquier número, la ficha de un archivo o mantener apretado un cómic), Editar para ordenar o sacar, "Leer en orden", y subir listas .cbl (archivo, link o buscar en la colección pública de órdenes de lectura).
+- **Orden de lectura de un arco**: en la ficha del arco, "Orden de lectura (buscar listas)" busca en la colección de listas .cbl y en Metron; después se cambia entre "Orden de lectura" y "Por fecha".
+- **Siguiente número**: al terminar un cómic, botón para abrir el siguiente que tenés, siguiendo la ruta, lista, arco o serie desde donde lo abriste. "Seguir leyendo" muestra de dónde venías. Al final también se ven los puntos que suma en las rutas.
+
 ## Android 0.3 (arreglo) · Elegir la ficha correcta
 - **Elegir ficha de Comic Vine**: arriba aparecen las series que llegan al número de tu archivo; los tomos (TPB) y ediciones especiales van abajo, aparte. Si elegís una serie que no tiene ese número, avisa ("Esta serie no tiene el #15… seguramente es un tomo") con un botón para elegir otra. En series largas, el número se busca directo en Comic Vine aunque no esté entre los primeros 100.
 - La búsqueda trae también todas las series con ese nombre (el buscador de Comic Vine a veces dejaba afuera la principal). Si el nombre con subtítulo ("Spectacular Spider-Man - Disassembled") no encuentra nada, busca sin el subtítulo.

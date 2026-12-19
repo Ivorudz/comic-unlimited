@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
@@ -145,6 +146,8 @@ fun SeriesScreen(id: Int, name: String) {
     var total by remember(id) { mutableStateOf<Int?>(null) }
     var loadingMore by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // Si leés un cómic desde acá, "Siguiente número" sigue esta serie.
+    BrowsingAs(ReadContext(ReadContext.Kind.SERIES, id, name))
 
     Page(name) {
         if (!Settings.hasComicVine) { item { NoKeyNotice() }; return@Page }
@@ -223,6 +226,7 @@ private fun LazyListScope.issueContent(d: CVIssueDetail) {
         item { ComicVineSummary(d.deck, d.description) }
     }
     item { RealLibraryControls(RealEntry.of(d)) }
+    item { Box(Modifier.padding(top = 12.dp)) { AddToListButton(ListItem.from(d)) } }
     val credits = CVText.groupCredits(d.personCredits)
     if (credits.isNotEmpty()) {
         section("Autores")
@@ -300,13 +304,36 @@ fun ArcScreen(id: Int, name: String) {
         // Datos de cada número (tapa y fecha), para ordenarlos por fecha de tapa.
         val issues = ComicVine.issues(arc.issues.take(300).map { it.id })
             .sortedWith(compareBy({ it.coverDate ?: "9999" }, { it.id }))
+        // Para "Siguiente número": los números del arco por fecha.
+        ArcIssues.remember(id, issues.map { it.id })
         arc to issues
+    }
+    // Si leés un cómic desde acá, "Siguiente número" sigue este arco.
+    BrowsingAs(ReadContext(ReadContext.Kind.ARC, id, (state as? Load.Done)?.value?.first?.name ?: name))
+    val order = ReadingOrderStore.order(id)
+    val useOrder = ReadingOrderStore.usesOrder(id)
+    // Datos de Comic Vine de los números de la lista que no están en el arco (como mucho 300).
+    val listed = remember(id) { mutableStateMapOf<Int, CVIssue>() }
+    LaunchedEffect(order?.listID, state is Load.Done) {
+        val known = (state as? Load.Done)?.value?.second?.map { it.id }?.toSet() ?: return@LaunchedEffect
+        val wanted = order?.items?.mapNotNull { it.cvID }?.filter { it !in known && it !in listed }?.distinct()?.take(300) ?: return@LaunchedEffect
+        if (wanted.isEmpty()) return@LaunchedEffect
+        runCatching { ComicVine.issues(wanted) }.getOrNull()?.forEach { listed[it.id] = it }
     }
     Page(name) {
         if (!Settings.hasComicVine) { item { NoKeyNotice() }; return@Page }
         loadState(state, "Cargando el arco…", retry)
-        val (arc, issues) = (state as? Load.Done)?.value ?: return@Page
-        val owned = issues.count { Library.byIssue(it.id) != null }
+        val (arc, byDate) = (state as? Load.Done)?.value ?: return@Page
+        // En orden de lectura: los de la lista, en su orden; abajo, los del arco que la lista no trae.
+        val byID = byDate.associateBy { it.id } + listed
+        val inOrder = if (useOrder && order != null) order.items.map { item ->
+            item.cvID?.let { byID[it] } ?: CVIssue(item.cvID ?: -1, null, item.number, item.coverDate, null, null,
+                                                   CVRef(-1, item.series))
+        }.distinctBy { if (it.id < 0) it.hashCode() else it.id } else null
+        val extra = if (inOrder != null) byDate.filter { i -> inOrder.none { it.id == i.id } } else emptyList()
+        val issues = inOrder ?: byDate
+        // "Tenés X de Y" cuenta también los del arco que la lista no trae.
+        val owned = (issues + extra).count { Library.byIssue(it.id) != null }
         item {
             Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 8.dp)) {
                 RemoteCover(arc.image?.medium, Modifier.width(110.dp))
@@ -315,19 +342,24 @@ fun ArcScreen(id: Int, name: String) {
                     Text("ARCO", color = AppColors.accent, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelMedium)
                     Text(arc.name ?: name, color = AppColors.ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.headlineSmall)
                     Text(CVText.join(arc.publisher?.name, "${arc.issues.size} números"), color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
-                    if (owned > 0) Text("Tenés $owned de ${issues.size}", color = AppColors.accent, fontWeight = FontWeight.Bold,
+                    if (owned > 0) Text("Tenés $owned de ${issues.size + extra.size}", color = AppColors.accent, fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
         item { RealLibraryControls(RealEntry.of(arc)) }
+        item { ReadingOrderControls(id, arc.name ?: name) }
         if (hasSummary(arc.deck, arc.description)) item { Box(Modifier.padding(top = 16.dp)) { ComicVineSummary(arc.deck, arc.description) } }
-        section("Números, por fecha de tapa")
-        items(issues, key = { it.id }) { issue ->
-            val gray = Settings.showMissing && Library.byIssue(issue.id) == null
-            IssueRow(issue.copy(issueNumber = issue.issueNumber), gray = gray) {
-                Nav.push(Route.Issue(issue.id, CVText.issueTitle(issue.volume?.name ?: "Cómic", issue.issueNumber)))
-            }
+        section(if (inOrder != null) "Números, en orden de lectura" else "Números, por fecha de tapa")
+        arcRows(issues, "o")
+        if (extra.isNotEmpty()) {
+            section("Del arco, pero no están en esta lista")
+            arcRows(extra, "x")
+        }
+        if (order != null && inOrder != null) item {
+            Text(if (order.origin == "cbl") "Orden de lectura: lista \"${order.name}\" (colección pública de listas .cbl, github.com/DieselTech/CBL-ReadingLists)."
+                 else "Orden de lectura: lista \"${order.name}\" de Metron. Datos: Metron y Comic Vine.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 14.dp))
         }
         item { AttributionFooter(arc.siteUrl) }
     }
@@ -590,5 +622,15 @@ fun MetronIssueScreen(metronID: Int) {
                  color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 20.dp))
         }
         item { AttributionFooter(null, "Metron") }
+    }
+}
+
+/** Números de un arco: los que tenés a color; los que no, en gris (si está prendido en Perfil). */
+private fun LazyListScope.arcRows(issues: List<CVIssue>, prefix: String) {
+    itemsIndexed(issues, key = { i, it -> "$prefix-${if (it.id < 0) "n$i" else it.id}" }) { _, issue ->
+        val gray = Settings.showMissing && Library.byIssue(issue.id) == null
+        IssueRow(issue, gray = gray, showSeries = true) {
+            if (issue.id > 0) Nav.push(Route.Issue(issue.id, CVText.issueTitle(issue.volume?.name ?: "Cómic", issue.issueNumber)))
+        }
     }
 }
