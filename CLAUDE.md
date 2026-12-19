@@ -193,7 +193,7 @@ La pide el dueño para que la use **otra persona** con Android. Misma app, misma
 
 1. Base: pestañas, colores (Personalizar), Cuentas (Comic Vine, Metron, interruptor de Marvel), bienvenida. **(0.1)**
 2. Biblioteca y lector (importar .cbz/.zip/.cbr/.cb7/PDF, lector con zoom, viñetas…). **(0.2)**
-3. Fichas de Comic Vine, buscador, autores, Próximos, Descubrir.
+3. Fichas de Comic Vine, buscador, autores, Próximos, Descubrir. **(0.3)**
 4. Rutas, Mis listas, órdenes de lectura.
 5. Comunidad, Ver en la compu, Marvel Comics.
 
@@ -213,6 +213,17 @@ La pide el dueño para que la use **otra persona** con Android. Misma app, misma
   - `PanelDetector.kt`: viñetas, copia exacta de `PanelDetector.swift` (`PanelCutter`), y `PanelStore` (`cache/vinetas/v2-ID.json`). `app/src/test/.../PanelDetectorTest.kt` lo compara con `tools/vinetas/probar_vinetas.py` (páginas dibujadas en la carpeta de `VINETAS_DIR`; sin esa carpeta se saltea).
   - `ReaderPrefs.kt`: opciones del lector (`reader.*`) y segundos por página para "~N min".
   - `Reader.kt`: lector a pantalla completa: `HorizontalPager` (izq→der o der→izq) o `LazyColumn` (vertical), `ZoomablePage` (dos dedos, doble toque a la viñeta, viñeta por viñeta con los bordes, arrastrar en el borde pasa de página, deslizar hacia abajo cierra, rincón de abajo a la izquierda = brillo), dos páginas de costado (tapa sola), barra con vista previa, miniaturas, "~N min", modo nocturno, hora y batería, candado de giro, pantalla encendida, final "Terminaste". La app va derecha (`SCREEN_ORIENTATION_PORTRAIT`); solo el lector gira (`configChanges` en el manifiesto para no perder el estado).
+  - `Navigation.kt`: `Route` (pantallas: buscador, serie, número, arco, persona, ficha de Metron, carpetas, Próximos, "Ver todo", Cuentas, Personalizar), `Nav` (pestaña elegida `Nav.tab`, una pila de pantallas por pestaña, lector, importar y unir con Comic Vine), `RouteScreen`, `rememberLoad` + `ScreenMemory` (carga con "Probar de nuevo" y memoria al volver atrás). `MainActivity.Root`: botón Atrás = `Nav.pop`, tocar la pestaña actual vuelve a su inicio.
+  - `ComicVine.kt`: conexión con Comic Vine (`ComicVine`, respuestas en memoria), `Release` (un cómic de una fecha), `CVText` (fechas en español, "De qué se trata" sin listas, roles de autores), `ComicPublishers` (solo editoriales de cómics, sin manga ni ediciones de otros países), `Api` (direcciones; en la versión de prueba se cambian con `debug.cvBase`/`debug.metronBase`).
+  - `Metron.kt`: conexión con Metron (lanzamientos por fechas, ficha de un número).
+  - `RealLibrary.kt`: tus listas de cómics reales (Quiero leer / Leyendo / Leído, estrellas y manitos; preferencia `real.library`) y `RealLibraryControls`.
+  - `RemoteImages.kt`: portadas de internet con copia en `cache/portadas` (30 días, 300 MB), `RemoteCover`, `RemoteCircle`.
+  - `CVViews.kt` y `CVScreens.kt`: piezas y pantallas de Comic Vine (buscador, serie, número con Leer/"¿Ya lo tenés?", arco, persona y su obra en una serie, ficha de Metron). `PersonRoles` en `cache/personas-roles.json`. "De qué se trata" va en inglés (no hay traductor: sería una biblioteca de más).
+  - `ComicVineMatch.kt`: nombre del archivo → serie, número y año; buscar la ficha al importar (`ComicVineMatcher.linkImported`, repetidos por ficha), elegirla a mano (`LinkPickerScreen`) y "Revisar fichas" (`ReviewLinksScreen`).
+  - `Upcoming.kt`: Próximos (semana o mes, editorial; Metron primero para lo que viene, Comic Vine para lo pasado). Tarjeta en Comunidad.
+  - `Discover.kt`: Descubrir de Inicio: `DiscoverModel` (Recién salidos y categorías, `cache/inicio-recien-salidos.json`), `ForYouModel` (Para vos, `cache/inicio-para-vos.json`), `GenreModel` (géneros de Metron de a poco, 3,5 s entre consultas, como mucho 90 por vez, `files/generos.json`), `HomeGridScreen` ("Ver todo"), `AppFiles`.
+  - Perfil: números rápidos, tus listas (`openEntry`; los números de Metron van con código negativo), "Buscar la ficha de Comic Vine al importar" (`settings.autoLink`) y "Mostrar en gris los números que te faltan" (`settings.showMissing`).
+  - `app/src/debug/AndroidManifest.xml`: solo en la versión de prueba deja usar `http://` (servidor falso local para probar sin cuentas).
 - "Abrir con" / "Compartir" desde otra app (archivos, Drive, WhatsApp): filtros `VIEW`/`SEND`/`SEND_MULTIPLE` en el manifiesto (`launchMode="singleTask"`) → `MainActivity.handleOpen` importa y muestra la Biblioteca.
 - La barra de abajo usa el mismo tamaño de letra en todas las pestañas: el más grande en el que entran todas en un renglón (`rememberTabLabelStyle`), por la letra grande del teléfono.
 - `.github/workflows/build-apk.yml`: compila en Linux (`assembleRelease`) y publica `ComicUnlimited.apk` en un Release `android-vX.Y.N` **que no es "latest"** (el link de "latest" sigue siendo el del iPhone). `build-ipa.yml` ignora los cambios de `android/`.

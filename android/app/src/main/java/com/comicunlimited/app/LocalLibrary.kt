@@ -32,8 +32,22 @@ data class LocalComic(
     val customTitle: String? = null,
     /** Lo sacaste de "Seguir leyendo" (vuelve si lo abrís de nuevo). */
     val hiddenFromRecent: Boolean = false,
+    // Unión con Comic Vine (como en el iPhone).
+    val cvIssueID: Int? = null,
+    val cvSeriesID: Int? = null,
+    val cvTitle: String? = null,
+    val cvIssueName: String? = null,
+    val cvSeriesName: String? = null,
+    val cvSeriesYear: String? = null,
+    val cvIssueNumber: String? = null,
+    val cvCoverDate: String? = null,
+    val cvPublisher: String? = null,
+    val cvCoverURL: String? = null,
+    /** La ficha la eligió la app sola (false) o vos la confirmaste (true). */
+    val cvReviewed: Boolean = false,
 ) {
-    val displayTitle get() = customTitle?.takeIf { it.isNotBlank() } ?: title
+    val displayTitle get() = customTitle?.takeIf { it.isNotBlank() } ?: cvTitle ?: title
+    val needsReview get() = cvIssueID != null && !cvReviewed
     val started get() = (lastPage ?: 0) > 0 || finished
     val reading get() = started && !finished
     val progress get() = if (pageCount <= 1) (if (finished) 1f else 0f) else ((lastPage ?: 0).toFloat() / (pageCount - 1)).coerceIn(0f, 1f)
@@ -56,6 +70,12 @@ data class LocalComic(
         lastOpened?.let { put("lastOpened", it) }
         customTitle?.let { put("customTitle", it) }
         put("hiddenFromRecent", hiddenFromRecent)
+        cvIssueID?.let { put("cvIssueID", it) }; cvSeriesID?.let { put("cvSeriesID", it) }
+        cvTitle?.let { put("cvTitle", it) }; cvIssueName?.let { put("cvIssueName", it) }
+        cvSeriesName?.let { put("cvSeriesName", it) }; cvSeriesYear?.let { put("cvSeriesYear", it) }
+        cvIssueNumber?.let { put("cvIssueNumber", it) }; cvCoverDate?.let { put("cvCoverDate", it) }
+        cvPublisher?.let { put("cvPublisher", it) }; cvCoverURL?.let { put("cvCoverURL", it) }
+        put("cvReviewed", cvReviewed)
     }
 
     companion object {
@@ -67,12 +87,18 @@ data class LocalComic(
             lastOpened = if (o.has("lastOpened")) o.getLong("lastOpened") else null,
             customTitle = if (o.has("customTitle")) o.getString("customTitle") else null,
             hiddenFromRecent = o.optBoolean("hiddenFromRecent"),
+            cvIssueID = o.int("cvIssueID"), cvSeriesID = o.int("cvSeriesID"), cvTitle = o.str("cvTitle"),
+            cvIssueName = o.str("cvIssueName"), cvSeriesName = o.str("cvSeriesName"), cvSeriesYear = o.str("cvSeriesYear"),
+            cvIssueNumber = o.str("cvIssueNumber"), cvCoverDate = o.str("cvCoverDate"), cvPublisher = o.str("cvPublisher"),
+            cvCoverURL = o.str("cvCoverURL"), cvReviewed = o.optBoolean("cvReviewed"),
         )
     }
 }
 
 /** Resultado de importar: cuáles se agregaron, cuáles ya estaban y cuáles no se pudieron abrir. */
-data class ImportResult(val added: List<String>, val duplicates: List<String>, val failed: List<String>) {
+data class ImportResult(val added: List<String>, val duplicates: List<String>, val failed: List<String>,
+                        /** Los agregados: su id y el año del paquete de donde salieron (para buscar la ficha). */
+                        val addedIDs: List<Pair<String, Int?>> = emptyList()) {
     val message: String
         get() = buildList {
             if (added.size == 1) add("Se agregó «${added[0]}».") else if (added.size > 1) add("Se agregaron ${added.size} cómics.")
@@ -125,16 +151,49 @@ object Library {
 
     // MARK: Lectura
 
-    fun opened(id: String) = update(id) { it.copy(lastOpened = System.currentTimeMillis(), hiddenFromRecent = false) }
-
-    fun setPage(id: String, page: Int) = update(id) { c ->
-        val last = page >= c.pageCount - 1
-        c.copy(lastPage = page, finished = c.finished || last, lastOpened = System.currentTimeMillis())
+    fun opened(id: String) {
+        update(id) { it.copy(lastOpened = System.currentTimeMillis(), hiddenFromRecent = false) }
+        // Leer un cómic con ficha lo pasa a "Leyendo" en tus listas (Perfil).
+        comic(id)?.let { RealLibrary.updateFromReading(it, finished = it.finished) }
     }
 
-    fun setFinished(id: String, finished: Boolean) = update(id) {
-        it.copy(finished = finished, lastPage = if (finished) it.lastPage else 0)
+    fun setPage(id: String, page: Int) {
+        val wasFinished = comic(id)?.finished == true
+        update(id) { c ->
+            val last = page >= c.pageCount - 1
+            c.copy(lastPage = page, finished = c.finished || last, lastOpened = System.currentTimeMillis())
+        }
+        comic(id)?.let { if (it.finished && !wasFinished) RealLibrary.updateFromReading(it, finished = true) }
     }
+
+    fun setFinished(id: String, finished: Boolean) {
+        update(id) { it.copy(finished = finished, lastPage = if (finished) it.lastPage else 0) }
+        if (finished) comic(id)?.let { RealLibrary.updateFromReading(it, finished = true) }
+    }
+
+    // MARK: Unión con Comic Vine
+
+    fun link(id: String, series: CVVolume, issue: CVIssue, reviewed: Boolean) = update(id) { c ->
+        c.copy(
+            cvReviewed = reviewed, cvIssueID = issue.id, cvCoverURL = issue.image?.small, cvSeriesID = series.id,
+            cvTitle = CVText.issueTitle(series.name ?: c.title, issue.issueNumber), cvSeriesName = series.name,
+            cvSeriesYear = series.startYear, cvIssueNumber = issue.issueNumber,
+            cvCoverDate = issue.coverDate ?: issue.storeDate ?: "", cvPublisher = series.publisher?.name,
+            cvIssueName = issue.name?.trim()?.ifEmpty { null },
+        )
+    }
+
+    fun markReviewed(id: String) = update(id) { it.copy(cvReviewed = true) }
+
+    fun unlink(id: String) = update(id) { c ->
+        c.copy(cvReviewed = false, cvIssueID = null, cvSeriesID = null, cvTitle = null, cvIssueName = null, cvSeriesName = null,
+               cvSeriesYear = null, cvIssueNumber = null, cvCoverDate = null, cvPublisher = null, cvCoverURL = null)
+    }
+
+    /** Otro archivo tuyo unido a ese número de Comic Vine. */
+    fun owner(issueID: Int, except: String? = null) = comics.firstOrNull { it.id != except && it.cvIssueID == issueID }
+
+    fun byIssue(issueID: Int) = comics.firstOrNull { it.cvIssueID == issueID }
 
     fun hideFromRecent(id: String) = update(id) { it.copy(hiddenFromRecent = true) }
 
@@ -160,6 +219,7 @@ object Library {
         val added = mutableListOf<String>()
         val duplicates = mutableListOf<String>()
         val failed = mutableListOf<String>()
+        val addedIDs = mutableListOf<Pair<String, Int?>>()
         val work = File(context.cacheDir, "importar").apply { deleteRecursively(); mkdirs() }
         for (uri in uris) {
             val name = displayName(context, uri) ?: "Cómic.cbz"
@@ -171,15 +231,16 @@ object Library {
                 failed += name
                 continue
             }
-            addFile(tmp, name, work, depth = 0, added, duplicates, failed)
+            addFile(tmp, name, work, depth = 0, null, added, duplicates, failed, addedIDs)
             tmp.delete()
         }
         work.deleteRecursively()
-        ImportResult(added, duplicates, failed)
+        ImportResult(added, duplicates, failed, addedIDs)
     }
 
-    private suspend fun addFile(file: File, name: String, work: File, depth: Int,
-                                added: MutableList<String>, duplicates: MutableList<String>, failed: MutableList<String>) {
+    private suspend fun addFile(file: File, name: String, work: File, depth: Int, packYear: Int?,
+                                added: MutableList<String>, duplicates: MutableList<String>, failed: MutableList<String>,
+                                addedIDs: MutableList<Pair<String, Int?>>) {
         val title = cleanTitle(name.substringBeforeLast('.'))
         val ext = name.substringAfterLast('.', "").lowercase()
         val id = UUID.randomUUID().toString()
@@ -203,7 +264,8 @@ object Library {
                     if (depth < 2) {
                         val inner = runCatching { ArchiveReader.extractPack(file, File(work, id)) }.getOrDefault(emptyList())
                         if (inner.isNotEmpty()) {
-                            inner.forEach { addFile(it, it.name, work, depth + 1, added, duplicates, failed); it.delete() }
+                            val year = FileNameInfo(title).year ?: packYear
+                            inner.forEach { addFile(it, it.name, work, depth + 1, year, added, duplicates, failed, addedIDs); it.delete() }
                             return
                         }
                     }
@@ -229,6 +291,7 @@ object Library {
                 save()
             }
             added += title
+            addedIDs += id to packYear
         } catch (e: Throwable) {
             File(folder, "$id.cbz").delete()
             File(folder, "$id.pdf").delete()

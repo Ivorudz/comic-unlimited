@@ -2,6 +2,16 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## Android 0.3 · Fichas, buscador, Próximos y Descubrir
+- **Buscar cómics** (barra de Inicio): series de Comic Vine con año y editorial. **Ficha de cada serie** (todos sus números, de a 100), **ficha de cada número** (tapa, fechas, "De qué se trata" de Comic Vine —en inglés—, autores con foto, personajes y arcos) y **ficha de cada arco** (sus números por fecha, los que no tenés en gris, "Tenés X de Y").
+- **Autores**: tocar una persona muestra sus obras; tocar una obra, sus números en esa serie y qué hizo.
+- **Tus listas**: en cada ficha, Quiero leer / Leyendo / Leído, estrellas y manitos. Se ven en **Perfil** (con números rápidos). Leer un cómic tuyo con ficha lo pasa a Leyendo y terminarlo a Leído.
+- **Tus archivos con su ficha de Comic Vine**: al importar se busca sola (se puede apagar en Perfil); "Elegir/Cambiar ficha" a mano, "Revisar fichas de Comic Vine" en la Biblioteca y aviso de repetidos. Biblioteca → **Series**: una carpeta por serie con los números que te faltan en gris.
+- **Próximos** (pestaña Comunidad): lo que sale por semana o por mes, por editorial (Metron primero y si no Comic Vine). Tocar uno abre su ficha.
+- **Descubrir** en Inicio: Recién salidos, Para vos (según tus puntajes y listas), De tus series, Series nuevas, filas por **género** (con Metron, se arman de a poco) y editoriales, con "Ver todo".
+- Las portadas se guardan un tiempo en el teléfono (como un navegador, hasta 300 MB y 30 días); se borran en Personalizar.
+- El botón Atrás del teléfono vuelve a la pantalla anterior; tocar la pestaña en la que estás vuelve a su inicio.
+
 ## Android 0.2 · Biblioteca y lector
 - **Biblioteca**: botón ＋ para importar tus cómics (.cbz, .zip, .cbr, .rar, .cb7, .7z, .cbt, .tar y PDF). Un paquete .zip o .rar con varios cómics adentro se importa como cómics separados. Si ya lo tenías (mismo nombre y misma cantidad de páginas), avisa y no lo repite.
 - También se puede **abrir un cómic desde otra app** (Archivos, Drive, WhatsApp…) con "Abrir con" o "Compartir" → Cómic Unlimited.

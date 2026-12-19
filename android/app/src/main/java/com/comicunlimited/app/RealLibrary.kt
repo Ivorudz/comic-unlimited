@@ -1,0 +1,258 @@
+package com.comicunlimited.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
+
+// Tus cómics reales (números sueltos, series completas y arcos): en qué lista los pusiste
+// (Quiero leer, Leyendo, Leído) y qué puntaje les diste. Como RealLibrary.swift en el iPhone.
+// Se guarda solo en este teléfono, y solo texto (la portada es un link, no la imagen).
+
+enum class ReadStatus(val raw: String, val label: String) {
+    WANT("quiero", "Quiero leer"), READING("leyendo", "Leyendo"), READ("leido", "Leído");
+
+    companion object { fun of(raw: String?) = entries.firstOrNull { it.raw == raw } }
+}
+
+enum class EntryKind(val raw: String) { ISSUE("issue"), SERIES("series"), ARC("arc") }
+
+data class NamedRef(val id: Int, val name: String)
+
+data class RealEntry(
+    val id: Int,
+    val kind: EntryKind,
+    val title: String,
+    val coverURL: String?,
+    val series: NamedRef?,
+    val writers: List<NamedRef> = emptyList(),
+    val characters: List<NamedRef> = emptyList(),
+    val status: ReadStatus? = null,
+    val rating: Int? = null,
+    /** Manitos: -1 = 👎, 1 = 👍, 2 = 👍👍. */
+    val thumbs: Int? = null,
+    val updated: Long = System.currentTimeMillis(),
+) {
+    val key get() = "${kind.raw}-$id"
+    val isIssue get() = kind == EntryKind.ISSUE
+
+    /** Cuánto pesa en las sugerencias de "Para vos". Negativo = no te gustó. */
+    val weight: Double
+        get() {
+            val stars = rating?.let { it - 2.5 }
+            val hands = thumbs?.let { if (it < 0) -1.5 else if (it == 1) 1.5 else 2.5 }
+            if (stars != null && hands != null) return (stars + hands) / 2
+            stars?.let { return it }
+            hands?.let { return it }
+            return when (status) { ReadStatus.READING -> 1.5; ReadStatus.WANT -> 1.0; ReadStatus.READ -> 0.5; null -> 0.0 }
+        }
+
+    fun toJson() = JSONObject().apply {
+        put("id", id); put("kind", kind.raw); put("title", title); coverURL?.let { put("coverURL", it) }
+        series?.let { put("series", JSONObject().put("id", it.id).put("name", it.name)) }
+        put("writers", JSONArray(writers.map { JSONObject().put("id", it.id).put("name", it.name) }))
+        put("characters", JSONArray(characters.map { JSONObject().put("id", it.id).put("name", it.name) }))
+        status?.let { put("status", it.raw) }; rating?.let { put("rating", it) }; thumbs?.let { put("thumbs", it) }
+        put("updated", updated)
+    }
+
+    companion object {
+        private fun refs(o: JSONObject, key: String) = o.objects(key).mapNotNull { r -> r.int("id")?.let { NamedRef(it, r.optString("name")) } }
+
+        fun fromJson(o: JSONObject) = RealEntry(
+            id = o.getInt("id"), kind = EntryKind.entries.firstOrNull { it.raw == o.str("kind") } ?: EntryKind.ISSUE,
+            title = o.optString("title"), coverURL = o.str("coverURL"),
+            series = o.optJSONObject("series")?.let { r -> r.int("id")?.let { NamedRef(it, r.optString("name")) } },
+            writers = refs(o, "writers"), characters = refs(o, "characters"), status = ReadStatus.of(o.str("status")),
+            rating = o.int("rating"), thumbs = o.int("thumbs"), updated = o.optLong("updated"),
+        )
+
+        fun of(d: CVIssueDetail) = RealEntry(
+            id = d.id, kind = EntryKind.ISSUE, title = d.title, coverURL = d.image?.small,
+            series = d.volume?.let { v -> v.name?.let { NamedRef(v.id, it) } },
+            writers = d.personCredits.filter { (it.role ?: "").lowercase().contains("writer") }
+                .mapNotNull { c -> c.name?.let { NamedRef(c.id, it) } }.take(3),
+            characters = d.characterCredits.take(3).mapNotNull { c -> c.name?.let { NamedRef(c.id, it) } },
+        )
+
+        fun of(d: CVVolumeDetail): RealEntry {
+            fun top(list: List<CVCountRef>, n: Int) = list.sortedByDescending { it.count }.take(n).mapNotNull { c -> c.name?.let { NamedRef(c.id, it) } }
+            val name = d.name ?: "Serie"
+            return RealEntry(d.id, EntryKind.SERIES, name, d.image?.small, NamedRef(d.id, name),
+                             top(d.personCredits, 2), top(d.characterCredits, 3))
+        }
+
+        fun of(d: CVArcDetail) = RealEntry(d.id, EntryKind.ARC, d.name ?: "Arco", d.image?.small, null)
+
+        /** Un archivo tuyo unido a Comic Vine (nil si no tiene ficha). */
+        fun of(c: LocalComic): RealEntry? {
+            val issueID = c.cvIssueID ?: return null
+            return RealEntry(issueID, EntryKind.ISSUE, c.cvTitle ?: c.displayTitle, c.cvCoverURL,
+                             c.cvSeriesID?.let { NamedRef(it, c.cvSeriesName ?: c.displayTitle) })
+        }
+    }
+}
+
+object RealLibrary {
+    private const val KEY = "real.library"
+    val entries = mutableStateMapOf<String, RealEntry>()
+    private var loaded = false
+
+    fun init() {
+        if (loaded) return
+        loaded = true
+        runCatching {
+            JSONArray(Settings.prefs.getString(KEY, "[]")).objectList().forEach {
+                runCatching { RealEntry.fromJson(it) }.getOrNull()?.let { e -> entries[e.key] = e }
+            }
+        }
+    }
+
+    fun entry(key: String) = entries[key]
+
+    private fun save(entry: RealEntry) {
+        val e = entry.copy(updated = System.currentTimeMillis())
+        if (e.status == null && e.rating == null && e.thumbs == null) entries.remove(e.key) else entries[e.key] = e
+        Settings.prefs.edit().putString(KEY, JSONArray(entries.values.map { it.toJson() }).toString()).apply()
+    }
+
+    /** Cambia la lista. Tocar la misma de nuevo la saca. */
+    fun toggleStatus(status: ReadStatus, template: RealEntry) {
+        val e = entries[template.key] ?: template
+        save(e.copy(status = if (e.status == status) null else status))
+    }
+
+    /** Estrellas. Tocar la misma lo borra. Puntuar pasa a "Leído" si no estaba en ninguna lista. */
+    fun setRating(rating: Int, template: RealEntry) {
+        val e = entries[template.key] ?: template
+        val r = if (e.rating == rating) null else rating
+        save(e.copy(rating = r, status = if (r != null && e.status == null) ReadStatus.READ else e.status))
+    }
+
+    fun setThumbs(value: Int, template: RealEntry) {
+        val e = entries[template.key] ?: template
+        val t = if (e.thumbs == value) null else value
+        save(e.copy(thumbs = t, status = if (t != null && e.status == null) ReadStatus.READ else e.status))
+    }
+
+    /** Empezaste un número (pasa a "Leyendo", salvo que esté en "Leído") o lo terminaste (pasa a "Leído"). */
+    fun startedOrFinished(template: RealEntry, finished: Boolean) {
+        val e = entries[template.key] ?: template
+        if (finished) {
+            if (e.status == ReadStatus.READ) return
+            save(e.copy(status = ReadStatus.READ, coverURL = e.coverURL ?: template.coverURL))
+        } else {
+            if (e.status == ReadStatus.READ || e.status == ReadStatus.READING) return
+            save(e.copy(status = ReadStatus.READING, coverURL = e.coverURL ?: template.coverURL))
+        }
+    }
+
+    fun updateFromReading(comic: LocalComic, finished: Boolean) {
+        RealEntry.of(comic)?.let { startedOrFinished(it, finished) }
+    }
+
+    /** Algo cambió en las listas o los puntajes (para recalcular "Para vos"). */
+    val signature: String
+        get() = entries.values.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.status?.raw ?: "-"}:${it.rating ?: 0}:${it.thumbs ?: 0}" }
+}
+
+// MARK: - Botones en la ficha
+
+/** Listas, estrellas y manitos de la ficha de un cómic, una serie o un arco. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RealLibraryControls(template: RealEntry, showsStatus: Boolean = true) {
+    val entry = RealLibrary.entries[template.key]
+    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (showsStatus) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReadStatus.entries.forEach { status ->
+                    val on = entry?.status == status
+                    Box(
+                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                            .background(if (on) AppColors.ink else AppColors.chip)
+                            .clickable { RealLibrary.toggleStatus(status, template) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(status.label, color = if (on) AppColors.paper else AppColors.ink, fontWeight = FontWeight.SemiBold,
+                             style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Tu puntaje", color = AppColors.ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+            // Estrellas y manitos en la misma fila; si no entran, las manitos bajan solas.
+            FlowRow(verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row {
+                    val rating = entry?.rating ?: 0
+                    for (n in 1..5) {
+                        val on = rating >= n
+                        Icon(if (on) Icons.Filled.Star else Icons.Outlined.StarOutline, contentDescription = null,
+                             tint = if (on) AppColors.current.star else AppColors.line,
+                             modifier = Modifier.size(40.dp).clip(CircleShape).clickable { RealLibrary.setRating(n, template) }
+                                 .padding(6.dp).semantics { contentDescription = "$n de 5" })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(40.dp)) {
+                    Thumb(-1, 1, "No me gustó", entry?.thumbs == -1) { RealLibrary.setThumbs(-1, template) }
+                    Thumb(1, 1, "Me gustó", entry?.thumbs == 1) { RealLibrary.setThumbs(1, template) }
+                    Thumb(2, 2, "Me encantó", entry?.thumbs == 2) { RealLibrary.setThumbs(2, template) }
+                }
+            }
+            Text("Podés usar estrellas y manitos a la vez. Tu puntaje y tus listas se usan para \"Para vos\" en Inicio.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun Thumb(value: Int, count: Int, label: String, on: Boolean, onClick: () -> Unit) {
+    val color = if (value < 0) AppColors.ink2 else AppColors.accent
+    Row(
+        Modifier.clip(CircleShape).background(if (on) color else AppColors.chip).clickable(onClick = onClick)
+            .semantics { contentDescription = label }.height(36.dp).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(count) {
+            val icon = if (value < 0) (if (on) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown)
+                       else (if (on) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp)
+            Icon(icon, contentDescription = null, tint = if (on) AppColors.paper else color, modifier = Modifier.size(19.dp).width(19.dp))
+        }
+    }
+}

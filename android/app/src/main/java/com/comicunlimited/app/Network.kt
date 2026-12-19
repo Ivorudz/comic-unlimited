@@ -10,12 +10,11 @@ import java.net.URLEncoder
 
 /** Pruebas de las cuentas: una consulta liviana a Comic Vine o a Metron. Devuelve un texto para mostrar. */
 object AccountCheck {
-    private const val AGENT = "ComicUnlimited-Android/0.1 (app personal, uso no comercial)"
 
     suspend fun comicVine(key: String): String = withContext(Dispatchers.IO) {
         try {
             val encoded = URLEncoder.encode(key.trim(), "UTF-8")
-            val url = URL("https://comicvine.gamespot.com/api/issues/?api_key=$encoded&format=json&limit=1&field_list=id")
+            val url = URL("${Api.comicVine}issues/?api_key=$encoded&format=json&limit=1&field_list=id")
             val (code, body) = get(url, null)
             val status = runCatching { JSONObject(body).optInt("status_code", -1) }.getOrDefault(-1)
             when {
@@ -32,7 +31,7 @@ object AccountCheck {
     suspend fun metron(user: String, password: String): String = withContext(Dispatchers.IO) {
         try {
             val login = Base64.encodeToString("$user:$password".toByteArray(), Base64.NO_WRAP)
-            val (code, _) = get(URL("https://metron.cloud/api/publisher/?page=1"), "Basic $login")
+            val (code, _) = get(URL("${Api.metron}publisher/?page=1"), "Basic $login")
             when (code) {
                 200 -> "✓ Metron anda bien."
                 401, 403 -> "Metron dice que el usuario o la contraseña no son correctos."
@@ -48,7 +47,7 @@ object AccountCheck {
         val connection = url.openConnection() as HttpURLConnection
         connection.connectTimeout = 20_000
         connection.readTimeout = 30_000
-        connection.setRequestProperty("User-Agent", AGENT)
+        connection.setRequestProperty("User-Agent", Api.AGENT)
         connection.setRequestProperty("Accept", "application/json")
         if (auth != null) connection.setRequestProperty("Authorization", auth)
         return try {

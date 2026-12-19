@@ -44,6 +44,9 @@ enum class ColorMode(val label: String) { AUTO("Automático"), LIGHT("Claro"), D
 object Settings {
     lateinit var prefs: SharedPreferences
         private set
+    /** Versión de prueba (nunca la que se publica): deja cambiar algunas direcciones para probar sin internet. */
+    var debuggable = false
+        private set
 
     var comicVineKey by mutableStateOf("")
         private set
@@ -64,12 +67,30 @@ object Settings {
     var progressText by mutableStateOf(ProgressText.LEFT)
         private set
 
+    /** Buscar la ficha de Comic Vine al importar (prendido de entrada, como en el iPhone). */
+    var autoLink by mutableStateOf(true)
+        private set
+    /** Mostrar en gris los números que te faltan (carpetas de series). */
+    var showMissing by mutableStateOf(true)
+        private set
+    /** Cambia cada vez que se guardan o borran cuentas: las pantallas vuelven a cargar. */
+    var accountsVersion by mutableStateOf(0)
+        private set
+
+    fun debugOverride(key: String): String? = if (debuggable) prefs.getString(key, null)?.takeIf { it.isNotBlank() } else null
+
+    fun changeAutoLink(on: Boolean) { autoLink = on; prefs.edit().putBoolean("settings.autoLink", on).apply() }
+    fun changeShowMissing(on: Boolean) { showMissing = on; prefs.edit().putBoolean("settings.showMissing", on).apply() }
+
     val hasComicVine get() = comicVineKey.isNotBlank()
     val hasMetron get() = metronUser.isNotBlank() && metronPassword.isNotEmpty()
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
         prefs = context.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
+        debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        autoLink = prefs.getBoolean("settings.autoLink", true)
+        showMissing = prefs.getBoolean("settings.showMissing", true)
         comicVineKey = prefs.getString("comicvine.apiKey", "") ?: ""
         metronUser = prefs.getString("metron.user", "") ?: ""
         metronPassword = prefs.getString("metron.password", null)?.let { SecretStore.decrypt(it) } ?: ""
@@ -94,6 +115,7 @@ object Settings {
     fun saveComicVineKey(key: String) {
         comicVineKey = key.trim()
         prefs.edit().putString("comicvine.apiKey", comicVineKey).apply()
+        accountsVersion++
     }
 
     fun saveMetron(user: String, password: String) {
@@ -103,6 +125,7 @@ object Settings {
             .putString("metron.user", metronUser)
             .putString("metron.password", if (password.isEmpty()) null else SecretStore.encrypt(password))
             .apply()
+        accountsVersion++
     }
 
     fun setMarvel(on: Boolean) {

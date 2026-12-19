@@ -19,6 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Person
@@ -59,6 +62,10 @@ class MainActivity : ComponentActivity() {
         Settings.init(applicationContext)
         Library.init(applicationContext)
         PanelStore.init(applicationContext)
+        AppFiles.init(applicationContext)
+        RealLibrary.init()
+        RemoteImages.init(applicationContext)
+        PersonRoles.init(applicationContext)
         // Como en el iPhone: la app va derecha; solo el lector deja girar el teléfono.
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
@@ -66,6 +73,12 @@ class MainActivity : ComponentActivity() {
             AppTheme { Root() }
         }
         handleOpen(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Al volver a la app después de un rato, Recién salidos se actualiza por detrás.
+        lifecycleScope.launch { DiscoverModel.refreshIfStale() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -84,8 +97,8 @@ class MainActivity : ComponentActivity() {
         if (uris.isEmpty()) return
         intent?.action = null // para que no se vuelva a importar al girar
         Nav.reader = null
-        Nav.libraryDetail = null
-        Nav.selectTab(Tab.BIBLIOTECA)
+        Nav.tab = Tab.BIBLIOTECA
+        Nav.popToRoot(Tab.BIBLIOTECA)
         lifecycleScope.launch { Nav.importFiles(applicationContext, uris) }
     }
 }
@@ -101,13 +114,10 @@ enum class Tab(val label: String, val icon: ImageVector) {
 
 @Composable
 fun Root() {
-    var tab by rememberSaveable { mutableStateOf(Nav.pendingTab ?: Tab.INICIO) }
-    Nav.selectTab = { tab = it }
-
     if (!Settings.welcomeDone) {
         WelcomeScreen(onFinish = { toLibrary ->
             Settings.setWelcome(true)
-            if (toLibrary) tab = Tab.BIBLIOTECA
+            if (toLibrary) Nav.tab = Tab.BIBLIOTECA
         })
         return
     }
@@ -117,6 +127,7 @@ fun Root() {
         return
     }
 
+    val holder = rememberSaveableStateHolder()
     Scaffold(
         containerColor = AppColors.paper,
         bottomBar = {
@@ -127,8 +138,9 @@ fun Root() {
             NavigationBar(containerColor = AppColors.card) {
                 Tab.entries.forEach { item ->
                     NavigationBarItem(
-                        selected = tab == item,
-                        onClick = { tab = item },
+                        selected = Nav.tab == item,
+                        // Tocar la pestaña en la que ya estás vuelve a su pantalla principal (como en el iPhone).
+                        onClick = { Nav.selectTab(item) },
                         icon = { Icon(item.icon, contentDescription = null) },
                         label = { Text(item.label, style = labelStyle, maxLines = 1, softWrap = false) },
                         colors = NavigationBarItemDefaults.colors(
@@ -143,23 +155,33 @@ fun Root() {
             }
         },
     ) { padding ->
+        val tab = Nav.tab
+        val stack = Nav.stack(tab)
+        BackHandler(enabled = stack.isNotEmpty()) { Nav.pop() }
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (tab) {
-                Tab.INICIO -> HomeScreen()
-                Tab.BIBLIOTECA -> LibraryScreen()
-                Tab.RUTAS -> ComingSoon("Rutas", 4, "Las rutas de lectura (Avengers, X-Men, Spider-Man, Batman, Liga de la Justicia y Todo Marvel) con puntos y medallas.")
-                Tab.COMUNIDAD -> ComingSoon("Comunidad", 5, "Comentarios y puntajes con tus amigos, y Próximos (lo que sale cada semana).")
-                Tab.PERFIL -> ProfileScreen()
+            // Cada pantalla recuerda lo suyo (lo escrito, hasta dónde bajaste) mientras siga abierta.
+            val top = stack.lastOrNull()
+            holder.SaveableStateProvider("$tab-${stack.size}-${top?.hashCode() ?: 0}") {
+                if (top != null) RouteScreen(top) else when (tab) {
+                    Tab.INICIO -> HomeScreen()
+                    Tab.BIBLIOTECA -> LibraryScreen()
+                    Tab.RUTAS -> ComingSoon("Rutas", 4, "Las rutas de lectura (Avengers, X-Men, Spider-Man, Batman, Liga de la Justicia y Todo Marvel) con puntos y medallas.")
+                    Tab.COMUNIDAD -> CommunityTab()
+                    Tab.PERFIL -> ProfileScreen()
+                }
             }
         }
     }
 }
 
-/** Inicio: Seguir leyendo (tus archivos) y lo que viene en las próximas etapas. */
+/** Inicio: buscador, Seguir leyendo (tus archivos) y Descubrir. */
 @Composable
 private fun HomeScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
-        BigTitle("Inicio", Modifier.padding(horizontal = 18.dp))
+        Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BigTitle("Inicio")
+            HomeSearchBar()
+        }
         val recent = Library.continueReading
         if (recent.isNotEmpty()) {
             Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Seguir leyendo") }
@@ -173,16 +195,26 @@ private fun HomeScreen() {
                 SecondaryButton("Ir a la Biblioteca") { Nav.selectTab(Tab.BIBLIOTECA) }
             }
         }
-        Column(Modifier.padding(horizontal = 18.dp)) {
-            SectionTitle("Qué viene en Android")
-            Card {
-                Stage(1, "Base: pestañas, colores, cuentas y bienvenida", done = true)
-                Stage(2, "Biblioteca y lector de tus archivos", done = true)
-                Stage(3, "Fichas de Comic Vine, buscador, autores, Próximos y Descubrir")
-                Stage(4, "Rutas, Mis listas y órdenes de lectura")
-                Stage(5, "Comunidad, Ver en la compu y Marvel Comics")
-            }
-        }
+        Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Descubrir") }
+        RecentReleasesSection()
+        ForYouSection()
+        DiscoverModel.topCategories.forEach { CategorySection(it) }
+        GenreSections()
+        DiscoverModel.publisherCategories.forEach { CategorySection(it) }
+        Text("Datos y portadas: Comic Vine y Metron. Las portadas pertenecen a sus editoriales.", color = AppColors.ink2,
+             style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 24.dp))
+    }
+}
+
+/** Comunidad: por ahora, Próximos (lo que sale cada semana). Los amigos y comentarios llegan en la etapa 5. */
+@Composable
+private fun CommunityTab() {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
+           verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        BigTitle("Comunidad")
+        SettingsRow(Icons.Filled.CalendarMonth, "Próximos", "Lo que sale cada semana, para saber qué comprar") { Nav.push(Route.Upcoming) }
+        SectionTitle("Llega en la etapa 5")
+        Card { Text("Comentarios y puntajes con tus amigos.", color = AppColors.ink2) }
     }
 }
 
@@ -205,15 +237,6 @@ private fun ContinueCard(comic: LocalComic) {
             DropdownMenuItem(text = { Text("Quitar de Seguir leyendo") }, onClick = { menu = false; Library.hideFromRecent(comic.id) })
         }
     }
-}
-
-@Composable
-private fun Stage(number: Int, text: String, done: Boolean = false) {
-    Text(
-        (if (done) "✓ " else "$number. ") + text,
-        color = if (done) AppColors.accent else AppColors.ink,
-        style = MaterialTheme.typography.bodyMedium,
-    )
 }
 
 /** Pestaña que todavía no está hecha en Android. */

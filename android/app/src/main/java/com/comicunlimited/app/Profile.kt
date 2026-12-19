@@ -1,6 +1,5 @@
 package com.comicunlimited.app
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +18,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -63,42 +66,95 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** Pestaña Perfil. Por ahora: Configuración (Cuentas, Personalizar, ver la bienvenida). */
+/** Pestaña Perfil: tus listas de cómics reales, números rápidos y Configuración. */
 @Composable
 fun ProfileScreen() {
-    var page by rememberSaveable { mutableStateOf("perfil") }
-    BackHandler(enabled = page != "perfil") { page = "perfil" }
-
-    when (page) {
-        "cuentas" -> Column(Modifier.fillMaxSize()) {
-            BackBar("Cuentas") { page = "perfil" }
-            AccountsScreen()
-        }
-        "personalizar" -> Column(Modifier.fillMaxSize()) {
-            BackBar("Personalizar") { page = "perfil" }
-            AppearanceScreen()
-        }
-        else -> ProfileMain(open = { page = it })
-    }
-}
-
-@Composable
-private fun ProfileMain(open: (String) -> Unit) {
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
+    val entries = RealLibrary.entries.values.sortedByDescending { it.updated }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BigTitle("Perfil")
-        Text("Tus listas, comentarios e historial llegan en las próximas etapas.", color = AppColors.ink2,
-             style = MaterialTheme.typography.bodyMedium)
-        SectionTitle("Configuración")
-        SettingsRow(Icons.Filled.Key, "Cuentas", "Comic Vine, Metron y Marvel Comics") { open("cuentas") }
-        SettingsRow(Icons.Filled.Palette, "Personalizar", "Color principal y modo claro u oscuro") { open("personalizar") }
-        SettingsRow(Icons.Filled.WavingHand, "Ver la bienvenida otra vez") { Settings.setWelcome(false) }
-        Text("Cómic Unlimited para Android · versión $version", color = AppColors.ink2,
-             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 18.dp))
+        Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            BigTitle("Perfil")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val readIssues = entries.count { it.isIssue && it.status == ReadStatus.READ } +
+                    Library.comics.count { it.finished && it.cvIssueID == null }
+                StatTile("$readIssues", "Leídos", Modifier.weight(1f))
+                StatTile("${entries.count { it.status == ReadStatus.READING }}", "Leyendo", Modifier.weight(1f))
+                StatTile("${entries.count { it.rating != null || it.thumbs != null }}", "Puntuados", Modifier.weight(1f))
+            }
+        }
+        val lists = listOf(ReadStatus.READING, ReadStatus.WANT, ReadStatus.READ).map { st -> st to entries.filter { it.status == st } }
+        if (lists.all { it.second.isEmpty() }) {
+            Column(Modifier.padding(horizontal = 18.dp)) {
+                SectionTitle("Tus listas")
+                Card {
+                    Text("En la ficha de cada cómic, serie o arco podés tocar Quiero leer, Leyendo o Leído, y ponerle estrellas. Acá se juntan.",
+                         color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+                    SecondaryButton("Buscar cómics", Icons.Filled.Search) { Nav.push(Route.Search) }
+                }
+            }
+        }
+        lists.forEach { (status, items) ->
+            if (items.isEmpty()) return@forEach
+            Box(Modifier.padding(horizontal = 18.dp)) { HomeRowHeader("${status.label} · ${items.size}", null) }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 18.dp)) {
+                items(items, key = { it.key }) { e ->
+                    val subtitle = when (e.kind) {
+                        EntryKind.SERIES -> "Serie"
+                        EntryKind.ARC -> "Arco"
+                        EntryKind.ISSUE -> e.rating?.let { "★".repeat(it) }
+                            ?: e.thumbs?.let { if (it < 0) "👎" else if (it == 1) "👍" else "👍👍" }
+                    }
+                    CoverCard(e.coverURL, e.title, subtitle, Settings.coverSize.cardWidth.dp) { openEntry(e) }
+                }
+            }
+        }
+        Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle("Configuración")
+            SettingsRow(Icons.Filled.Key, "Cuentas", "Comic Vine, Metron y Marvel Comics") { Nav.push(Route.Accounts) }
+            SettingsRow(Icons.Filled.Palette, "Personalizar", "Color, modo, portadas y avance") { Nav.push(Route.Appearance) }
+            Card {
+                SwitchLine("Buscar la ficha de Comic Vine al importar", Settings.autoLink) { Settings.changeAutoLink(it) }
+                Text("Si lo apagás, tus archivos se agregan sin ficha (la podés elegir después).", color = AppColors.ink2,
+                     style = MaterialTheme.typography.bodySmall)
+                SwitchLine("Mostrar en gris los números que te faltan", Settings.showMissing) { Settings.changeShowMissing(it) }
+                Text("En las carpetas de cada serie y en los arcos.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            }
+            SettingsRow(Icons.Filled.WavingHand, "Ver la bienvenida otra vez") { Settings.setWelcome(false) }
+            Text("Cómic Unlimited para Android · versión $version", color = AppColors.ink2,
+                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 18.dp))
+        }
+    }
+}
+
+/** Abre la ficha de algo de tus listas (los números de Metron se guardan con número negativo). */
+fun openEntry(e: RealEntry) {
+    when (e.kind) {
+        EntryKind.ISSUE -> Nav.push(if (e.id < 0) Route.MetronIssue(-e.id) else Route.Issue(e.id, e.title))
+        EntryKind.SERIES -> Nav.push(Route.Series(e.id, e.title))
+        EntryKind.ARC -> Nav.push(Route.Arc(e.id, e.title))
+    }
+}
+
+@Composable
+private fun StatTile(value: String, label: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(AppColors.card)
+               .border(1.dp, AppColors.line, RoundedCornerShape(14.dp)).padding(vertical = 12.dp),
+           horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = AppColors.accent, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+        Text(label, color = AppColors.ink2, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+fun SwitchLine(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onChange(!checked) }) {
+        Text(text, color = AppColors.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Switch(checked = checked, onCheckedChange = onChange,
+               colors = SwitchDefaults.colors(checkedTrackColor = AppColors.accent, checkedThumbColor = AppColors.onAccent))
     }
 }
 
@@ -297,9 +353,12 @@ fun AppearanceScreen() {
         }
         SectionTitle("Portadas guardadas")
         Card {
-            var size by remember { mutableStateOf(CoverCache.sizeText()) }
-            Text("Las tapas de tus archivos ocupan $size.", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
-            Text("Se vuelven a armar solas cuando hacen falta.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            var size by remember { mutableStateOf(RemoteImages.sizeText()) }
+            Text("Las portadas de Comic Vine y Metron quedan guardadas un tiempo (como en un navegador) y ocupan $size. Se borran solas a los 30 días.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+            SecondaryButton("Borrar portadas guardadas") { RemoteImages.clear(); size = RemoteImages.sizeText() }
+            Text("Las tapas de tus archivos ocupan ${CoverCache.sizeText()} y se vuelven a armar solas.", color = AppColors.ink2,
+                 style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.size(24.dp))
     }
