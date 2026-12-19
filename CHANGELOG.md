@@ -7,6 +7,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - Al pasar al número siguiente en Marvel, si ese también es parte de la misma ruta, arco, serie o lista, la etiqueta sigue.
 - Abrir un cómic de Marvel desde un arco pasa ese arco a "Leyendo" en Perfil (como con tus archivos).
 - Los que ya estaban en "Seguir leyendo" no saben de dónde venían: la etiqueta aparece la próxima vez que los abras desde la ruta, el arco, la serie o la lista.
+- **Sin tarjetas repetidas:** si un cómic está en tus archivos y también lo leíste en Marvel Comics, "Seguir leyendo" muestra una sola tarjeta, la del que abriste último. Quitarla (o "Ya lo terminé") saca las dos.
 
 ## 0.51 · Marvel Comics: el número siguiente
 - Cuando terminás un cómic en Marvel Comics y tocás **leer el siguiente**, la app se da cuenta de qué cómic es: el que terminaste pasa a **Leído** (sale de "Seguir leyendo") y el nuevo aparece en **Seguir leyendo** de Inicio, con su tapa.

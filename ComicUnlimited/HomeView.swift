@@ -135,9 +135,10 @@ struct HomeView: View {
     @ViewBuilder
     private var continueReading: some View {
         // Tus archivos de la Biblioteca y lo que leés en Marvel Comics, lo más reciente primero.
-        let recent = (LocalLibrary.shared.recentlyRead.map { RecentItem.local($0) }
+        let all = (LocalLibrary.shared.recentlyRead.map { RecentItem.local($0) }
             + (marvelOn ? MarvelReading.shared.recent.map { RecentItem.marvel($0) } : [RecentItem]()))
             .sorted { $0.time > $1.time }
+        let recent = RecentItem.oneCardPerIssue(all)
         HomeSectionTitle("Seguir leyendo")
         if recent.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -190,6 +191,8 @@ struct HomeView: View {
                                 }
                                 Button(role: .destructive) {
                                     LocalLibrary.shared.hideFromContinue(comic.id)
+                                    // Si también lo leías en Marvel Comics, sale esa tarjeta también.
+                                    if let issueID = comic.cvIssueID { MarvelReading.shared.remove(issueID) }
                                 } label: {
                                     Label("Quitar de Seguir leyendo", systemImage: "eye.slash")
                                 }
@@ -206,11 +209,15 @@ struct HomeView: View {
                                 NavigationLink(value: CVRoute.issue(id: entry.id, title: entry.query.title)) {
                                     Label("Ver el cómic", systemImage: "info.circle")
                                 }
-                                Button { MarvelReading.shared.finished(entry) } label: {
+                                Button {
+                                    MarvelReading.shared.finished(entry)
+                                    hideLocalCopies(of: entry.id)
+                                } label: {
                                     Label("Ya lo terminé", systemImage: "checkmark.circle")
                                 }
                                 Button(role: .destructive) {
                                     MarvelReading.shared.remove(entry.id)
+                                    hideLocalCopies(of: entry.id)
                                 } label: {
                                     Label("Quitar de Seguir leyendo", systemImage: "eye.slash")
                                 }
@@ -226,6 +233,13 @@ struct HomeView: View {
             .fullScreenCover(item: $marvelOpen) { entry in
                 MarvelWebScreen(cvID: entry.id, query: entry.query, context: entry.context)
             }
+        }
+    }
+
+    /// El mismo cómic en tus archivos sale de "Seguir leyendo" (si no, aparecería en lugar del de Marvel).
+    private func hideLocalCopies(of issueID: Int) {
+        for comic in LocalLibrary.shared.recentlyRead where comic.cvIssueID == issueID {
+            LocalLibrary.shared.hideFromContinue(comic.id)
         }
     }
 
@@ -285,6 +299,25 @@ private enum RecentItem: Identifiable {
         case .sample(_, let t): return t
         case .local(let c): return c.lastOpened ?? 0
         case .marvel(let e): return e.lastOpened
+        }
+    }
+
+    /// Código de Comic Vine del número (para no mostrar dos tarjetas del mismo cómic).
+    var issueID: Int? {
+        switch self {
+        case .sample: return nil
+        case .local(let c): return c.cvIssueID
+        case .marvel(let e): return e.id
+        }
+    }
+
+    /// Si un cómic está dos veces (tu archivo y Marvel Comics), queda solo la tarjeta del que abriste último.
+    /// `items` tiene que venir ordenado, lo más reciente primero.
+    static func oneCardPerIssue(_ items: [RecentItem]) -> [RecentItem] {
+        var seen = Set<Int>()
+        return items.filter { item in
+            guard let issue = item.issueID else { return true }
+            return seen.insert(issue).inserted
         }
     }
 }
