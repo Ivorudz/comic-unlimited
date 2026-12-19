@@ -18,11 +18,15 @@ struct StartGuideView: View {
 
     var body: some View {
         // Versión moderna (botones grandes con dibujos) o la anterior, según Personalizar.
-        if asTab && AppearanceSettings.shared.modernRoutes {
-            ModernRoutesView()
-        } else {
-            classic
+        Group {
+            if asTab && AppearanceSettings.shared.modernRoutes {
+                ModernRoutesView()
+            } else {
+                classic
+            }
         }
+        // Lo más nuevo de cada ruta (después de CBRO) sale de Metron: se busca 1 vez por semana.
+        .onAppear { RouteContinuation.shared.start() }
     }
 
     @ViewBuilder

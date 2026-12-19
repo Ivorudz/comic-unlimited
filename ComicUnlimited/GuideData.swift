@@ -17,6 +17,10 @@ struct RouteSeries: Decodable {
         volume = try c.decode(Int.self)
     }
     var label: String { volume > 0 ? "\(name) (\(volume))" : name }
+    init(name: String, volume: Int) {
+        self.name = name
+        self.volume = volume
+    }
 }
 
 struct RouteItem: Decodable {
@@ -33,6 +37,12 @@ struct RouteItem: Decodable {
     }
     var isExtra: Bool { kind == 0 }
     var isEvent: Bool { kind == 2 }
+    init(cvID: Int, series: Int, number: String, kind: Int) {
+        self.cvID = cvID
+        self.series = series
+        self.number = number
+        self.kind = kind
+    }
 }
 
 struct RouteEra: Decodable {
@@ -113,7 +123,20 @@ struct RouteBlock: Identifiable {
 enum GuideRoutesStore {
     private static var cache: [String: RouteData] = [:]
 
+    private static var merged: [String: (stamp: Date, data: RouteData)] = [:]
+
+    /// La ruta con lo que sigue después de CBRO según Metron (si ya se buscó; `RouteContinuation`).
     static func route(_ id: String) -> RouteData? {
+        guard let base = baseRoute(id) else { return nil }
+        guard let extra = RouteContinuation.shared.saved[id], !extra.items.isEmpty else { return base }
+        if let found = merged[id], found.stamp == extra.checked { return found.data }
+        let data = RouteContinuation.merge(base, extra)
+        merged[id] = (extra.checked, data)
+        return data
+    }
+
+    /// La ruta de CBRO tal como viene dentro de la app.
+    static func baseRoute(_ id: String) -> RouteData? {
         if let found = cache[id] { return found }
         guard let url = Bundle.main.url(forResource: "ruta-\(id)", withExtension: "json"),
               let data = try? Data(contentsOf: url),

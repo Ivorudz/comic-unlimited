@@ -2,6 +2,13 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## 0.53 · Rutas: lo más nuevo con Metron
+- Las rutas tienen el orden de CBRO, que gratis no llega a los cómics más nuevos. Ahora, **después del último número de CBRO, cada ruta sigue con una lista de lectura de Metron**.
+- La app busca en Metron listas con el nombre de la ruta ("Spider-Man", "X-Men", "Avengers", "Batman", "Justice League") y elige la que tenga los últimos números de la ruta. Lo que viene después en esa lista aparece al final, en una era nueva: **"Lo más nuevo"** (orden de Metron).
+- Funciona con todo lo de las rutas: "Seguí por acá", Leer, Marvel Comics, puntos, medallas y "Guardar este camino en Mis listas". Las series principales de la ruta cuentan como esenciales y las demás como extras.
+- Necesita tu cuenta de Metron (Perfil → Configuración → Cuentas). Se busca sola al abrir Rutas, como mucho una vez por semana, despacio para cuidar el límite de Metron (puede tardar uno o dos minutos la primera vez).
+- Abajo de cada ruta dice de qué lista de Metron salió lo más nuevo.
+
 ## 0.52 · Marvel Comics: seguir la ruta
 - **Manda la ruta, no Marvel:** si abriste un cómic de Marvel desde una ruta (o una lista, o un arco con orden de lectura), al terminarlo y tocar "leer el siguiente" de Marvel, la app abre **el siguiente de la ruta** en vez del que sugiere Marvel. Si es la primera vez, lo busca sola en Marvel Comics (con la pantalla de espera) y guarda su número.
 - Sigue el camino que elegiste en la ruta: en "Esencial" y "+ Extras" se saltean los extras, como en "Seguí por acá".
