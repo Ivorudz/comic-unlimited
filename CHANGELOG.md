@@ -2,6 +2,11 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## Android 0.1 · Primera etapa
+- **Versión para Android** (en preparación, por etapas). Esta primera trae: las cinco pestañas, la bienvenida (Comic Vine, Metron y Marvel opcional), Perfil → Cuentas (guardar y probar la clave de Comic Vine y la cuenta de Metron) y Personalizar (color principal y modo claro/oscuro).
+- Las contraseñas quedan cifradas en el teléfono. Marvel Comics viene apagada, con el mismo aviso que en el iPhone.
+- Se descarga como `ComicUnlimited.apk` desde los Releases que empiezan con `android-v`.
+
 ## 0.53 · Rutas: Todo Marvel y lo más nuevo con Metron
 - **Ruta nueva "Todo Marvel"**: el Marvel Master Reading Order de CBRO, todo el universo de Marvel en un solo orden (unos 20.000 números, de 1961 a 2024, con los eventos en su lugar). Tiene sus eras, medallas, puntos de partida y dibujo propio (páginas en abanico con una estrella).
 - Camino **"Esencial"** (unos 5.500 números): las series principales de Avengers, X-Men, Spider-Man, los Cuatro Fantásticos, Thor, Capitán América, Iron Man, Hulk y Daredevil, más el centro de cada evento. **"Con todo"**: el orden completo.

@@ -1,0 +1,136 @@
+package com.comicunlimited.app
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Colores principales para elegir (Personalizar), con versión clara y oscura, como en el iPhone. */
+enum class Accent(val label: String, val light: Long, val dark: Long) {
+    MAGENTA("Magenta", 0xFFD1006C, 0xFFFF4FA3),
+    AZUL("Azul", 0xFF1F63D6, 0xFF5AA2FF),
+    VERDE("Verde", 0xFF0B7F45, 0xFF3DD68C),
+    NARANJA("Naranja", 0xFFC2500A, 0xFFFF9A4D),
+    VIOLETA("Violeta", 0xFF6E36D9, 0xFFB18CFF),
+    ROJO("Rojo", 0xFFC81E34, 0xFFFF5C6E),
+    AMARILLO("Amarillo", 0xFF9A6B00, 0xFFFFD400),
+}
+
+/** Modo claro, oscuro o el del teléfono. */
+enum class ColorMode(val label: String) { AUTO("Automático"), LIGHT("Claro"), DARK("Oscuro") }
+
+/**
+ * Todo lo que la app guarda de configuración, solo en este teléfono.
+ * Las contraseñas van cifradas con una llave del sistema (Android Keystore), que no sale del teléfono.
+ * Los valores son "estado" de Compose: si cambian, las pantallas se actualizan solas.
+ */
+object Settings {
+    private lateinit var prefs: SharedPreferences
+
+    var comicVineKey by mutableStateOf("")
+        private set
+    var metronUser by mutableStateOf("")
+        private set
+    var metronPassword by mutableStateOf("")
+        private set
+    var marvelEnabled by mutableStateOf(false)
+        private set
+    var welcomeDone by mutableStateOf(false)
+        private set
+    var accent by mutableStateOf(Accent.MAGENTA)
+        private set
+    var colorMode by mutableStateOf(ColorMode.AUTO)
+        private set
+
+    val hasComicVine get() = comicVineKey.isNotBlank()
+    val hasMetron get() = metronUser.isNotBlank() && metronPassword.isNotEmpty()
+
+    fun init(context: Context) {
+        if (::prefs.isInitialized) return
+        prefs = context.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
+        comicVineKey = prefs.getString("comicvine.apiKey", "") ?: ""
+        metronUser = prefs.getString("metron.user", "") ?: ""
+        metronPassword = prefs.getString("metron.password", null)?.let { SecretStore.decrypt(it) } ?: ""
+        marvelEnabled = prefs.getBoolean("marvel.enabled", false)
+        welcomeDone = prefs.getBoolean("welcome.done", false)
+        accent = Accent.entries.firstOrNull { it.name == prefs.getString("appearance.accent", null) } ?: Accent.MAGENTA
+        colorMode = ColorMode.entries.firstOrNull { it.name == prefs.getString("appearance.mode", null) } ?: ColorMode.AUTO
+    }
+
+    fun saveComicVineKey(key: String) {
+        comicVineKey = key.trim()
+        prefs.edit().putString("comicvine.apiKey", comicVineKey).apply()
+    }
+
+    fun saveMetron(user: String, password: String) {
+        metronUser = user.trim()
+        metronPassword = password
+        prefs.edit()
+            .putString("metron.user", metronUser)
+            .putString("metron.password", if (password.isEmpty()) null else SecretStore.encrypt(password))
+            .apply()
+    }
+
+    fun setMarvel(on: Boolean) {
+        marvelEnabled = on
+        prefs.edit().putBoolean("marvel.enabled", on).apply()
+    }
+
+    fun setWelcome(done: Boolean) {
+        welcomeDone = done
+        prefs.edit().putBoolean("welcome.done", done).apply()
+    }
+
+    fun chooseAccent(value: Accent) {
+        accent = value
+        prefs.edit().putString("appearance.accent", value.name).apply()
+    }
+
+    fun chooseColorMode(value: ColorMode) {
+        colorMode = value
+        prefs.edit().putString("appearance.mode", value.name).apply()
+    }
+}
+
+/** Cifra y descifra textos con una llave guardada en el sistema (no se puede sacar del teléfono). */
+object SecretStore {
+    private const val ALIAS = "comicunlimited.secretos"
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    fun encrypt(text: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val data = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(data, Base64.NO_WRAP)
+    }
+
+    fun decrypt(saved: String): String? = try {
+        val (iv, data) = saved.split(":", limit = 2)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+        String(cipher.doFinal(Base64.decode(data, Base64.NO_WRAP)), Charsets.UTF_8)
+    } catch (e: Exception) {
+        null
+    }
+}

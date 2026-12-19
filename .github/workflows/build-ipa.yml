@@ -7,8 +7,10 @@ on:
     branches:
       - main
       - "claude/**"
-    paths-ignore: # si solo cambian textos de ayuda, no hace falta compilar
+    paths-ignore: # si solo cambian textos de ayuda o la versión de Android, no hace falta compilar el iPhone
       - "**.md"
+      - "android/**"
+      - ".github/workflows/build-apk.yml"
   workflow_dispatch: # permite lanzarlo a mano desde la pestaña Actions
 
 permissions:

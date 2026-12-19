@@ -24,7 +24,7 @@ App de iPhone para leer cómics, hecha en SwiftUI. La dueña o dueño del proyec
   - Límite de Comic Vine: unas 200 consultas por hora. No hacer pedidos de más.
 - **Marvel Comics** (lo pidió el dueño, 0.46–0.47): "Leer en Marvel Comics" abre el lector web oficial (marvelcomicsapp.com) **dentro de la app**, con la cuenta y la suscripción del dueño. Como la página solo deja leer en computadora, el navegador de adentro se presenta como una Mac sin pantalla táctil: **el dueño lo pidió y dice tener autorización para uso personal y no comercial** (es una prueba; si Marvel lo objeta, se saca). También se puede abrir la app oficial directo en el cómic (`marvelcomicsapp://viewer?issueId=N`). Desde la 0.48 (lo pidió el dueño) la app usa la página como lo haría una persona: completa el inicio de sesión con la cuenta del dueño (guardada en el llavero del iPhone, solo en páginas de inicio de sesión de Marvel Comics/WEBTOON/Disney) y escribe la búsqueda en la caja de búsqueda de la página para encontrar cada cómic la primera vez. No copia nada de la página: solo guarda el número de cada cómic. Desde la 0.50 (para que la usen otras personas) la función **viene apagada**: cada persona la prende si quiere, después de un aviso (necesita su propia cuenta y suscripción; Marvel no lo ofrece oficialmente; uso personal y bajo su responsabilidad).
 - **Órdenes de lectura**: de las listas .cbl de la colección pública github.com/DieselTech/CBL-ReadingLists (hecha para apps de cómics; órdenes de CBRO, CMRO, League of Comic Geeks, Marvel Guides…, con el código de Comic Vine de cada número) o de Metron. Solo se bajan los nombres de las listas (índice, 1 vez por semana) y la lista elegida; no se leen páginas web.
-- Sin dependencias externas (sin paquetes de terceros dentro de la app).
+- Sin dependencias externas (sin paquetes de terceros dentro de la app). **Excepción solo para Android** (lo eligió el dueño): las bibliotecas oficiales de Google (Jetpack/AndroidX, Compose) y **una** biblioteca libre para abrir RAR/7z (por ejemplo junrar), que se suma en la etapa 2.
 - **Comunidad**: base de datos propia en Supabase (gratis). La dirección y la clave **pública** (anon/publishable) se escriben en la app o llegan por código de invitación; nunca van en el código ni en GitHub. Nunca usar ni pedir la clave service_role/secret. La privacidad la ponen las reglas de la base de datos (cada uno escribe solo lo suyo; los comentarios solo los ven los amigos mutuos).
 - **Fuentes** (Biblioteca → Fuentes): catálogos que se agregan con el link de un JSON (formato en `FUENTES.md`). La app **no trae fuentes incluidas**, **no ejecuta programas** de las fuentes (solo lee la lista y descarga links directos `https://`) y **no se arman fuentes de sitios sin permiso** para compartir esos cómics.
 - `comic-unlimited.html` es el prototipo web: es la referencia de diseño, textos y comportamiento.
@@ -186,3 +186,27 @@ No hay computadora, así que no hay simulador. Cada cambio se prueba así:
 2. GitHub Actions compila solo (tarda unos 5–10 minutos). Si falla, hay que mirar el registro en la pestaña **Actions** y arreglarlo antes de pedir que se pruebe.
 3. El IPA nuevo aparece en **Releases**: https://github.com/ivorudz/comic-unlimited/releases/latest
 4. Se descarga desde Safari y se abre con **LiveContainer** (que lo firma con el Apple ID gratuito).
+
+## Versión para Android (`android/`)
+
+La pide el dueño para que la use **otra persona** con Android. Misma app, mismas reglas de arriba (derechos de autor, Comic Vine/Metron, claves solo en el teléfono, Marvel **apagada de entrada** con el mismo aviso). Se hace por etapas:
+
+1. Base: pestañas, colores (Personalizar), Cuentas (Comic Vine, Metron, interruptor de Marvel), bienvenida. **(0.1)**
+2. Biblioteca y lector (importar .cbz/.zip/.cbr/.cb7/PDF, lector con zoom, viñetas…).
+3. Fichas de Comic Vine, buscador, autores, Próximos, Descubrir.
+4. Rutas, Mis listas, órdenes de lectura.
+5. Comunidad, Ver en la compu, Marvel Comics.
+
+- Kotlin + Jetpack Compose (Material 3). AGP 8.7.3, Kotlin 2.0.21, Compose BOM 2024.12.01, compileSdk/targetSdk 35, minSdk 26 (Android 8), Gradle 8.11.1, Java 17.
+- Paquete `com.comicunlimited.app`. `versionName` en `android/app/build.gradle.kts`; `versionCode` = número de corrida de GitHub.
+- Archivos (`android/app/src/main/java/com/comicunlimited/app/`):
+  - `MainActivity.kt`: arranque, las cinco pestañas (`Tab`) y lugares de "Llega en la etapa N".
+  - `Settings.kt`: ajustes (`Settings`, mismos nombres de clave que iOS: `comicvine.apiKey`, `metron.user`, `marvel.enabled`, `welcome.done`, `appearance.accent`, `appearance.mode`) y `SecretStore` (contraseñas cifradas con una clave del Android Keystore, AES/GCM).
+  - `Theme.kt`: colores (`Palette`, `AppColors`, `AppTheme`), los mismos de iOS en claro y oscuro.
+  - `Components.kt`: piezas comunes (títulos, tarjeta, botones, fila de configuración, barra con flecha atrás).
+  - `Network.kt`: `AccountCheck` (probar la clave de Comic Vine y la cuenta de Metron).
+  - `Welcome.kt`: bienvenida (Hola, Comic Vine, Metron, Marvel, Listo) y el logo dibujado con código.
+  - `Profile.kt`: Perfil, Cuentas, Personalizar y el aviso de Marvel (`MARVEL_WARNING`, mismo texto que iOS).
+- `.github/workflows/build-apk.yml`: compila en Linux (`assembleRelease`) y publica `ComicUnlimited.apk` en un Release `android-vX.Y.N` **que no es "latest"** (el link de "latest" sigue siendo el del iPhone). `build-ipa.yml` ignora los cambios de `android/`.
+- Firma: si existen los secretos de GitHub `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`, firma con esa clave (las actualizaciones se instalan encima). Si no, usa una clave de prueba distinta en cada compilación y hay que desinstalar antes de instalar una versión nueva. La clave **nunca** va en el repositorio.
+- Cómo se prueba: abrir el Release `android-v…` desde el navegador del teléfono Android, bajar `ComicUnlimited.apk`, tocarlo y permitir "Instalar apps desconocidas" para el navegador.
