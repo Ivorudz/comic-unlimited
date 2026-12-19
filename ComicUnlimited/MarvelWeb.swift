@@ -130,6 +130,8 @@ struct MarvelQuery: Equatable {
     var cover: URL? = nil
     /// Serie de Comic Vine (para saber cuál es el número siguiente).
     var volumeID: Int? = nil
+    /// Arcos de Comic Vine de este número (para saber si es parte del arco desde donde lo abriste; no se guarda).
+    var arcIDs: [Int]? = nil
     var title: String { number.isEmpty ? series : "\(series) #\(number)" }
     var text: String { [series, number].filter { !$0.isEmpty }.joined(separator: " ") }
 
@@ -158,6 +160,8 @@ final class MarvelReading {
         var lastOpened: Double
         /// Serie de Comic Vine (los guardados antes de la 0.51 no la tienen).
         var volumeID: Int?
+        /// Desde qué arco, serie, lista o ruta lo abriste (para "Seguir leyendo"; desde la 0.52).
+        var context: ReadContext?
 
         var query: MarvelQuery {
             MarvelQuery(series: series, number: number, year: year, cover: cover.flatMap { URL(string: $0) },
@@ -184,11 +188,15 @@ final class MarvelReading {
     var recent: [Entry] { entries.values.sorted { $0.lastOpened > $1.lastOpened } }
 
     /// Abriste el cómic en el lector de Marvel: va a "Seguir leyendo" y a tu lista "Leyendo".
-    func opened(cvID: Int, query: MarvelQuery) {
+    /// `context`: desde qué arco, serie, lista o ruta lo abriste (si no viene, queda el que ya tenía).
+    func opened(cvID: Int, query: MarvelQuery, context: ReadContext? = nil) {
+        let context = context ?? entries[cvID]?.context
         entries[cvID] = Entry(id: cvID, series: query.series, number: query.number, year: query.year,
                               cover: query.cover?.absoluteString, lastOpened: Date().timeIntervalSince1970,
-                              volumeID: query.volumeID)
+                              volumeID: query.volumeID ?? entries[cvID]?.volumeID, context: context)
         save()
+        // Empezar a leer desde un arco pasa el arco a "Leyendo" (como con tus archivos).
+        if let context, context.kind == .arc { RealLibrary.shared.startedArc(id: context.id, name: context.name) }
         RealLibrary.shared.startedOrFinished(template(cvID: cvID, query: query), finished: false)
     }
 
@@ -207,6 +215,27 @@ final class MarvelReading {
     func remove(_ cvID: Int) {
         entries[cvID] = nil
         save()
+    }
+
+    /// ¿Este número es parte del arco, serie, lista o ruta? (Como con tus archivos, en ReadingContext.swift.)
+    /// Sin los arcos del número, para un arco se le pregunta a Comic Vine (una consulta).
+    static func belongs(cvID: Int, volumeID: Int?, arcIDs: [Int]?, to context: ReadContext) async -> Bool {
+        switch context.kind {
+        case .series:
+            return volumeID == context.id
+        case .list:
+            return CustomListStore.shared.list(context.id)?.items.contains { $0.cvID == cvID } == true
+        case .route:
+            guard context.id >= 0, context.id < RouteInfo.all.count,
+                  let route = GuideRoutesStore.route(RouteInfo.all[context.id].id) else { return false }
+            return route.items.contains { $0.cvID == cvID }
+        case .arc:
+            if arcIDs?.contains(context.id) == true { return true }
+            if ReadingOrderStore.shared.orders[context.id]?.items.contains(where: { $0.cvID == cvID }) == true { return true }
+            guard arcIDs == nil, !ComicVineKey.current.isEmpty,
+                  let arc = try? await ComicVineKey.client.storyArc(id: context.id) else { return false }
+            return arc.issues?.contains { $0.id == cvID } == true
+        }
     }
 
     func template(cvID: Int, query: MarvelQuery) -> RealLibrary.Entry {
@@ -350,6 +379,8 @@ struct MarvelReadButton: View {
     let query: MarvelQuery
     @State private var isMarvel = false
     @State private var open = false
+    /// Desde qué arco, serie, lista o ruta llegaste a esta ficha (solo si el cómic es parte de eso).
+    @State private var openContext: ReadContext?
     /// Apagado: no aparece el botón ni se pregunta la editorial.
     @AppStorage(MarvelFeature.key) private var enabled = false
     private var links: MarvelLinks { MarvelLinks.shared }
@@ -361,7 +392,14 @@ struct MarvelReadButton: View {
                 let saved = links.id(forCV: cvID)
                 Button {
                     // Con el número guardado abre el lector; si no, el buscador de Marvel Comics.
-                    open = true
+                    Task {
+                        openContext = nil
+                        if let context = BrowsingContext.current,
+                           await MarvelReading.belongs(cvID: cvID, volumeID: volumeID, arcIDs: query.arcIDs, to: context) {
+                            openContext = context
+                        }
+                        open = true
+                    }
                 } label: {
                     // Igual que el botón "Descargar" (mismo color, tamaño y letra).
                     Label(saved == nil ? "Buscar en Marvel Comics" : "Leer en Marvel Comics",
@@ -395,7 +433,7 @@ struct MarvelReadButton: View {
             }
         }
         .fullScreenCover(isPresented: $open) {
-            MarvelWebScreen(cvID: cvID, query: query)
+            MarvelWebScreen(cvID: cvID, query: query, context: openContext)
         }
         .task(id: "\(enabled)-\(volumeID ?? 0)") {
             guard enabled, let volumeID else { return }
@@ -430,12 +468,17 @@ struct MarvelWebScreen: View {
         let title: String
         let previousCV: Int
         let previousQuery: MarvelQuery
+        let previousContext: ReadContext?
         let marvelID: Int
     }
 
-    init(cvID: Int, query: MarvelQuery) {
+    /// Desde qué arco, serie, lista o ruta lo abriste (sigue con el siguiente si también es parte).
+    @State private var context: ReadContext?
+
+    init(cvID: Int, query: MarvelQuery, context: ReadContext? = nil) {
         _cvID = State(initialValue: cvID)
         _query = State(initialValue: query)
+        _context = State(initialValue: context)
     }
     @Environment(\.dismiss) private var dismiss
     @State private var model = MarvelWebModel()
@@ -547,7 +590,7 @@ struct MarvelWebScreen: View {
             guard model.inViewer, let current else { return }
             if current == links.id(forCV: cvID) {
                 // Abriste este cómic en el lector de Marvel: queda en "Seguir leyendo" de Inicio.
-                MarvelReading.shared.opened(cvID: cvID, query: query)
+                MarvelReading.shared.opened(cvID: cvID, query: query, context: context)
                 lastReadID = current
             } else if let last = lastReadID, last != current, last == links.id(forCV: cvID) {
                 // Pasaste a otro número desde el lector de Marvel (por ejemplo, "leer el siguiente").
@@ -556,7 +599,7 @@ struct MarvelWebScreen: View {
         }
         .onChange(of: reading) { _, now in
             if now, let current = model.currentID, current == links.id(forCV: cvID) {
-                MarvelReading.shared.opened(cvID: cvID, query: query)
+                MarvelReading.shared.opened(cvID: cvID, query: query, context: context)
                 lastReadID = current
             }
             // Al entrar al lector se ven los controles un momento y después se esconden.
@@ -704,7 +747,14 @@ struct MarvelWebScreen: View {
         let previousCV = cvID
         let previousQuery = query
         resolvingNext = true
+        let previousContext = context
         let next = await MarvelNext.identify(marvelID: marvelID, after: previousCV, query: previousQuery)
+        // El siguiente sigue en la misma ruta, arco, serie o lista si también es parte.
+        var nextContext: ReadContext?
+        if let next, let previousContext,
+           await MarvelReading.belongs(cvID: next.cvID, volumeID: next.query.volumeID, arcIDs: nil, to: previousContext) {
+            nextContext = previousContext
+        }
         resolvingNext = false
         // Si mientras tanto pasaste a otro, no se hace nada.
         guard model.currentID == marvelID, cvID == previousCV else { return }
@@ -719,13 +769,14 @@ struct MarvelWebScreen: View {
                                 template: MarvelReading.shared.template(cvID: previousCV, query: previousQuery))
         cvID = next.cvID
         query = next.query
+        context = nextContext
         lastReadID = marvelID
         strayID = nil
         foundDismissed = true
-        MarvelReading.shared.opened(cvID: next.cvID, query: next.query)
+        MarvelReading.shared.opened(cvID: next.cvID, query: next.query, context: nextContext)
         withAnimation(.easeOut(duration: 0.3)) {
-            nextNotice = NextNotice(title: next.query.title, previousCV: previousCV,
-                                    previousQuery: previousQuery, marvelID: marvelID)
+            nextNotice = NextNotice(title: next.query.title, previousCV: previousCV, previousQuery: previousQuery,
+                                    previousContext: previousContext, marvelID: marvelID)
         }
     }
 
@@ -736,7 +787,8 @@ struct MarvelWebScreen: View {
         MarvelReading.shared.remove(cvID)
         cvID = notice.previousCV
         query = notice.previousQuery
-        MarvelReading.shared.opened(cvID: cvID, query: query)
+        context = notice.previousContext
+        MarvelReading.shared.opened(cvID: cvID, query: query, context: context)
         strayID = notice.marvelID
         withAnimation(.easeOut(duration: 0.3)) { nextNotice = nil }
     }

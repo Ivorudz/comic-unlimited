@@ -224,7 +224,7 @@ struct HomeView: View {
             .padding(.horizontal, -18)
             .padding(.vertical, -14)
             .fullScreenCover(item: $marvelOpen) { entry in
-                MarvelWebScreen(cvID: entry.id, query: entry.query)
+                MarvelWebScreen(cvID: entry.id, query: entry.query, context: entry.context)
             }
         }
     }
@@ -378,9 +378,16 @@ private struct MarvelContinueCard: View {
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(modern ? Color.white : Theme.ink)
                     .lineLimit(2)
+                // De qué arco, serie, lista o ruta venías (como en tus archivos).
+                if let context = entry.context {
+                    Text(context.label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.magenta)
+                        .lineLimit(1)
+                }
                 Label("En Marvel Comics", systemImage: "book.pages")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Theme.magenta)
+                    .font(.footnote)
+                    .foregroundStyle(modern ? Color.white.opacity(0.8) : Theme.ink2)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
