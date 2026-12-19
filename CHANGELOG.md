@@ -10,6 +10,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - **Mis listas** (Biblioteca → Mis listas): listas propias con tu orden ("Agregar a una lista" desde la ficha de cualquier número, la ficha de un archivo o mantener apretado un cómic), Editar para ordenar o sacar, "Leer en orden", y subir listas .cbl (archivo, link o buscar en la colección pública de órdenes de lectura).
 - **Orden de lectura de un arco**: en la ficha del arco, "Orden de lectura (buscar listas)" busca en la colección de listas .cbl y en Metron; después se cambia entre "Orden de lectura" y "Por fecha".
 - **Siguiente número**: al terminar un cómic, botón para abrir el siguiente que tenés, siguiendo la ruta, lista, arco o serie desde donde lo abriste. "Seguir leyendo" muestra de dónde venías. Al final también se ven los puntos que suma en las rutas.
+- Un cómic que abrís ya aparece en "Seguir leyendo" (antes, recién al pasar la primera página), como en el iPhone. "Marcar como no leído" lo vuelve a "Sin empezar".
 
 ## Android 0.3 (arreglo) · Elegir la ficha correcta
 - **Elegir ficha de Comic Vine**: arriba aparecen las series que llegan al número de tu archivo; los tomos (TPB) y ediciones especiales van abajo, aparte. Si elegís una serie que no tiene ese número, avisa ("Esta serie no tiene el #15… seguramente es un tomo") con un botón para elegir otra. En series largas, el número se busca directo en Comic Vine aunque no esté entre los primeros 100.

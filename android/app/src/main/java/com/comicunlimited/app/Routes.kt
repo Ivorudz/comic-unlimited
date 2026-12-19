@@ -796,7 +796,7 @@ private fun RouteSettingsSheet(route: RouteData, onDismiss: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             SecondaryButton("Guardar este camino en Mis listas") { askSave = true }
             notice?.let { Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodySmall) }
-            Text("Crea una lista en Biblioteca → Listas con los números de este camino, desde tu punto de partida.", color = AppColors.ink2,
+            Text("Crea una lista en Biblioteca → Mis listas con los números de este camino, desde tu punto de partida.", color = AppColors.ink2,
                  style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -821,21 +821,33 @@ private fun saveList(route: RouteData): String {
     }
     if (items.isEmpty()) return "Este camino no tiene números para guardar."
     val list = CustomListStore.create("${route.title} · ${path.label}", items, "Guía Por dónde empezar (CBRO)")
-    return "Listo: \"${list.name}\" (${list.items.size} números) está en Biblioteca → Listas."
+    return "Listo: \"${list.name}\" (${list.items.size} números) está en Biblioteca → Mis listas."
 }
 
 /** Puntos de partida: el principio, el comienzo de cada era, los "Empezá por acá" y los eventos. */
 @Composable
 private fun StartPickerList(route: RouteData, onDone: () -> Unit) {
     val current = GuideProgress.start(route.id)
+    // Varias opciones pueden empezar en el mismo número: la tilde va solo en la primera.
+    val chosen = remember(route.id, current) {
+        if (current == 0) "principio" else {
+            val keys = mutableListOf<Pair<String, Int>>()
+            route.stages.forEachIndexed { k, era ->
+                keys += "era-$k" to era.i
+                val end = route.stages.getOrNull(k + 1)?.i ?: route.items.size
+                route.marks.forEachIndexed { j, m -> if (m.i >= era.i && m.i < end) keys += "marca-$j" to m.i }
+            }
+            keys.firstOrNull { it.second == current }?.first
+        }
+    }
     @Composable
-    fun Option(index: Int, title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color) {
+    fun Option(index: Int, title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, key: String) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
             .clickable { GuideProgress.setStart(index, route.id); onDone() }.padding(vertical = 11.dp)) {
             Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Text(title, color = AppColors.ink, modifier = Modifier.weight(1f))
-            if (index == current) Icon(Icons.Filled.Check, "Elegido", tint = AppColors.accent)
+            if (key == chosen) Icon(Icons.Filled.Check, "Elegido", tint = AppColors.accent)
         }
     }
     val ink2 = AppColors.ink2
@@ -847,19 +859,19 @@ private fun StartPickerList(route: RouteData, onDone: () -> Unit) {
                      modifier = Modifier.weight(1f))
                 TextButton(onClick = onDone) { Text("Volver") }
             }
-            Option(0, "Desde el principio", Icons.Filled.SportsScore, ink2)
+            Option(0, "Desde el principio", Icons.Filled.SportsScore, ink2, "principio")
             Text("¿Ya venís leyendo algo? Abrí esa parada en la ruta y tocá \"Empezar la ruta desde acá\".", color = ink2,
                  style = MaterialTheme.typography.bodySmall)
         }
         route.stages.forEachIndexed { index, era ->
             val end = route.stages.getOrNull(index + 1)?.i ?: route.items.size
-            val marks = route.marks.filter { it.i >= era.i && it.i < end }
+            val marks = route.marks.withIndex().filter { it.value.i >= era.i && it.value.i < end }
             item(key = "era-$index") {
                 SectionTitle("${era.t} · ${era.y}")
-                Option(era.i, "Comienzo de ${era.t}", Icons.Filled.Flag, ink2)
-                marks.forEach { mark ->
-                    if (mark.isStart) Option(mark.i, mark.t, Icons.Filled.Star, accent)
-                    else Option(mark.i, "Evento: ${mark.t}", Icons.Filled.Bolt, EventOrange)
+                Option(era.i, "Comienzo de ${era.t}", Icons.Filled.Flag, ink2, "era-$index")
+                marks.forEach { (j, mark) ->
+                    if (mark.isStart) Option(mark.i, mark.t, Icons.Filled.Star, accent, "marca-$j")
+                    else Option(mark.i, "Evento: ${mark.t}", Icons.Filled.Bolt, EventOrange, "marca-$j")
                 }
             }
         }
