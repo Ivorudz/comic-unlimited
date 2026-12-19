@@ -32,6 +32,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
 
 /** Título grande de cada pestaña (como los del iPhone: letra muy gruesa). */
 @Composable
@@ -132,10 +144,46 @@ fun BackBar(title: String, onBack: () -> Unit) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
             }
         },
+        // La pantalla de afuera ya deja el lugar de la barra de estado (si no, queda un espacio de más arriba).
+        windowInsets = WindowInsets(0, 0, 0, 0),
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = AppColors.paper,
             titleContentColor = AppColors.ink,
             navigationIconContentColor = AppColors.ink,
         ),
     )
+}
+
+/** Opciones para elegir una (como el selector de segmentos del iPhone). Si no entran, bajan de renglón. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> ChoiceChips(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                label = { Text(label(option)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = AppColors.accent, selectedLabelColor = AppColors.onAccent,
+                    labelColor = AppColors.ink),
+            )
+        }
+    }
+}
+
+/**
+ * Estilo para las etiquetas de la barra de abajo: el tamaño más grande en el que entran TODAS en un renglón
+ * (con la letra grande del teléfono, "Comunidad" se partía en dos). Todas quedan del mismo tamaño.
+ */
+@Composable
+fun rememberTabLabelStyle(labels: List<String>, base: TextStyle, itemWidthPx: Int): TextStyle {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(labels, base, itemWidthPx, density) {
+        var size = base.fontSize
+        fun fits() = labels.all { measurer.measure(it, base.copy(fontSize = size), maxLines = 1, softWrap = false).size.width <= itemWidthPx }
+        if (size.isSp) while (size.value > 8f && !fits()) size = (size.value * 0.94f).sp
+        base.copy(fontSize = size)
+    }
 }

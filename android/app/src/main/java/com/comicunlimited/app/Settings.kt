@@ -25,6 +25,14 @@ enum class Accent(val label: String, val light: Long, val dark: Long) {
     AMARILLO("Amarillo", 0xFF9A6B00, 0xFFFFD400),
 }
 
+/** Tamaño de las portadas: ancho de tarjeta en Inicio y columnas de la Biblioteca (como en el iPhone). */
+enum class CoverSize(val label: String, val cardWidth: Int, val columns: Int) {
+    SMALL("Chicas", 88, 4), MEDIUM("Medianas", 110, 3), LARGE("Grandes", 140, 2),
+}
+
+/** Cómo se muestra el avance en "Seguir leyendo". */
+enum class ProgressText(val label: String) { LEFT("Quedan N páginas"), PAGE("Página X de Y"), PERCENT("N % leído") }
+
 /** Modo claro, oscuro o el del teléfono. */
 enum class ColorMode(val label: String) { AUTO("Automático"), LIGHT("Claro"), DARK("Oscuro") }
 
@@ -34,7 +42,8 @@ enum class ColorMode(val label: String) { AUTO("Automático"), LIGHT("Claro"), D
  * Los valores son "estado" de Compose: si cambian, las pantallas se actualizan solas.
  */
 object Settings {
-    private lateinit var prefs: SharedPreferences
+    lateinit var prefs: SharedPreferences
+        private set
 
     var comicVineKey by mutableStateOf("")
         private set
@@ -50,6 +59,10 @@ object Settings {
         private set
     var colorMode by mutableStateOf(ColorMode.AUTO)
         private set
+    var coverSize by mutableStateOf(CoverSize.MEDIUM)
+        private set
+    var progressText by mutableStateOf(ProgressText.LEFT)
+        private set
 
     val hasComicVine get() = comicVineKey.isNotBlank()
     val hasMetron get() = metronUser.isNotBlank() && metronPassword.isNotEmpty()
@@ -64,6 +77,18 @@ object Settings {
         welcomeDone = prefs.getBoolean("welcome.done", false)
         accent = Accent.entries.firstOrNull { it.name == prefs.getString("appearance.accent", null) } ?: Accent.MAGENTA
         colorMode = ColorMode.entries.firstOrNull { it.name == prefs.getString("appearance.mode", null) } ?: ColorMode.AUTO
+        coverSize = CoverSize.entries.firstOrNull { it.name == prefs.getString("appearance.coverSize", null) } ?: CoverSize.MEDIUM
+        progressText = ProgressText.entries.firstOrNull { it.name == prefs.getString("appearance.progressText", null) } ?: ProgressText.LEFT
+    }
+
+    fun chooseCoverSize(value: CoverSize) {
+        coverSize = value
+        prefs.edit().putString("appearance.coverSize", value.name).apply()
+    }
+
+    fun chooseProgressText(value: ProgressText) {
+        progressText = value
+        prefs.edit().putString("appearance.progressText", value.name).apply()
     }
 
     fun saveComicVineKey(key: String) {

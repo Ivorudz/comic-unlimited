@@ -192,7 +192,7 @@ No hay computadora, así que no hay simulador. Cada cambio se prueba así:
 La pide el dueño para que la use **otra persona** con Android. Misma app, mismas reglas de arriba (derechos de autor, Comic Vine/Metron, claves solo en el teléfono, Marvel **apagada de entrada** con el mismo aviso). Se hace por etapas:
 
 1. Base: pestañas, colores (Personalizar), Cuentas (Comic Vine, Metron, interruptor de Marvel), bienvenida. **(0.1)**
-2. Biblioteca y lector (importar .cbz/.zip/.cbr/.cb7/PDF, lector con zoom, viñetas…).
+2. Biblioteca y lector (importar .cbz/.zip/.cbr/.cb7/PDF, lector con zoom, viñetas…). **(0.2)**
 3. Fichas de Comic Vine, buscador, autores, Próximos, Descubrir.
 4. Rutas, Mis listas, órdenes de lectura.
 5. Comunidad, Ver en la compu, Marvel Comics.
@@ -206,7 +206,16 @@ La pide el dueño para que la use **otra persona** con Android. Misma app, misma
   - `Components.kt`: piezas comunes (títulos, tarjeta, botones, fila de configuración, barra con flecha atrás).
   - `Network.kt`: `AccountCheck` (probar la clave de Comic Vine y la cuenta de Metron).
   - `Welcome.kt`: bienvenida (Hola, Comic Vine, Metron, Marvel, Listo) y el logo dibujado con código.
-  - `Profile.kt`: Perfil, Cuentas, Personalizar y el aviso de Marvel (`MARVEL_WARNING`, mismo texto que iOS).
+  - `Profile.kt`: Perfil, Cuentas, Personalizar (color, modo, tamaño de portadas `CoverSize`, avance `ProgressText`) y el aviso de Marvel (`MARVEL_WARNING`, mismo texto que iOS).
+  - `ComicArchive.kt`: abrir cómics (`ComicBook`: `ZipBook` con `java.util.zip`, `PdfBook` con `PdfRenderer`), orden natural de páginas, y `ArchiveReader` (libarchive de `me.zhanghai.android.libarchive`): convierte .cbr/.rar (también RAR5), .cb7/.7z y .cbt/.tar a .cbz sin comprimir (sin cargar todo en memoria) y saca los cómics de un paquete.
+  - `LocalLibrary.kt`: `Library` (copia en `files/biblioteca/ID.cbz|pdf`, lista `biblioteca.json`, tapa `files/biblioteca/tapas/ID.jpg`), importar (zip con páginas tal cual → paquete → convertir), repetidos (mismo nombre y páginas), página, leído, cambiar nombre, borrar, "Seguir leyendo"; `CoverCache` (tapas en memoria).
+  - `LibraryScreen.kt`: Biblioteca (＋ importar con el selector del sistema, Todos con buscador y orden Recientes/A–Z/Último leído, Estado con carpetas Sin empezar/Leyendo/Leídos), `LocalComicCard` y menú (mantener apretado), ficha simple (`LocalComicDetailScreen`), `Nav` (abrir lector, ficha, cambiar de pestaña, importar).
+  - `PanelDetector.kt`: viñetas, copia exacta de `PanelDetector.swift` (`PanelCutter`), y `PanelStore` (`cache/vinetas/v2-ID.json`). `app/src/test/.../PanelDetectorTest.kt` lo compara con `tools/vinetas/probar_vinetas.py` (páginas dibujadas en la carpeta de `VINETAS_DIR`; sin esa carpeta se saltea).
+  - `ReaderPrefs.kt`: opciones del lector (`reader.*`) y segundos por página para "~N min".
+  - `Reader.kt`: lector a pantalla completa: `HorizontalPager` (izq→der o der→izq) o `LazyColumn` (vertical), `ZoomablePage` (dos dedos, doble toque a la viñeta, viñeta por viñeta con los bordes, arrastrar en el borde pasa de página, deslizar hacia abajo cierra, rincón de abajo a la izquierda = brillo), dos páginas de costado (tapa sola), barra con vista previa, miniaturas, "~N min", modo nocturno, hora y batería, candado de giro, pantalla encendida, final "Terminaste". La app va derecha (`SCREEN_ORIENTATION_PORTRAIT`); solo el lector gira (`configChanges` en el manifiesto para no perder el estado).
+- "Abrir con" / "Compartir" desde otra app (archivos, Drive, WhatsApp): filtros `VIEW`/`SEND`/`SEND_MULTIPLE` en el manifiesto (`launchMode="singleTask"`) → `MainActivity.handleOpen` importa y muestra la Biblioteca.
+- La barra de abajo usa el mismo tamaño de letra en todas las pestañas: el más grande en el que entran todas en un renglón (`rememberTabLabelStyle`), por la letra grande del teléfono.
 - `.github/workflows/build-apk.yml`: compila en Linux (`assembleRelease`) y publica `ComicUnlimited.apk` en un Release `android-vX.Y.N` **que no es "latest"** (el link de "latest" sigue siendo el del iPhone). `build-ipa.yml` ignora los cambios de `android/`.
 - Firma: si existen los secretos de GitHub `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`, firma con esa clave (las actualizaciones se instalan encima). Si no, usa una clave de prueba distinta en cada compilación y hay que desinstalar antes de instalar una versión nueva. La clave **nunca** va en el repositorio.
+- Para probar acá (sin computadora del dueño): SDK de Android en el scratchpad, emulador `system-images;android-30;default;x86_64` sin aceleración (`ANDROID_I_WANT_MY_TCG=yes`, lento pero anda), cómics dibujados con Python; el selector de archivos del emulador se traba, así que se prueba con una versión depurable (`CU_PROBAR_FINAL=1 ./gradlew assembleRelease` o `assembleDebug`), copiando los archivos con `run-as` y abriéndolos con `am start -a android.intent.action.VIEW -d file://…`.
 - Cómo se prueba: abrir el Release `android-v…` desde el navegador del teléfono Android, bajar `ComicUnlimited.apk`, tocarlo y permitir "Instalar apps desconocidas" para el navegador.

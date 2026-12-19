@@ -224,7 +224,7 @@ fun MetronFields(user: String, password: String, onUser: (String) -> Unit, onPas
 }
 
 @Composable
-private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = AppColors.accent, unfocusedBorderColor = AppColors.line,
     focusedTextColor = AppColors.ink, unfocusedTextColor = AppColors.ink, cursorColor = AppColors.accent,
     focusedLabelColor = AppColors.accent, unfocusedLabelColor = AppColors.ink2,
@@ -283,19 +283,23 @@ fun AppearanceScreen() {
         }
         SectionTitle("Modo")
         Card {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ColorMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = Settings.colorMode == mode,
-                        onClick = { Settings.chooseColorMode(mode) },
-                        label = { Text(mode.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AppColors.accent, selectedLabelColor = AppColors.onAccent,
-                            labelColor = AppColors.ink),
-                    )
-                }
-            }
+            ChoiceChips(ColorMode.entries, Settings.colorMode, { it.label }) { Settings.chooseColorMode(it) }
             Text("Automático sigue el modo del teléfono.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+        }
+        SectionTitle("Tamaño de portadas")
+        Card {
+            ChoiceChips(CoverSize.entries, Settings.coverSize, { it.label }) { Settings.chooseCoverSize(it) }
+            Text("En Inicio y en las grillas de la Biblioteca.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+        }
+        SectionTitle("Avance en Seguir leyendo")
+        Card {
+            ChoiceChips(ProgressText.entries, Settings.progressText, { it.label }) { Settings.chooseProgressText(it) }
+        }
+        SectionTitle("Portadas guardadas")
+        Card {
+            var size by remember { mutableStateOf(CoverCache.sizeText()) }
+            Text("Las tapas de tus archivos ocupan $size.", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+            Text("Se vuelven a armar solas cuando hacen falta.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.size(24.dp))
     }

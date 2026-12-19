@@ -2,6 +2,15 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
+## Android 0.2 · Biblioteca y lector
+- **Biblioteca**: botón ＋ para importar tus cómics (.cbz, .zip, .cbr, .rar, .cb7, .7z, .cbt, .tar y PDF). Un paquete .zip o .rar con varios cómics adentro se importa como cómics separados. Si ya lo tenías (mismo nombre y misma cantidad de páginas), avisa y no lo repite.
+- También se puede **abrir un cómic desde otra app** (Archivos, Drive, WhatsApp…) con "Abrir con" o "Compartir" → Cómic Unlimited.
+- Ver **Todos** (con buscador y orden: Recientes, A–Z, Último leído) o por **Estado** (Sin empezar, Leyendo, Leídos). Mantener apretado un cómic: Leer, Ver el cómic, Marcar como leído, Cambiar nombre y Borrar. Tocarlo abre su ficha.
+- **Lector**: pasar deslizando o tocando los bordes, zoom con dos dedos, doble toque que agranda **la viñeta** (las busca sin internet, igual que en el iPhone), **viñeta por viñeta**, de izquierda a derecha, de derecha a izquierda (manga) o **vertical continuo**, tamaño entera / al ancho / al alto, **dos páginas con el teléfono de costado**, barra con vista previa, miniaturas, "~N min" para terminar, **modo nocturno**, brillo propio (deslizando en el rincón de abajo a la izquierda), hora y batería, candado de giro, pantalla siempre encendida y deslizar hacia abajo para cerrar.
+- **Inicio**: "Seguir leyendo" con los que estás leyendo (mantener apretado: Seguir leyendo, Ver el cómic, Quitar).
+- **Personalizar**: tamaño de portadas y cómo se muestra el avance (Quedan N páginas, Página X de Y o N % leído).
+- Arreglos: "Comunidad" ya no se parte en dos renglones con la letra grande (todas las pestañas usan el mismo tamaño); sin espacio vacío de más arriba de las pantallas con flecha.
+
 ## Android 0.1 · Primera etapa
 - **Versión para Android** (en preparación, por etapas). Esta primera trae: las cinco pestañas, la bienvenida (Comic Vine, Metron y Marvel opcional), Perfil → Cuentas (guardar y probar la clave de Comic Vine y la cuenta de Metron) y Personalizar (color principal y modo claro/oscuro).
 - Las contraseñas quedan cifradas en el teléfono. Marvel Comics viene apagada, con el mismo aviso que en el iPhone.

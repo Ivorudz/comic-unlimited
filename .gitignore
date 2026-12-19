@@ -8,3 +8,4 @@ ComicUnlimited/Info.plist
 
 # Resultados de tools/vinetas (tienen páginas de cómics: no subir)
 resultados-vinetas/
+__pycache__/

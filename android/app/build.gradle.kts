@@ -17,7 +17,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.1"
+        versionName = "0.2"
     }
 
     signingConfigs {
@@ -33,6 +33,8 @@ android {
 
     buildTypes {
         release {
+            // Solo para probar en un teléfono virtual la versión final (nunca se usa al compilar en GitHub).
+            isDebuggable = System.getenv("CU_PROBAR_FINAL") == "1"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -62,4 +64,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // La única biblioteca que no es de Google: libarchive (la misma que usa el iPhone) para abrir .cbr, .cb7 y .cbt.
+    implementation("me.zhanghai.android.libarchive:library:1.1.6")
+    testImplementation("junit:junit:4.13.2")
 }
