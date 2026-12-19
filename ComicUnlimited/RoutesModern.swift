@@ -453,6 +453,7 @@ private enum EmblemDrawing {
         case "xmen": helix(&context, pen)
         case "spiderman": web(&context, pen)
         case "batman": night(&context, pen)
+        case "marvel": pages(&context, pen)
         default: planet(&context, pen)
         }
     }
@@ -605,6 +606,40 @@ private enum EmblemDrawing {
     }
 
     // Planeta con anillo y una constelación.
+    /// Muchas páginas de cómic en abanico, con una estrella: "todo el universo".
+    static func pages(_ context: inout GraphicsContext, _ pen: Pen) {
+        let center = pen.p(0.5, 0.62)
+        let angles: [CGFloat] = [-0.42, -0.21, 0, 0.21, 0.42]
+        let alphas: [Double] = [0.35, 0.5, 0.65, 0.8, 1]
+        for i in angles.indices {
+            let toOrigin = CGAffineTransform(translationX: -center.x, y: -center.y)
+            let turn = CGAffineTransform(rotationAngle: angles[i])
+            let back = CGAffineTransform(translationX: center.x, y: center.y)
+            let page = Path(roundedRect: pen.rect(0.34, 0.26, 0.32, 0.46), cornerRadius: pen.line(0.03))
+                .applying(toOrigin.concatenating(turn).concatenating(back))
+            context.fill(page, with: soft(alphas[i] * 0.55))
+            context.stroke(page, with: soft(alphas[i]), lineWidth: pen.line(0.014))
+        }
+        // Viñetas en la página de adelante.
+        var panels = Path()
+        for frame in [pen.rect(0.38, 0.3, 0.24, 0.12), pen.rect(0.38, 0.45, 0.11, 0.11),
+                      pen.rect(0.51, 0.45, 0.11, 0.11), pen.rect(0.38, 0.59, 0.24, 0.1)] {
+            panels.addRoundedRect(in: frame, cornerSize: CGSize(width: pen.line(0.012), height: pen.line(0.012)))
+        }
+        context.stroke(panels, with: white, lineWidth: pen.line(0.012))
+        var star = Path()
+        let c = pen.p(0.8, 0.2)
+        let outer = pen.line(0.09), inner = pen.line(0.038)
+        for k in 0..<10 {
+            let radius = k % 2 == 0 ? outer : inner
+            let angle = CGFloat(k) * .pi / 5 - .pi / 2
+            let point = CGPoint(x: c.x + cos(angle) * radius, y: c.y + sin(angle) * radius)
+            if k == 0 { star.move(to: point) } else { star.addLine(to: point) }
+        }
+        star.closeSubpath()
+        context.fill(star, with: white)
+    }
+
     static func planet(_ context: inout GraphicsContext, _ pen: Pen) {
         let sx: [CGFloat] = [0.1, 0.26, 0.42, 0.82, 0.9, 0.12, 0.86]
         let sy: [CGFloat] = [0.18, 0.08, 0.16, 0.12, 0.3, 0.82, 0.86]

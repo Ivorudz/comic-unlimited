@@ -70,7 +70,7 @@ final class RouteContinuation {
     func start() {
         guard !running, MetronClient.current != nil else { return }
         let due = RouteInfo.all.contains { info in
-            guard let last = GuideRoutesStore.baseRoute(info.id)?.items.last?.cvID else { return false }
+            guard Self.searchNames[info.id] != nil, let last = GuideRoutesStore.baseRoute(info.id)?.items.last?.cvID else { return false }
             guard let entry = saved[info.id] else { return true }
             return entry.baseLast != last || Date().timeIntervalSince(entry.checked) > Self.week
         }

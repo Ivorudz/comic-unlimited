@@ -2,7 +2,10 @@
 
 Cada versión se compila sola en GitHub y aparece en [Releases](https://github.com/ivorudz/comic-unlimited/releases).
 
-## 0.53 · Rutas: lo más nuevo con Metron
+## 0.53 · Rutas: Todo Marvel y lo más nuevo con Metron
+- **Ruta nueva "Todo Marvel"**: el Marvel Master Reading Order de CBRO, todo el universo de Marvel en un solo orden (unos 20.000 números, de 1961 a 2024, con los eventos en su lugar). Tiene sus eras, medallas, puntos de partida y dibujo propio (páginas en abanico con una estrella).
+- Camino **"Esencial"** (unos 5.500 números): las series principales de Avengers, X-Men, Spider-Man, los Cuatro Fantásticos, Thor, Capitán América, Iron Man, Hulk y Daredevil, más el centro de cada evento. **"Con todo"**: el orden completo.
+- Lo que leés cuenta en todas las rutas: si avanzás en Avengers, también avanzás en Todo Marvel.
 - Las rutas tienen el orden de CBRO, que gratis no llega a los cómics más nuevos. Ahora, **después del último número de CBRO, cada ruta sigue con una lista de lectura de Metron**.
 - La app busca en Metron listas con el nombre de la ruta ("Spider-Man", "X-Men", "Avengers", "Batman", "Justice League") y elige la que tenga los últimos números de la ruta. Lo que viene después en esa lista aparece al final, en una era nueva: **"Lo más nuevo"** (orden de Metron).
 - Funciona con todo lo de las rutas: "Seguí por acá", Leer, Marvel Comics, puntos, medallas y "Guardar este camino en Mis listas". Las series principales de la ruta cuentan como esenciales y las demás como extras.

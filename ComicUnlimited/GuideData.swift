@@ -83,6 +83,8 @@ struct RouteInfo: Identifiable {
         RouteInfo(id: "spiderman", subtitle: "Marvel · el Hombre Araña", icon: "circle.hexagongrid.fill", color: Color(hex: 0xD62828)),
         RouteInfo(id: "batman", subtitle: "DC · el Caballero Oscuro", icon: "moon.stars.fill", color: Color(hex: 0x4B5160)),
         RouteInfo(id: "justiceleague", subtitle: "DC · la Liga de la Justicia", icon: "bolt.shield.fill", color: Color(hex: 0x0A8F5A)),
+        // Va al final para no cambiar el número de las rutas que ya estaban (lo usa "Seguir leyendo").
+        RouteInfo(id: "marvel", subtitle: "Marvel · todo el universo en un solo orden", icon: "square.stack.3d.up.fill", color: Color(hex: 0x8E24AA)),
     ]
 }
 
