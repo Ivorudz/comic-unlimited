@@ -93,6 +93,9 @@ object WebShare {
         private set
     private val main = Handler(Looper.getMainLooper())
     private var server: WebServer? = null
+    /** Códigos equivocados distintos que se probaron (una pestaña vieja que repite el de antes cuenta una vez). */
+    private val wrongCodes = mutableSetOf<String>()
+    const val WRONG_CODE_LIMIT = 10
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -124,6 +127,7 @@ object WebShare {
         isOn = true
         lastRequest = System.currentTimeMillis()
         pagesServed = 0
+        wrongCodes.clear()
         if (keepRunningLocked) WebShareService.start(appContext)
         main.removeCallbacks(idleCheck)
         main.postDelayed(idleCheck, 60_000)
@@ -150,6 +154,16 @@ object WebShare {
     fun noteRequest(page: Boolean) = main.post {
         lastRequest = System.currentTimeMillis()
         if (page) pagesServed += 1
+    }
+
+    /** Alguien pidió algo con un código que no es el de ahora (desde el hilo del servidor). Con 10 distintos se apaga. */
+    fun noteWrongCode(tried: String) = main.post {
+        if (!isOn) return@post
+        wrongCodes += tried
+        if (wrongCodes.size >= WRONG_CODE_LIMIT) {
+            stop()
+            errorText = "Se apagó por seguridad: alguien en este Wi-Fi probó $WRONG_CODE_LIMIT códigos equivocados. Si fuiste vos, volvé a prenderlo (el código cambia). Usalo solo en el Wi-Fi de tu casa."
+        }
     }
 
     private val idleCheck = object : Runnable {
@@ -300,7 +314,10 @@ private class WebServer(private val port: Int, private val code: String) {
             return HttpResponse(200, "text/html; charset=utf-8", WebShareSite.html())
         }
         if (parts.first() != "api") return HttpResponse.text(404, "No existe.")
-        if (request.query["c"] != code) return HttpResponse.text(403, "Falta el código o no es correcto.")
+        if (request.query["c"] != code) {
+            request.query["c"]?.takeIf { it.isNotEmpty() }?.let { WebShare.noteWrongCode(it) }
+            return HttpResponse.text(403, "Falta el código o no es correcto.")
+        }
 
         return when (parts.getOrNull(1)) {
             "library" -> {
@@ -537,6 +554,7 @@ fun WebShareScreen() {
                         "Al abrir un cómic, la compu guarda todas sus páginas: si se corta la conexión, ese cómic se sigue leyendo.",
                         "Desde la compu solo se lee. La página donde quedaste vuelve al teléfono.",
                         "Se apaga solo después de 30 minutos sin usarse.",
+                        "Usalo solo en el Wi-Fi de tu casa (no en un bar, la facultad o un hotel). Si alguien prueba 10 códigos equivocados, se apaga solo.",
                     ).forEach { Text("• $it", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall) }
                 }
             }

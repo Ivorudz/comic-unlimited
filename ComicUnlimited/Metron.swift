@@ -4,23 +4,33 @@ import Foundation
 // La usamos en Próximos porque permite pedir "lo que sale entre tal y tal fecha" y filtrar por editorial.
 // Uso personal y no comercial. Límite de Metron: unas 20 consultas por minuto y 5.000 por día.
 
-/// Usuario y contraseña de Metron, guardados solo en este iPhone.
+/// Usuario y contraseña de Metron, guardados solo en este iPhone (la contraseña en el llavero, `SecretBox`).
 enum MetronAccount {
     private static let userKey = "metron.user"
-    private static let passwordKey = "metron.password"
+    static let service = "ComicUnlimited.metron"
+
+    /// Copia en memoria para no ir al llavero en cada consulta.
+    private static var cached: String?
 
     static var user: String { UserDefaults.standard.string(forKey: userKey) ?? "" }
-    static var password: String { UserDefaults.standard.string(forKey: passwordKey) ?? "" }
+    static var password: String {
+        if let cached { return cached }
+        let value = SecretBox.string(service: service, account: "password") ?? ""
+        cached = value
+        return value
+    }
     static var isSet: Bool { !user.isEmpty && !password.isEmpty }
 
     static func save(user: String, password: String) {
         UserDefaults.standard.set(user.trimmingCharacters(in: .whitespacesAndNewlines), forKey: userKey)
-        UserDefaults.standard.set(password, forKey: passwordKey)
+        SecretBox.setString(password, service: service, account: "password")
+        cached = password
     }
 
     static func forget() {
         UserDefaults.standard.removeObject(forKey: userKey)
-        UserDefaults.standard.removeObject(forKey: passwordKey)
+        SecretBox.set(nil, service: service, account: "password")
+        cached = ""
     }
 }
 

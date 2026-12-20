@@ -8,6 +8,8 @@ struct ComicUnlimitedApp: App {
     @State private var store = ReadingStore()
 
     init() {
+        // Contraseñas y sesiones de versiones anteriores pasan al llavero (SecretBox.swift).
+        SecretBox.migrateOldSettings()
         // Marvel Comics es opcional (apagado de entrada; sigue prendido para quien ya lo usaba).
         MarvelFeature.migrate()
         // La bienvenida solo la ve quien recién instala la app.

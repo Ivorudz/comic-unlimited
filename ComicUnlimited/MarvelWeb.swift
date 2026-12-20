@@ -70,11 +70,10 @@ final class MarvelLinks {
 /// Se completan solos en las páginas de inicio de sesión de Marvel Comics, WEBTOON o Disney, dentro de la app.
 enum MarvelAccount {
     private static let emailKey = "marvel.email"
-    private static let fallbackKey = "marvel.password.fallback"
     private static let service = "ComicUnlimited.marvel"
 
     static var email: String { UserDefaults.standard.string(forKey: emailKey) ?? "" }
-    static var password: String { readKeychain() ?? UserDefaults.standard.string(forKey: fallbackKey) ?? "" }
+    static var password: String { SecretBox.string(service: service, account: "password") ?? "" }
     static var isSet: Bool { !email.isEmpty && !password.isEmpty }
     /// Entrar con "Continue with Google" (la cuenta de Google que la página ya recuerde). Prendido de entrada.
     static let useGoogleKey = "marvel.useGoogle"
@@ -82,42 +81,13 @@ enum MarvelAccount {
 
     static func save(email: String, password: String) {
         UserDefaults.standard.set(email.trimmingCharacters(in: .whitespacesAndNewlines), forKey: emailKey)
-        // Si el llavero no anda (puede pasar dentro de LiveContainer), queda guardada en el iPhone igual.
-        if writeKeychain(password) {
-            UserDefaults.standard.removeObject(forKey: fallbackKey)
-        } else {
-            UserDefaults.standard.set(password, forKey: fallbackKey)
-        }
+        // En el llavero; si no anda (puede pasar dentro de LiveContainer), en un archivo protegido (SecretBox).
+        SecretBox.setString(password, service: service, account: "password")
     }
 
     static func forget() {
         UserDefaults.standard.removeObject(forKey: emailKey)
-        UserDefaults.standard.removeObject(forKey: fallbackKey)
-        SecItemDelete(baseQuery as CFDictionary)
-    }
-
-    private static var baseQuery: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: "password"]
-    }
-
-    private static func readKeychain() -> String? {
-        var query = baseQuery
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    private static func writeKeychain(_ password: String) -> Bool {
-        SecItemDelete(baseQuery as CFDictionary)
-        var item = baseQuery
-        item[kSecValueData as String] = Data(password.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        SecretBox.set(nil, service: service, account: "password")
     }
 }
 
@@ -1391,7 +1361,6 @@ final class MarvelSessionKeeper: NSObject, WKHTTPCookieStoreObserver {
     private weak var store: WKHTTPCookieStore?
     private static let service = "ComicUnlimited.marvel"
     private static let account = "session-cookies"
-    private static let fallbackKey = "marvel.session.fallback"
     /// Cuándo se guardó la copia por última vez (para el diagnóstico).
     private(set) var lastBackup: Date?
 
@@ -1454,8 +1423,7 @@ final class MarvelSessionKeeper: NSObject, WKHTTPCookieStoreObserver {
 
     /// Al cerrar sesión: se borra la copia.
     static func forget() {
-        SecItemDelete(baseQuery as CFDictionary)
-        UserDefaults.standard.removeObject(forKey: fallbackKey)
+        SecretBox.set(nil, service: service, account: account)
     }
 
     /// Para el diagnóstico: nombres de las cookies (nunca su contenido) y cuándo vencen.
@@ -1472,38 +1440,16 @@ final class MarvelSessionKeeper: NSObject, WKHTTPCookieStoreObserver {
         return live.sorted() + ["copia guardada: \(readBackup().count) cookies"]
     }
 
-    // MARK: Copia en el llavero
-
-    private static var baseQuery: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
-    }
+    // MARK: Copia en el llavero (SecretBox)
 
     private static func writeBackup(_ cookies: [SavedCookie]) {
         guard let data = try? JSONEncoder().encode(cookies) else { return }
-        SecItemDelete(baseQuery as CFDictionary)
-        var item = baseQuery
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        if SecItemAdd(item as CFDictionary, nil) == errSecSuccess {
-            UserDefaults.standard.removeObject(forKey: fallbackKey)
-        } else {
-            // Si el llavero no anda (puede pasar dentro de LiveContainer), queda guardada en el iPhone igual.
-            UserDefaults.standard.set(data, forKey: fallbackKey)
-        }
+        SecretBox.set(data, service: service, account: account)
     }
 
     private static func readBackup() -> [SavedCookie] {
-        var query = baseQuery
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        var data = UserDefaults.standard.data(forKey: fallbackKey)
-        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let found = result as? Data {
-            data = found
-        }
-        guard let data, let cookies = try? JSONDecoder().decode([SavedCookie].self, from: data) else { return [] }
+        guard let data = SecretBox.data(service: service, account: account),
+              let cookies = try? JSONDecoder().decode([SavedCookie].self, from: data) else { return [] }
         return cookies.filter { ($0.expires ?? .distantFuture) > Date() }
     }
 

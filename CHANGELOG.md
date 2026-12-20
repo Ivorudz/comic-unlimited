@@ -5,6 +5,10 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.53.3 y Android 0.7.2 · Más seguridad
+- **iPhone:** la contraseña de Metron y la sesión de la Comunidad pasan a la caja fuerte del iPhone (el llavero), como ya estaba la de Marvel. Antes iban en los ajustes comunes, sin cifrar. Si el llavero no anda (puede pasar en LiveContainer), van a un archivo protegido que no entra en las copias de seguridad. Lo que ya tenías guardado se pasa solo al abrir la app, sin volver a escribir nada.
+- **Ver en la compu (iPhone y Android):** si alguien prueba 10 códigos equivocados, se apaga solo y avisa. Aviso nuevo: "Usalo solo en el Wi-Fi de tu casa".
+
 ## Android 0.7.1 y 0.53.2 · Comunidad: arreglar la clave
 - Si la clave de la comunidad está mal, ya no quedás encerrado en "Crear cuenta": abajo aparece **"Cambiar el código de invitación"**, que vuelve a la pantalla para pegar el código (en el iPhone y en Android).
 - Al tocar **Unirme** (o Guardar), la app prueba la clave en ese momento: si no sirve, lo avisa ahí mismo y no avanza.

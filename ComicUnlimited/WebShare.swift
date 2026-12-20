@@ -30,6 +30,10 @@ final class WebShare {
     private let silence = SilentAudio()
     private var idleTimer: Timer?
     private static let idleLimit: TimeInterval = 30 * 60
+    /// Códigos equivocados distintos que se probaron. Con 10 se apaga solo (alguien podría estar adivinando).
+    /// Se cuentan distintos: una pestaña vieja que repite el código de antes cuenta una sola vez.
+    private var wrongCodes = Set<String>()
+    static let wrongCodeLimit = 10
 
     var keepRunningLocked: Bool {
         UserDefaults.standard.object(forKey: Self.lockedKey) as? Bool ?? true
@@ -47,6 +51,7 @@ final class WebShare {
         isOn = true
         lastRequest = Date()
         pagesServed = 0
+        wrongCodes = []
         if keepRunningLocked { silence.start() }
         idleTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
             Task { @MainActor in WebShare.shared.checkIdle() }
@@ -103,6 +108,15 @@ final class WebShare {
         if page { pagesServed += 1 }
     }
 
+    /// Alguien pidió algo con un código que no es el de ahora.
+    func noteWrongCode(_ tried: String) {
+        guard isOn else { return }
+        wrongCodes.insert(tried)
+        guard wrongCodes.count >= Self.wrongCodeLimit else { return }
+        stop()
+        errorText = "Se apagó por seguridad: alguien en este Wi-Fi probó \(Self.wrongCodeLimit) códigos equivocados. Si fuiste vos, volvé a prenderlo (el código cambia). Usalo solo en el Wi-Fi de tu casa."
+    }
+
     private func checkIdle() {
         guard isOn, let lastRequest else { return }
         if Date().timeIntervalSince(lastRequest) > Self.idleLimit {
@@ -155,7 +169,12 @@ enum WebShareRoutes {
             return .html(WebShareSite.html)
         }
         guard parts.first == "api" else { return .text(404, "No existe.") }
-        guard request.query["c"] == code else { return .text(403, "Falta el código o no es correcto.") }
+        guard request.query["c"] == code else {
+            if let tried = request.query["c"], !tried.isEmpty {
+                await MainActor.run { WebShare.shared.noteWrongCode(tried) }
+            }
+            return .text(403, "Falta el código o no es correcto.")
+        }
 
         switch Array(parts.dropFirst()).count > 0 ? parts[1] : "" {
         case "library":
@@ -489,6 +508,7 @@ struct WebShareView: View {
                         Text("• Al abrir un cómic, la compu guarda todas sus páginas: si se corta la conexión, ese cómic se sigue leyendo.")
                         Text("• Desde la compu solo se lee. La página donde quedaste vuelve al iPhone.")
                         Text("• Se apaga solo después de 30 minutos sin usarse.")
+                        Text("• Usalo solo en el Wi-Fi de tu casa (no en un bar, la facultad o un hotel). Si alguien prueba 10 códigos equivocados, se apaga solo.")
                     }
                     .font(.caption)
                     .foregroundStyle(Theme.ink2)

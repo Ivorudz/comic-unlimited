@@ -104,7 +104,8 @@ final class Community {
 
     private static let urlKey = "community.url"
     private static let anonKey = "community.key"
-    private static let sessionKey = "community.session"
+    /// La sesión (como una llave de tu cuenta) va en el llavero (`SecretBox`).
+    nonisolated static let secretService = "ComicUnlimited.community"
     private static let profileKey = "community.profile"
 
     private(set) var projectURL: String = UserDefaults.standard.string(forKey: Community.urlKey) ?? ""
@@ -133,7 +134,7 @@ final class Community {
     }
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.sessionKey) {
+        if let data = SecretBox.data(service: Self.secretService, account: "session") {
             session = try? JSONDecoder().decode(Session.self, from: data)
         }
         if let data = UserDefaults.standard.data(forKey: Self.profileKey) {
@@ -232,7 +233,7 @@ final class Community {
         friends = []
         requests = []
         pending = []
-        UserDefaults.standard.removeObject(forKey: Self.sessionKey)
+        SecretBox.set(nil, service: Self.secretService, account: "session")
         UserDefaults.standard.removeObject(forKey: Self.profileKey)
     }
 
@@ -313,7 +314,7 @@ final class Community {
 
     private func store(_ s: Session) {
         session = s
-        if let data = try? JSONEncoder().encode(s) { UserDefaults.standard.set(data, forKey: Self.sessionKey) }
+        if let data = try? JSONEncoder().encode(s) { SecretBox.set(data, service: Self.secretService, account: "session") }
     }
 
     /// La "llave" de la sesión dura una hora: antes de que venza se pide otra.
