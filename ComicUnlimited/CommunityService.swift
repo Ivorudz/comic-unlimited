@@ -69,6 +69,7 @@ enum CommunityError: LocalizedError {
     case confirmEmail
     case usernameTaken
     case badLogin
+    case badKey
     case server(String)
     case network(String)
 
@@ -80,6 +81,8 @@ enum CommunityError: LocalizedError {
             return "La cuenta se creó, pero Supabase pide confirmar el mail. En Supabase: Authentication → Sign In / Providers → Email → apagá \"Confirm email\" y volvé a entrar."
         case .usernameTaken: return "Ese nombre de usuario ya lo usa otra persona. Probá con otro."
         case .badLogin: return "El mail o la contraseña no son correctos."
+        case .badKey:
+            return "La clave de la comunidad no es válida. Tocá \"Cambiar el código de invitación\" y pegá el código de nuevo, entero (copialo con el botón desde el teléfono de quien te invitó)."
         case .server(let why): return "La base de datos respondió con un error: \(why)"
         case .network(let why): return "No se pudo conectar. (\(why))"
         }
@@ -163,6 +166,24 @@ final class Community {
         guard parts.count == 2, URL(string: parts[0])?.host != nil, !parts[1].isEmpty else { return false }
         configure(url: parts[0], key: parts[1])
         return true
+    }
+
+    /// Prueba la dirección y la clave con un pedido liviano. Devuelve nil si andan (o si no hay internet para saberlo).
+    func checkKey() async -> String? {
+        guard let base else { return "La dirección tiene que empezar con https://" }
+        guard let url = URL(string: base.absoluteString + "/auth/v1/settings") else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue(apiKey, forHTTPHeaderField: "apikey")
+        request.timeoutInterval = 20
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let text = String(decoding: data.prefix(300), as: UTF8.self)
+        if (200..<300).contains(code) { return nil }
+        if code == 401 || code == 403 || text.localizedCaseInsensitiveContains("API key") {
+            return CommunityError.badKey.errorDescription
+        }
+        if code == 404 { return "Esa dirección no es la de un proyecto de Supabase. Revisá el código de invitación." }
+        return nil
     }
 
     // MARK: Cuenta
@@ -496,6 +517,7 @@ final class Community {
         let code = (result.1 as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             let text = String(decoding: result.0.prefix(300), as: UTF8.self)
+            if code == 401, text.localizedCaseInsensitiveContains("API key") { throw CommunityError.badKey }
             throw CommunityError.server("código \(code) \(text)")
         }
         return result.0

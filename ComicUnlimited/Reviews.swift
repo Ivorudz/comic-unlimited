@@ -398,6 +398,16 @@ private struct CommunitySetupCard: View {
     @State private var code = ""
     @State private var errorText: String?
     @State private var copied = false
+    @State private var checking = false
+
+    /// Prueba la clave antes de pasar a "Crear cuenta": si está mal, la borra y se queda acá.
+    private func verify() async {
+        checking = true
+        let problem = await Community.shared.checkKey()
+        checking = false
+        errorText = problem
+        if problem != nil { Community.shared.configure(url: "", key: "") }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -411,12 +421,16 @@ private struct CommunitySetupCard: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.footnote.monospaced())
-                    Button("Unirme") {
-                        errorText = Community.shared.join(code: code) ? nil : "Ese código no es válido. Copialo entero (empieza con CU1-)."
+                    Button(checking ? "Probando…" : "Unirme") {
+                        if Community.shared.join(code: code) {
+                            Task { await verify() }
+                        } else {
+                            errorText = "Ese código no es válido. Copialo entero (empieza con CU1-)."
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.magenta)
-                    .disabled(code.isEmpty)
+                    .disabled(code.isEmpty || checking)
                 }
             }
 
@@ -435,13 +449,18 @@ private struct CommunitySetupCard: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     TextField("Clave pública", text: $key)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Guardar") {
+                    Button(checking ? "Probando…" : "Guardar") {
                         Community.shared.configure(url: url, key: key)
-                        errorText = Community.shared.isConfigured ? nil : "La dirección tiene que empezar con https://"
+                        if Community.shared.isConfigured {
+                            Task { await verify() }
+                        } else {
+                            errorText = "La dirección tiene que empezar con https://"
+                            Community.shared.configure(url: "", key: "")
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.magenta)
-                    .disabled(url.isEmpty || key.isEmpty)
+                    .disabled(url.isEmpty || key.isEmpty || checking)
                     Text("Nunca pegues acá la clave \"service_role\" ni la \"secret\": esas no se comparten.")
                         .font(.caption)
                         .foregroundStyle(Theme.magenta)
@@ -505,6 +524,10 @@ private struct CommunityLoginCard: View {
             }
             Text("Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).")
                 .font(.caption).foregroundStyle(Theme.ink2)
+            Button("Cambiar el código de invitación") { Community.shared.configure(url: "", key: "") }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.magenta)
+                .frame(minHeight: 44)
         }
         .padding(.top, 12)
     }

@@ -5,6 +5,11 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## Android 0.7.1 y 0.53.2 · Comunidad: arreglar la clave
+- Si la clave de la comunidad está mal, ya no quedás encerrado en "Crear cuenta": abajo aparece **"Cambiar el código de invitación"**, que vuelve a la pantalla para pegar el código (en el iPhone y en Android).
+- Al tocar **Unirme** (o Guardar), la app prueba la clave en ese momento: si no sirve, lo avisa ahí mismo y no avanza.
+- En vez del error en inglés ("Invalid API key"), dice que la clave no es válida y qué hacer.
+
 ## Android 0.7 · Todo lo que tenía el iPhone
 - **Biblioteca**: dos maneras nuevas de verla, **Arcos** (una carpeta por arco; abre el arco con todos sus números) y **Editoriales**. Orden nuevo en Todos: **Más nuevos** y **Más viejos** (por fecha de publicación). Los números que te faltan dicen **"Te falta · Descargar"** (busca en tus fuentes).
 - **TPB (tomos)**: en la ficha o el menú de un cómic, "¿Es un TPB? Elegí qué números trae" (la app los propone leyendo el "Collects…" de Comic Vine). Esos números se ven a color con "En TPB" en series, arcos, listas y rutas, cuentan en "Tenés X de Y", y su ficha dice "En biblioteca, dentro de: …" con "Leer el TPB" o "Leer este número". En el lector, ⚙︎ → "Números de este TPB" → "Empieza acá".

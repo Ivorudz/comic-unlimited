@@ -83,6 +83,7 @@ object Community {
     private const val SESSION_KEY = "community.session"
     private const val PROFILE_KEY = "community.profile"
     private const val V2_KEY = "community.v2"
+    const val BAD_KEY = "La clave de la comunidad no es válida. Tocá \"Cambiar el código de invitación\" y pegá el código de nuevo, entero (copialo con el botón desde el teléfono de quien te invitó)."
 
     private data class Session(var accessToken: String, var refreshToken: String, var expiresAt: Long, val userID: String, val email: String) {
         fun toJson() = JSONObject().put("accessToken", accessToken).put("refreshToken", refreshToken)
@@ -162,6 +163,22 @@ object Community {
         if (parts.size != 2 || runCatching { URI(parts[0]).host }.getOrNull().isNullOrEmpty() || parts[1].isEmpty()) return false
         configure(parts[0], parts[1])
         return true
+    }
+
+    /** Prueba la dirección y la clave con un pedido liviano. Devuelve null si andan (o si no hay internet para saberlo). */
+    suspend fun checkKey(): String? {
+        val b = base ?: return "La dirección tiene que empezar con https://"
+        val (code, text) = try {
+            withContext(Dispatchers.IO) { Api.send("GET", "$b/auth/v1/settings", mapOf("apikey" to apiKey), null) }
+        } catch (e: Exception) {
+            return null
+        }
+        return when {
+            code in 200..299 -> null
+            code == 401 || code == 403 || text.contains("API key", ignoreCase = true) -> BAD_KEY
+            code == 404 -> "Esa dirección no es la de un proyecto de Supabase. Revisá el código de invitación."
+            else -> null
+        }
     }
 
     // MARK: Cuenta
@@ -443,6 +460,7 @@ object Community {
         } catch (e: Exception) {
             throw CommunityException("No se pudo conectar. (${e.message ?: e.javaClass.simpleName})")
         }
+        if (code == 401 && text.contains("API key", ignoreCase = true)) throw CommunityException(BAD_KEY, server = false, code = code)
         if (code !in 200..299) throw CommunityException("La base de datos respondió con un error: código $code ${text.take(300)}", server = true, code = code)
         text
     }

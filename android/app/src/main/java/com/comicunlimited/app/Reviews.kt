@@ -398,7 +398,17 @@ private fun CommunitySetupCard() {
     var code by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    // Prueba la clave antes de pasar a "Crear cuenta": si está mal, la borra y se queda acá.
+    suspend fun verify() {
+        checking = true
+        val problem = Community.checkKey()
+        checking = false
+        error = problem
+        if (problem != null) Community.configure("", "")
+    }
     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Para ver lo que comentan tus amigos, la comunidad usa una base de datos gratuita (Supabase) que crea una sola persona. Los demás se suman con un código de invitación.",
              color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
@@ -407,8 +417,10 @@ private fun CommunitySetupCard() {
             OutlinedTextField(code, { code = it }, placeholder = { Text("CU1-…") }, colors = fieldColors(), shape = RoundedCornerShape(12.dp),
                               textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                               modifier = Modifier.fillMaxWidth())
-            PrimaryButton("Unirme", enabled = code.isNotBlank()) {
-                error = if (Community.join(code)) null else "Ese código no es válido. Copialo entero (empieza con CU1-)."
+            PrimaryButton(if (checking) "Probando…" else "Unirme", enabled = code.isNotBlank() && !checking) {
+                if (!Community.join(code)) {
+                    error = "Ese código no es válido. Copialo entero (empieza con CU1-)."
+                } else scope.launch { verify() }
             }
         }
         Card {
@@ -426,9 +438,12 @@ private fun CommunitySetupCard() {
                               shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(key, { key = it.trim() }, placeholder = { Text("Clave pública") }, singleLine = true, colors = fieldColors(),
                               shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-            PrimaryButton("Guardar", enabled = url.isNotBlank() && key.isNotBlank()) {
+            PrimaryButton(if (checking) "Probando…" else "Guardar", enabled = url.isNotBlank() && key.isNotBlank() && !checking) {
                 Community.configure(url, key)
-                error = if (Community.isConfigured) null else "La dirección tiene que empezar con https://"
+                if (!Community.isConfigured) {
+                    error = "La dirección tiene que empezar con https://"
+                    Community.configure("", "")
+                } else scope.launch { verify() }
             }
             Text("Nunca pegues acá la clave \"service_role\" ni la \"secret\": esas no se comparten.", color = AppColors.accent,
                  style = MaterialTheme.typography.bodySmall)
@@ -481,6 +496,7 @@ private fun CommunityLoginCard() {
         error?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.bodyMedium) }
         Text("Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).", color = AppColors.ink2,
              style = MaterialTheme.typography.bodySmall)
+        AccentLink("Cambiar el código de invitación") { Community.configure("", "") }
     }
 }
 
