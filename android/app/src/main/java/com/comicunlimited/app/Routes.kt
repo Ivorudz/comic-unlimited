@@ -483,7 +483,9 @@ fun GuideRouteScreen(routeID: String) {
                         WayRow.Done -> DoneCard()
                         is WayRow.Era -> {
                             val count = eras.getOrElse(row.section.id) { EraCount() }
-                            if (showsWay) EraFlag(row.section.era, count, info.color) else EraHeader(row.section.era, count)
+                            // Tocar la era abre su pantalla (avance, medalla, empezar desde acá y todas sus paradas).
+                            val openEra = { Nav.push(Route.GuideEra(route.id, row.section.id)) }
+                            if (showsWay) EraFlag(row.section.era, count, info.color, openEra) else EraHeader(row.section.era, count, openEra)
                         }
                         is WayRow.Stop -> {
                             val readCount = GuideLayout.readCount(route, row.block, read)
@@ -606,8 +608,9 @@ private fun Pill(text: String, background: Color, content: Color, onClick: () ->
 }
 
 @Composable
-private fun EraHeader(era: RouteEra, count: EraCount) {
-    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 6.dp)) {
+private fun EraHeader(era: RouteEra, count: EraCount, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+        .clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(top = 6.dp, bottom = 6.dp)) {
         Column(Modifier.weight(1f)) {
             Text(era.t, color = AppColors.ink, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
             Text(era.y, color = AppColors.ink2, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
@@ -618,6 +621,7 @@ private fun EraHeader(era: RouteEra, count: EraCount) {
         } else if (count.total > 0) {
             Text("${count.read}/${count.total}", color = AppColors.ink2, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
         }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Abrir la era", tint = AppColors.ink2.copy(alpha = 0.6f))
     }
 }
 
@@ -667,7 +671,7 @@ private fun BlockRow(route: RouteData, info: RouteInfo, block: RouteBlock, path:
 
 /** El cartel de cada era en el camino. */
 @Composable
-private fun EraFlag(era: RouteEra, count: EraCount, color: Color) {
+private fun EraFlag(era: RouteEra, count: EraCount, color: Color, onClick: () -> Unit) {
     val line = AppColors.line
     Box(Modifier.fillMaxWidth().height(86.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -675,13 +679,15 @@ private fun EraFlag(era: RouteEra, count: EraCount, color: Color) {
                      PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 9.dp.toPx())))
         }
         Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(color).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(color).clickable(onClick = onClick)
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
             if (count.complete) { Icon(Icons.Filled.MilitaryTech, null, tint = Yellow); Spacer(Modifier.width(8.dp)) }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(era.t, color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 Text(if (count.total > 0) "${era.y} · ${count.read}/${count.total}" else era.y, color = Color.White.copy(alpha = 0.85f),
                      fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
             }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Abrir la era", tint = Color.White.copy(alpha = 0.85f))
         }
     }
 }
@@ -873,6 +879,60 @@ private fun StartPickerList(route: RouteData, onDone: () -> Unit) {
                     if (mark.isStart) Option(mark.i, mark.t, Icons.Filled.Star, accent, "marca-$j")
                     else Option(mark.i, "Evento: ${mark.t}", Icons.Filled.Bolt, EventOrange, "marca-$j")
                 }
+            }
+        }
+    }
+}
+
+// MARK: - Una era
+
+/** Pantalla de una era de la ruta: avance de lo esencial, medalla, empezar desde acá y todas sus paradas. */
+@Composable
+fun GuideEraScreen(routeID: String, eraIndex: Int) {
+    val route = GuideRoutesStore.route(routeID)
+    val era = route?.stages?.getOrNull(eraIndex)
+    if (route == null || era == null) { Page("Era") { item { Notice("No se encontró esta era.") } }; return }
+    BrowsingAs(ReadContext.route(route.id, route.title))
+    val info = RouteInfo.of(routeID)
+    val read = GuideProgress.readSet()
+    val path = GuideProgress.path(route.id)
+    val end = route.stages.getOrNull(eraIndex + 1)?.i ?: route.items.size
+    val blocks = remember(route, path, era.i) { GuideRoutesStore.blocks(route, path, era.i).filter { it.id < end } }
+    val count = remember(route, read) { GuideLayout.eraCounts(route, read) }.getOrElse(eraIndex) { EraCount() }
+    val next = GuideProgress.next(route, path, read)
+    val owned = Library.comicsByIssue
+    val starts = GuideProgress.start(routeID) == era.i
+    Page(era.t) {
+        item {
+            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(era.t, color = AppColors.ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+                Text("${route.title} · ${era.y}", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+                if (count.total > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (count.complete) {
+                            Icon(Icons.Filled.MilitaryTech, null, tint = Yellow, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Text(if (count.complete) "¡Medalla! Leíste todo lo esencial (${count.total})"
+                             else "Lo esencial: leíste ${count.read} de ${count.total}",
+                             color = info.color, fontWeight = FontWeight.Bold)
+                    }
+                    ProgressLine(count.read.toFloat() / count.total, info.color)
+                    if (!count.complete) {
+                        Text("Completá lo esencial de esta era para ganar su medalla (+${GuideProgress.POINTS_ERA} puntos).",
+                             color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                SecondaryButton(if (starts) "Tu ruta empieza en esta era" else "Empezar la ruta desde esta era", Icons.Filled.SportsScore) {
+                    if (!starts) GuideProgress.setStart(era.i, routeID)
+                }
+            }
+        }
+        item { SectionTitle(if (blocks.size == 1) "1 parada" else "${blocks.size} paradas") }
+        items(blocks, key = { it.id }) { block ->
+            BlockRow(route, info, block, path, GuideLayout.readCount(route, block, read),
+                     block.indices.count { owned[route.items[it].cvID] != null }, block.id == next?.id) {
+                GuideProgress.toggle(block.indices.map { route.items[it].cvID })
             }
         }
     }

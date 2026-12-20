@@ -5,6 +5,9 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## Android 0.5.1 · Eras de las rutas
+- **Tocar una era** (el cartel de color del Camino o el título de la era en Bloques) abre su pantalla: cuánto leíste de lo esencial, su medalla, "Empezar la ruta desde esta era" y todas sus paradas.
+
 ## Android 0.5 · Comunidad, Ver en la compu y Marvel Comics
 - **Comentarios**: al terminar un cómic, "¿Qué te pareció?" (estrellas, manitos y comentario). "Tu comentario" en la ficha de cada número, serie y ficha de Metron; "Mis comentarios" en Perfil y en Comunidad.
 - **Metron**: al terminar un cómic con ficha se marca como leído en tu colección de Metron con tus estrellas (Perfil → Configuración → "Mandar a Metron lo que leo"); cada ficha muestra el puntaje de la comunidad de Metron.

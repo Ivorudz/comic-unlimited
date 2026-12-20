@@ -35,6 +35,7 @@ sealed interface Route {
     data class ReadingOrderPicker(val arcID: Int, val arcName: String) : Route
     data class GuideRoute(val routeID: String) : Route
     data class GuideBlock(val routeID: String, val blockID: Int, val path: String) : Route
+    data class GuideEra(val routeID: String, val era: Int) : Route
     data class GuideSeries(val query: String, val year: Int, val title: String) : Route
     data object Appearance : Route
     data object Friends : Route
@@ -136,6 +137,7 @@ fun RouteScreen(route: Route) {
             is Route.ReadingOrderPicker -> ReadingOrderPickerScreen(route.arcID, route.arcName)
             is Route.GuideRoute -> GuideRouteScreen(route.routeID)
             is Route.GuideBlock -> GuideBlockScreen(route.routeID, route.blockID, route.path)
+            is Route.GuideEra -> GuideEraScreen(route.routeID, route.era)
             is Route.GuideSeries -> GuideSeriesScreen(route.query, route.year, route.title)
             Route.Accounts -> { BackBar("Cuentas") { Nav.pop() }; AccountsScreen() }
             Route.Appearance -> { BackBar("Personalizar") { Nav.pop() }; AppearanceScreen() }
