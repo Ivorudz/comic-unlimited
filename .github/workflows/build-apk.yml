@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write # necesario para crear la Release
+  actions: read # para ver si el iPhone se está compilando con el mismo cambio
 
 concurrency:
   group: build-apk-${{ github.ref }}
@@ -80,6 +81,37 @@ jobs:
             --title "Cómic Unlimited para Android ${VERSION} (compilación ${{ github.run_number }})" \
             --notes "Archivo para instalar en Android. Rama: ${{ github.ref_name }}. Descargá ComicUnlimited.apk desde el teléfono Android y abrilo (la primera vez, Android pide permiso para instalar apps de esa fuente)." \
             --latest=false
+
+      # Si el mismo cambio también arma la versión del iPhone, el .apk se suma a esa
+      # Release (las dos juntas). Si el iPhone todavía se está compilando, espera (hasta 40 min).
+      - name: Sumar el .apk a la Release del iPhone del mismo cambio
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          find_ios() {
+            gh api "repos/$REPO/releases?per_page=30" --jq ".[] | select(.target_commitish == \"$SHA\" and (.tag_name | startswith(\"v\"))) | .tag_name" | head -1
+          }
+          ios_running() {
+            gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=20" --jq '[.workflow_runs[] | select(.name == "Compilar IPA" and .status != "completed")] | length'
+          }
+          IOS_TAG=$(find_ios)
+          for i in $(seq 1 80); do
+            [ -n "$IOS_TAG" ] && break
+            [ "$(ios_running)" = "0" ] && break
+            sleep 30
+            IOS_TAG=$(find_ios)
+          done
+          if [ -z "$IOS_TAG" ]; then echo "Este cambio no armó versión del iPhone (o todavía no terminó: entonces la suma el iPhone)."; exit 0; fi
+          gh release upload "$IOS_TAG" ComicUnlimited.apk --repo "$REPO" --clobber
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
+          IOS_NAME=$(gh api "repos/$REPO/releases/tags/$IOS_TAG" --jq .name)
+          IV=$(echo "$IOS_NAME" | sed -n 's/^Cómic Unlimited \([0-9.]*\).*/\1/p')
+          RUN=$(echo "$IOS_TAG" | sed 's/.*\.//')
+          gh release edit "$IOS_TAG" --repo "$REPO" \
+            --title "Cómic Unlimited ${IV} · Android ${VERSION} (compilación ${RUN})" \
+            --notes "iPhone: descargá ComicUnlimited.ipa desde Safari y abrilo con LiveContainer. Android: descargá ComicUnlimited.apk desde el teléfono Android y tocalo para instalar. Rama: ${{ github.ref_name }}."
 
       # Link fijo que siempre baja la versión más nueva:
       # https://github.com/<dueño>/<repo>/releases/download/android/ComicUnlimited.apk

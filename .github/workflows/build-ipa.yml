@@ -76,3 +76,23 @@ jobs:
             --title "Cómic Unlimited ${VERSION} (compilación ${{ github.run_number }})" \
             --notes "Archivo para instalar con LiveContainer. Rama: ${{ github.ref_name }}. Descargá ComicUnlimited.ipa desde Safari y abrilo con LiveContainer." \
             --latest
+
+      # Si el mismo cambio también armó la versión de Android y ya está lista,
+      # se suma el .apk a esta misma Release (las dos juntas).
+      - name: Sumar el .apk de Android si salió del mismo cambio
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          VERSION=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)".*/\1/p' project.yml | head -1)
+          TAG="v${VERSION}.${{ github.run_number }}"
+          APK_TAG=$(gh api "repos/$REPO/releases?per_page=30" --jq ".[] | select(.target_commitish == \"$SHA\" and (.tag_name | startswith(\"android-v\"))) | .tag_name" | head -1)
+          if [ -z "$APK_TAG" ]; then echo "Android todavía no está (o no cambió): si sale después, se suma solo."; exit 0; fi
+          mkdir -p "$RUNNER_TEMP/apk"
+          gh release download "$APK_TAG" --repo "$REPO" --pattern ComicUnlimited.apk --dir "$RUNNER_TEMP/apk" --clobber
+          gh release upload "$TAG" "$RUNNER_TEMP/apk/ComicUnlimited.apk" --repo "$REPO" --clobber
+          AV=$(gh api "repos/$REPO/releases/tags/$APK_TAG" --jq .name | sed -n 's/.*Android \([0-9.]*\) .*/\1/p')
+          gh release edit "$TAG" --repo "$REPO" \
+            --title "Cómic Unlimited ${VERSION} · Android ${AV} (compilación ${{ github.run_number }})" \
+            --notes "iPhone: descargá ComicUnlimited.ipa desde Safari y abrilo con LiveContainer. Android: descargá ComicUnlimited.apk desde el teléfono Android y tocalo para instalar. Rama: ${{ github.ref_name }}."

@@ -9,6 +9,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - Si la clave de la comunidad está mal, ya no quedás encerrado en "Crear cuenta": abajo aparece **"Cambiar el código de invitación"**, que vuelve a la pantalla para pegar el código (en el iPhone y en Android).
 - Al tocar **Unirme** (o Guardar), la app prueba la clave en ese momento: si no sirve, lo avisa ahí mismo y no avanza.
 - En vez del error en inglés ("Invalid API key"), dice que la clave no es válida y qué hacer.
+- Cuando un cambio saca versión del iPhone y de Android a la vez, las dos quedan en **la misma Release** (ComicUnlimited.ipa y ComicUnlimited.apk).
 
 ## Android 0.7 · Todo lo que tenía el iPhone
 - **Biblioteca**: dos maneras nuevas de verla, **Arcos** (una carpeta por arco; abre el arco con todos sus números) y **Editoriales**. Orden nuevo en Todos: **Más nuevos** y **Más viejos** (por fecha de publicación). Los números que te faltan dicen **"Te falta · Descargar"** (busca en tus fuentes).
