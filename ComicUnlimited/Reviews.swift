@@ -51,6 +51,8 @@ struct ReviewSection: View {
         .sheet(isPresented: $editing) {
             ReviewEditor(template: template)
         }
+        RecommendButton(template: template)
+            .padding(.top, 6)
         FriendReviewsSection(comicKey: template.key)
     }
 }
@@ -59,6 +61,7 @@ struct ReviewEditor: View {
     let template: RealLibrary.Entry
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var spoiler = false
     private var library: RealLibrary { RealLibrary.shared }
 
     var body: some View {
@@ -72,6 +75,14 @@ struct ReviewEditor: View {
                     .scrollContentBackground(.hidden)
                     .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
                     .frame(minHeight: 180)
+                Toggle(isOn: $spoiler) {
+                    Label("Tiene spoilers", systemImage: "eye.slash")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .tint(Theme.magenta)
+                Text("Si cuenta algo importante de la historia: tus amigos lo ven tapado hasta que lo tocan.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.ink2)
                 Text(Community.shared.isLoggedIn
                      ? "Tu opinión sobre este cómic. La ven tus amigos de la comunidad."
                      : "Tu opinión sobre este cómic. Queda guardada en tu iPhone (si entrás a la Comunidad, también la ven tus amigos).")
@@ -97,13 +108,16 @@ struct ReviewEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
-                        library.setReview(text, for: template)
+                        library.setReview(text, spoiler: spoiler, for: template)
                         dismiss()
                     }
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .onAppear { text = library.entry(template.key)?.review ?? "" }
+            .onAppear {
+                text = library.entry(template.key)?.review ?? ""
+                spoiler = library.entry(template.key)?.spoiler ?? false
+            }
         }
     }
 }
@@ -191,6 +205,11 @@ struct ReviewRow: View {
                 }
                 .font(.caption)
                 if let review = entry.review {
+                    if entry.spoiler == true {
+                        Label("Tiene spoilers", systemImage: "eye.slash")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Theme.magenta)
+                    }
                     Text(review)
                         .font(.subheadline)
                         .foregroundStyle(Theme.ink)
@@ -284,6 +303,7 @@ struct CommunityView: View {
                     } else {
                         accountHeader
                         if community.needsDatabaseUpdate { DatabaseUpdateBanner() }
+                        SocialTopSections()
                         SectionTitle("Tus amigos comentaron")
                         if loadingFeed && feed.isEmpty {
                             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -299,6 +319,7 @@ struct CommunityView: View {
                         ForEach(feed) { review in
                             FeedItem(review: review)
                         }
+                        if community.social { SocialBottomSections() }
                     }
 
                     SectionTitle("Mis comentarios")
@@ -310,6 +331,9 @@ struct CommunityView: View {
                     }
                     ForEach(reviews, id: \.key) { entry in
                         EntryLink(entry: entry) { ReviewRow(entry: entry) }
+                        if let me = community.session?.userID, community.social {
+                            SocialBar(user: me, comicKey: entry.key, title: entry.title)
+                        }
                     }
 
                 }
@@ -373,6 +397,7 @@ struct CommunityView: View {
             feedError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         loadingFeed = false
+        await SocialStore.shared.loadHome(feed: feed)
     }
 }
 
@@ -388,6 +413,8 @@ enum CommunityRoute: Hashable {
     case guideSeries(String, Int, String)
     /// Una parada de una ruta: ruta, posición del primer número y camino.
     case guideBlock(String, Int, String)
+    /// Un club de lectura (por su código en la comunidad).
+    case club(String)
 }
 
 // MARK: - Configurar (primera vez)
@@ -766,10 +793,22 @@ struct RemoteReviewRow: View {
                 }
                 .font(.caption)
                 if let comment = review.comment, !comment.isEmpty {
-                    Text(comment)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.ink)
-                        .multilineTextAlignment(.leading)
+                    if review.spoiler == true && !SocialStore.shared.revealed.contains(review.id) {
+                        // Tapado hasta tocar "Ver spoiler" (abajo, en las reacciones).
+                        Label("Tiene spoilers", systemImage: "eye.slash")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Theme.magenta)
+                        Text(comment)
+                            .font(.subheadline)
+                            .lineLimit(2)
+                            .redacted(reason: .placeholder)
+                            .accessibilityHidden(true)
+                    } else {
+                        Text(comment)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.ink)
+                            .multilineTextAlignment(.leading)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -810,17 +849,22 @@ struct FriendReviewsSection: View {
     private var community: Community { Community.shared }
 
     var body: some View {
-        Group {
+        // VStack (no Group): un Group vacío no corre su .task y nunca se cargaría nada.
+        VStack(alignment: .leading, spacing: 0) {
             if !reviews.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     SectionTitle("Lo que dicen tus amigos")
-                    ForEach(reviews) { RemoteReviewRow(review: $0, showsUser: false) }
+                    ForEach(reviews) { review in
+                        RemoteReviewRow(review: review, showsUser: false)
+                        SocialBar(user: review.userId, comicKey: review.comicKey, title: review.title, review: review)
+                    }
                 }
             }
         }
         .task(id: comicKey) {
             guard community.isLoggedIn, !community.needsUsername else { return }
             reviews = (try? await community.reviews(for: comicKey)) ?? []
+            await SocialStore.shared.loadReactions(for: reviews.map { ($0.userId, $0.comicKey) })
         }
     }
 }
@@ -894,7 +938,8 @@ struct MetronCommunityRating: View {
     @State private var rating: (average: Double, count: Int)?
 
     var body: some View {
-        Group {
+        // VStack (no Group): un Group vacío no corre su .task.
+        VStack(alignment: .leading, spacing: 0) {
             if let rating = known ?? rating {
                 Label {
                     Text("Comunidad de Metron: ") + Text(String(format: "★ %.1f", rating.average)).bold()

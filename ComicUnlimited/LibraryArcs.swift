@@ -187,6 +187,11 @@ struct ArcFolderView: View {
 
                 readingOrderControls
 
+                // Club de lectura con amigos (los números en el orden que estás usando).
+                CreateClubButton(kind: "arc", target: "\(arcID)", name: arc?.name ?? name,
+                                 cover: arc?.image?.mediumUrl ?? arc?.image?.smallUrl) { clubItems() }
+                    .padding(.top, 8)
+
                 ComicVineSummary(deck: arc?.deck, description: arc?.description)
                     .padding(.top, 12)
 
@@ -294,6 +299,28 @@ struct ArcFolderView: View {
     }
 
     /// Botón para elegir el orden de lectura (Metron) y cambiar entre "orden de lectura" y "por fecha".
+    /// Los números del arco para un club: en el orden de lectura elegido, o por fecha.
+    private func clubItems() -> [ClubItem] {
+        let detailed = Dictionary(others.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func make(_ id: Int, _ fallback: String?) -> ClubItem {
+            let full = detailed[id]
+            let title = full.map(Self.title) ?? fallback
+            return ClubItem(id: id, t: title, c: full?.image?.smallUrl ?? full?.image?.thumbUrl)
+        }
+        var seen = Set<Int>()
+        if let order = readingOrder {
+            return order.items.compactMap { item in
+                guard let cv = item.cvID, seen.insert(cv).inserted else { return nil }
+                return make(cv, CVText.issueTitle(series: item.series, number: item.number))
+            }
+        }
+        return (arc?.issues ?? []).compactMap { issue in
+            guard seen.insert(issue.id).inserted else { return nil }
+            let subtitle = issue.name.map { name in " · " + name } ?? ""
+            return make(issue.id, issue.issueNumber.map { number in "#" + number + subtitle })
+        }
+    }
+
     @ViewBuilder private var readingOrderControls: some View {
         if let saved = orders.orders[arcID] {
             VStack(alignment: .leading, spacing: 8) {

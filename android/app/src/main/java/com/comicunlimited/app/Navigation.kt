@@ -49,6 +49,8 @@ sealed interface Route {
     data object WordPress : Route
     data class WordPressPost(val post: WPPost) : Route
     data class FriendProfile(val userID: String) : Route
+    /** Un club de lectura (por su código en la comunidad). */
+    data class Club(val id: String) : Route
     data class TPBEditor(val comicID: String) : Route
     data class PublisherFolder(val name: String) : Route
     data object ReadingHistory : Route
@@ -163,6 +165,7 @@ fun RouteScreen(route: Route) {
             Route.CommunitySettings -> CommunitySettingsScreen()
             Route.EditProfile -> EditProfileScreen()
             is Route.FriendProfile -> FriendProfileScreen(route.userID)
+            is Route.Club -> ClubScreen(route.id)
             is Route.TPBEditor -> TPBEditorScreen(route.comicID)
             is Route.PublisherFolder -> PublisherFolderScreen(route.name)
             Route.ReadingHistory -> ReadingHistoryScreen()

@@ -60,17 +60,20 @@ data class RemoteReview(
     val title: String, val coverURL: String?, val rating: Int?, val thumbs: Int?, val comment: String?,
     /** Lista ("quiero", "leyendo", "leido"), si comparte sus listas. */
     val status: String?, val updatedAt: String?, val authorName: String?, val authorAvatar: String?,
+    /** Tiene spoilers (0.8): el comentario se ve tapado hasta que lo tocás. */
+    val spoiler: Boolean = false,
 ) {
     val id get() = "$userID|$comicKey"
     val username get() = authorName ?: "alguien"
-    val date: Long? get() = updatedAt?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+    val date: Long? get() = Community.dateMillis(updatedAt)
 
     companion object {
         fun fromJson(o: JSONObject): RemoteReview {
             val p = o.optJSONObject("profiles")
             return RemoteReview(o.optString("user_id"), o.optString("comic_key"), o.int("cv_id"), o.int("metron_id"), o.str("kind"),
                                 o.optString("title"), o.str("cover_url"), o.int("rating"), o.int("thumbs"), o.str("comment"),
-                                o.str("status"), o.str("updated_at"), p?.str("username"), p?.str("avatar"))
+                                o.str("status"), o.str("updated_at"), p?.str("username"), p?.str("avatar"),
+                                o.optBoolean("spoiler", false))
         }
     }
 }
@@ -83,6 +86,7 @@ object Community {
     private const val SESSION_KEY = "community.session"
     private const val PROFILE_KEY = "community.profile"
     private const val V2_KEY = "community.v2"
+    private const val V3_KEY = "community.v3"
     const val BAD_KEY = "La clave de la comunidad no es válida. Tocá \"Cambiar el código de invitación\" y pegá el código de nuevo, entero (copialo con el botón desde el teléfono de quien te invitó)."
 
     private data class Session(var accessToken: String, var refreshToken: String, var expiresAt: Long, val userID: String, val email: String) {
@@ -101,7 +105,18 @@ object Community {
     var hasProfileV2 by mutableStateOf(false)
         private set
     private var checkedV2 by mutableStateOf(false)
-    val needsDatabaseUpdate get() = isLoggedIn && me != null && checkedV2 && !hasProfileV2
+    /** La base de datos tiene lo de la 0.8 (respuestas, reacciones, recomendaciones, actividad, clubes y rutas). */
+    var hasV3 by mutableStateOf(false)
+        private set
+    private var checkedV3 by mutableStateOf(false)
+    val needsDatabaseUpdate get() = isLoggedIn && me != null && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3))
+    /** Se puede usar lo nuevo de la 0.8. */
+    val social get() = isLoggedIn && me != null && hasV3
+    val myID: String? get() = session?.userID
+
+    /** Fecha de la base de datos en milisegundos. */
+    fun dateMillis(text: String?): Long? =
+        text?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
 
     /** Amigos (se agregaron los dos), pedidos que te llegaron y pedidos que mandaste. */
     var friends by mutableStateOf<List<CommunityProfile>>(emptyList())
@@ -131,6 +146,7 @@ object Community {
         projectURL = p.getString(URL_KEY, "") ?: ""
         apiKey = p.getString(ANON_KEY, "") ?: ""
         hasProfileV2 = p.getBoolean(V2_KEY, false)
+        hasV3 = p.getBoolean(V3_KEY, false)
         // La sesión va cifrada (es como una llave de tu cuenta).
         session = p.getString(SESSION_KEY, null)?.let { SecretStore.decrypt(it) }?.let { text ->
             runCatching {
@@ -215,6 +231,7 @@ object Community {
         session = null
         me = null
         friends = emptyList(); requests = emptyList(); pending = emptyList()
+        Social.reset()
         Settings.prefs.edit().remove(SESSION_KEY).remove(PROFILE_KEY).apply()
     }
 
@@ -246,6 +263,19 @@ object Community {
             runCatching { restList("profiles?id=eq.${s.userID}&select=id,username") }.getOrNull()
                 ?.firstOrNull()?.let { saveMe(CommunityProfile.fromJson(it)) }
         }
+        // ¿Ya está lo de la 0.8? (una consulta liviana a una tabla nueva)
+        try {
+            rest("GET", "route_progress?select=route&limit=1")
+            setV3(true)
+        } catch (e: CommunityException) {
+            if (e.server) setV3(false)
+        }
+    }
+
+    private fun setV3(value: Boolean) {
+        hasV3 = value
+        checkedV3 = true
+        Settings.prefs.edit().putBoolean(V3_KEY, value).apply()
     }
 
     private fun setV2(value: Boolean) {
@@ -352,7 +382,8 @@ object Community {
     // MARK: Comentarios y puntajes
 
     private val reviewColumns
-        get() = if (hasProfileV2) "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,status,updated_at,profiles(username,avatar)"
+        get() = if (hasProfileV2) "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,status,updated_at,profiles(username,avatar)" +
+                    (if (hasV3) ",spoiler" else "")
                 else "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,updated_at,profiles(username)"
     /** Solo filas con comentario o puntaje (no las que son solo "está en su lista"). */
     private const val ONLY_OPINIONS = "or=(comment.not.is.null,rating.not.is.null,thumbs.not.is.null)"
@@ -368,6 +399,14 @@ object Community {
     suspend fun reviews(comicKey: String): List<RemoteReview> {
         val s = session ?: throw notLoggedIn()
         return restList("reviews?select=$reviewColumns&comic_key=eq.${enc(comicKey)}&user_id=neq.${s.userID}&$ONLY_OPINIONS&order=updated_at.desc")
+            .map { RemoteReview.fromJson(it) }
+    }
+
+    /** Comentarios de varias personas sobre varios cómics (por ejemplo, los miembros de un club). Solo los de tus amigos. */
+    suspend fun reviews(users: List<String>, keys: List<String>): List<RemoteReview> {
+        val safe = keys.filter { k -> k.isNotEmpty() && k.all { it.isLetterOrDigit() || it == '-' } }.take(150)
+        if (users.isEmpty() || safe.isEmpty()) return emptyList()
+        return restList("reviews?select=$reviewColumns&user_id=in.(${users.joinToString(",")})&comic_key=in.(${safe.joinToString(",")})&comment=not.is.null&order=updated_at.desc&limit=100")
             .map { RemoteReview.fromJson(it) }
     }
 
@@ -404,9 +443,10 @@ object Community {
             runCatching { rest("PATCH", "profiles?id=eq.${s.userID}", JSONObject().put("read_count", read), prefer = "return=minimal") }
         }
         loadFriends()
+        if (hasV3) Social.syncMyProgress()
     }
 
-    private val sharesLists get() = hasProfileV2 && (me?.shareLists ?: true)
+    val sharesLists get() = hasProfileV2 && (me?.shareLists ?: true)
 
     /** Qué se sube: lo que tiene comentario o puntaje y, si compartís tus listas, también lo que está en una lista. */
     private fun shouldShare(e: RealEntry) = e.review != null || e.rating != null || e.thumbs != null || (sharesLists && e.status != null)
@@ -424,12 +464,13 @@ object Community {
         put("thumbs", e.thumbs ?: JSONObject.NULL)
         put("comment", e.review ?: JSONObject.NULL)
         if (hasProfileV2) put("status", if (sharesLists) (e.status?.raw ?: JSONObject.NULL) else JSONObject.NULL)
+        if (hasV3) put("spoiler", e.spoiler)
     }
 
     // MARK: Pedidos a Supabase
 
     private fun notLoggedIn() = CommunityException("Entrá con tu cuenta de la comunidad.")
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     private suspend fun auth(path: String, body: JSONObject): JSONObject {
         val b = base
@@ -439,7 +480,7 @@ object Community {
     }
 
     /** Pedido a las tablas. `path` es lo que va después de /rest/v1/. Devuelve el texto de la respuesta. */
-    private suspend fun rest(method: String, path: String, body: Any? = null, prefer: String? = null): String {
+    suspend fun rest(method: String, path: String, body: Any? = null, prefer: String? = null): String {
         val b = base
         if (b == null || !isConfigured) throw CommunityException("Falta configurar la comunidad (la dirección y la clave del proyecto).")
         refreshIfNeeded()
@@ -449,7 +490,7 @@ object Community {
         return send(method, "$b/rest/v1/$path", headers, body?.toString())
     }
 
-    private suspend fun restList(path: String): List<JSONObject> {
+    suspend fun restList(path: String): List<JSONObject> {
         val text = rest("GET", path)
         return runCatching { JSONArray(text).objectList() }.getOrDefault(emptyList())
     }
@@ -540,10 +581,195 @@ create policy "comentarios: cambiar los míos" on public.reviews for update to a
 create policy "comentarios: borrar los míos" on public.reviews for delete to authenticated using (user_id = auth.uid());
 
 $UPDATE_V2_BODY
-""".trimStart()
+$V3_BODY""".trimStart()
 
     /** Actualización de la 0.30 del iPhone, para quien ya armó la base de datos antes (no borra nada). */
     val UPDATE_V2 = "-- Cómic Unlimited 0.30: pegar en Supabase → SQL Editor → Run (no borra nada)\n\n$UPDATE_V2_BODY"
+
+    /** Actualización de la 0.8 de Android (0.54 del iPhone), para quien ya armó la base de datos antes (no borra nada).
+     *  Trae también la de la 0.30, por si faltaba. */
+    val UPDATE_V3 get() = "-- Cómic Unlimited 0.54 (Android 0.8): pegar en Supabase → SQL Editor → Run (no borra nada)\n\n$UPDATE_V2_BODY\n$V3_BODY"
+
+    /** Lo nuevo: respuestas, reacciones, spoilers, recomendaciones, actividad, clubes de lectura y rutas entre amigos.
+     *  Todo se ve solo entre amigos mutuos; los clubes, solo sus miembros; cada uno escribe solo lo suyo. */
+    private val V3_BODY get() = """
+-- 0.54: respuestas, reacciones, spoilers, recomendaciones, actividad, clubes de lectura y rutas entre amigos
+alter table public.reviews add column if not exists spoiler boolean not null default false;
+
+-- ¿Puede "a" ver lo de "b"? (es lo suyo o son amigos)
+create or replace function public.can_see(a uuid, b uuid) returns boolean
+language sql stable security definer set search_path = public as ${'$'}${'$'}
+  select a = b or public.are_friends(a, b);
+${'$'}${'$'};
+
+create table if not exists public.replies (
+  id uuid primary key default gen_random_uuid(),
+  review_user uuid not null references public.profiles(id) on delete cascade,
+  comic_key text not null,
+  author uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 1000),
+  spoiler boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists replies_review on public.replies (review_user, comic_key);
+alter table public.replies enable row level security;
+drop policy if exists "respuestas: ver" on public.replies;
+drop policy if exists "respuestas: escribir" on public.replies;
+drop policy if exists "respuestas: borrar" on public.replies;
+create policy "respuestas: ver" on public.replies for select to authenticated
+  using (public.can_see(auth.uid(), review_user) and public.can_see(auth.uid(), author));
+create policy "respuestas: escribir" on public.replies for insert to authenticated
+  with check (author = auth.uid() and public.can_see(auth.uid(), review_user));
+create policy "respuestas: borrar" on public.replies for delete to authenticated
+  using (author = auth.uid() or review_user = auth.uid());
+
+create table if not exists public.reactions (
+  review_user uuid not null references public.profiles(id) on delete cascade,
+  comic_key text not null,
+  user_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  emoji text not null check (emoji in ('🔥', '😂', '😢', '😮', '❤️')),
+  created_at timestamptz not null default now(),
+  primary key (review_user, comic_key, user_id)
+);
+alter table public.reactions enable row level security;
+drop policy if exists "reacciones: ver" on public.reactions;
+drop policy if exists "reacciones: poner" on public.reactions;
+drop policy if exists "reacciones: cambiar" on public.reactions;
+drop policy if exists "reacciones: sacar" on public.reactions;
+create policy "reacciones: ver" on public.reactions for select to authenticated
+  using (public.can_see(auth.uid(), review_user) and public.can_see(auth.uid(), user_id));
+create policy "reacciones: poner" on public.reactions for insert to authenticated
+  with check (user_id = auth.uid() and public.can_see(auth.uid(), review_user));
+create policy "reacciones: cambiar" on public.reactions for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid() and public.can_see(auth.uid(), review_user));
+create policy "reacciones: sacar" on public.reactions for delete to authenticated using (user_id = auth.uid());
+
+create table if not exists public.recommendations (
+  id uuid primary key default gen_random_uuid(),
+  from_user uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  to_user uuid not null references public.profiles(id) on delete cascade,
+  comic_key text not null,
+  cv_id integer,
+  metron_id integer,
+  kind text,
+  title text not null check (char_length(title) <= 300),
+  cover_url text,
+  note text check (char_length(note) <= 300),
+  seen boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists recommendations_to on public.recommendations (to_user, created_at desc);
+alter table public.recommendations enable row level security;
+drop policy if exists "recomendaciones: ver" on public.recommendations;
+drop policy if exists "recomendaciones: mandar" on public.recommendations;
+drop policy if exists "recomendaciones: marcar vista" on public.recommendations;
+drop policy if exists "recomendaciones: borrar" on public.recommendations;
+create policy "recomendaciones: ver" on public.recommendations for select to authenticated
+  using (from_user = auth.uid() or to_user = auth.uid());
+create policy "recomendaciones: mandar" on public.recommendations for insert to authenticated
+  with check (from_user = auth.uid() and public.are_friends(auth.uid(), to_user));
+create policy "recomendaciones: marcar vista" on public.recommendations for update to authenticated
+  using (to_user = auth.uid()) with check (to_user = auth.uid());
+create policy "recomendaciones: borrar" on public.recommendations for delete to authenticated
+  using (from_user = auth.uid() or to_user = auth.uid());
+
+create table if not exists public.activity (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  verb text not null check (verb in ('empezo', 'termino', 'medalla', 'ruta')),
+  comic_key text,
+  cv_id integer,
+  kind text,
+  title text not null check (char_length(title) <= 300),
+  cover_url text,
+  detail text check (char_length(detail) <= 200),
+  created_at timestamptz not null default now()
+);
+create index if not exists activity_created on public.activity (created_at desc);
+alter table public.activity enable row level security;
+drop policy if exists "actividad: ver" on public.activity;
+drop policy if exists "actividad: escribir" on public.activity;
+drop policy if exists "actividad: borrar" on public.activity;
+create policy "actividad: ver" on public.activity for select to authenticated
+  using (public.can_see(auth.uid(), user_id));
+create policy "actividad: escribir" on public.activity for insert to authenticated with check (user_id = auth.uid());
+create policy "actividad: borrar" on public.activity for delete to authenticated using (user_id = auth.uid());
+
+create table if not exists public.clubs (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 80),
+  kind text not null check (kind in ('arc', 'list', 'route')),
+  target text not null check (char_length(target) <= 80),
+  cover_url text,
+  items jsonb not null default '[]' check (jsonb_typeof(items) = 'array' and jsonb_array_length(items) <= 1000),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.club_members (
+  club_id uuid not null references public.clubs(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  read_ids integer[] not null default '{}' check (cardinality(read_ids) <= 1000),
+  updated_at timestamptz not null default now(),
+  primary key (club_id, user_id)
+);
+alter table public.clubs enable row level security;
+alter table public.club_members enable row level security;
+
+create or replace function public.in_club(c uuid, u uuid) returns boolean
+language sql stable security definer set search_path = public as ${'$'}${'$'}
+  select exists (select 1 from club_members where club_id = c and user_id = u);
+${'$'}${'$'};
+create or replace function public.club_owner(c uuid) returns uuid
+language sql stable security definer set search_path = public as ${'$'}${'$'}
+  select owner from clubs where id = c;
+${'$'}${'$'};
+
+drop policy if exists "clubes: ver" on public.clubs;
+drop policy if exists "clubes: crear" on public.clubs;
+drop policy if exists "clubes: cambiar" on public.clubs;
+drop policy if exists "clubes: borrar" on public.clubs;
+create policy "clubes: ver" on public.clubs for select to authenticated
+  using (owner = auth.uid() or public.in_club(id, auth.uid()));
+create policy "clubes: crear" on public.clubs for insert to authenticated with check (owner = auth.uid());
+create policy "clubes: cambiar" on public.clubs for update to authenticated
+  using (owner = auth.uid()) with check (owner = auth.uid());
+create policy "clubes: borrar" on public.clubs for delete to authenticated using (owner = auth.uid());
+
+drop policy if exists "miembros: ver" on public.club_members;
+drop policy if exists "miembros: sumar" on public.club_members;
+drop policy if exists "miembros: avance" on public.club_members;
+drop policy if exists "miembros: salir" on public.club_members;
+create policy "miembros: ver" on public.club_members for select to authenticated
+  using (public.in_club(club_id, auth.uid()));
+create policy "miembros: sumar" on public.club_members for insert to authenticated
+  with check (public.club_owner(club_id) = auth.uid()
+              and (user_id = auth.uid() or public.are_friends(auth.uid(), user_id)));
+create policy "miembros: avance" on public.club_members for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "miembros: salir" on public.club_members for delete to authenticated
+  using (user_id = auth.uid() or public.club_owner(club_id) = auth.uid());
+
+create table if not exists public.route_progress (
+  user_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  route text not null check (char_length(route) <= 40),
+  points integer not null default 0,
+  medals integer not null default 0,
+  eras integer not null default 0,
+  issues integer not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, route)
+);
+alter table public.route_progress enable row level security;
+drop policy if exists "rutas: ver" on public.route_progress;
+drop policy if exists "rutas: escribir" on public.route_progress;
+drop policy if exists "rutas: cambiar" on public.route_progress;
+create policy "rutas: ver" on public.route_progress for select to authenticated
+  using (public.can_see(auth.uid(), user_id));
+create policy "rutas: escribir" on public.route_progress for insert to authenticated with check (user_id = auth.uid());
+create policy "rutas: cambiar" on public.route_progress for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+notify pgrst, 'reload schema';
+""".trimStart()
 
     private val UPDATE_V2_BODY get() = """
 -- 0.30: perfiles (nombre, bio, emoji, compartir listas, cuántos leíste) y listas compartidas

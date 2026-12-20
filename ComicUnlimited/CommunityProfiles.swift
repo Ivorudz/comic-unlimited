@@ -42,12 +42,12 @@ struct DatabaseUpdateBanner: View {
             Label("Falta actualizar la base de datos", systemImage: "arrow.triangle.2.circlepath")
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(Theme.ink)
-            Text("Para los perfiles y las listas compartidas: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Después volvé a esta pantalla.")
+            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura y rutas entre amigos: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.")
                 .font(.caption)
                 .foregroundStyle(Theme.ink2)
             HStack {
                 Button(copied ? "¡Copiado!" : "Copiar el texto") {
-                    UIPasteboard.general.string = CommunitySetup.updateV2
+                    UIPasteboard.general.string = CommunitySetup.updateV3
                     copied = true
                 }
                 .buttonStyle(.borderedProminent)
@@ -88,6 +88,7 @@ struct FeedItem: View {
             }
             .buttonStyle(.plain)
             RemoteReviewLink(review: review) { RemoteReviewRow(review: review, showsUser: true) }
+            SocialBar(user: review.userId, comicKey: review.comicKey, title: review.title, review: review)
         }
     }
 }
@@ -256,7 +257,7 @@ struct EditProfileView: View {
             Section {
                 Toggle("Compartir mis listas con mis amigos", isOn: $shareLists)
             } footer: {
-                Text("Tus amigos ven qué estás leyendo, qué querés leer y qué leíste. Tus comentarios y puntajes los ven siempre.")
+                Text("Tus amigos ven qué estás leyendo, qué querés leer y qué leíste, qué empezás y terminás, y tus puntos en las rutas. Tus comentarios y puntajes los ven siempre.")
             }
 
             Section {

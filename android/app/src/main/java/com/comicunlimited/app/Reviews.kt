@@ -127,6 +127,7 @@ fun ReviewSection(template: RealEntry) {
         } else {
             AccentLink("Escribir un comentario", Icons.Filled.Edit) { editing = true }
         }
+        RecommendButton(template)
         FriendReviewsSection(template.key)
     }
     if (editing) ReviewEditorDialog(template) { editing = false }
@@ -135,6 +136,7 @@ fun ReviewSection(template: RealEntry) {
 @Composable
 fun ReviewEditorDialog(template: RealEntry, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(RealLibrary.entry(template.key)?.review ?: "") }
+    var spoiler by rememberSaveable { mutableStateOf(RealLibrary.entry(template.key)?.spoiler ?: false) }
     val hasReview = RealLibrary.entry(template.key)?.review != null
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -145,6 +147,9 @@ fun ReviewEditorDialog(template: RealEntry, onDismiss: () -> Unit) {
                 Text(template.title, color = AppColors.ink, fontWeight = FontWeight.Bold)
                 OutlinedTextField(text, { text = it.take(4000) }, colors = fieldColors(), shape = RoundedCornerShape(12.dp),
                                   minLines = 5, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp))
+                SwitchLine("Tiene spoilers", spoiler) { spoiler = it }
+                Text("Si cuenta algo importante de la historia: tus amigos lo ven tapado hasta que lo tocan.",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 Text(if (Community.isLoggedIn) "Tu opinión sobre este cómic. La ven tus amigos de la comunidad."
                      else "Tu opinión sobre este cómic. Queda guardada en tu teléfono (si entrás a la Comunidad, también la ven tus amigos).",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
@@ -156,7 +161,7 @@ fun ReviewEditorDialog(template: RealEntry, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { RealLibrary.setReview(text, template); onDismiss() }, enabled = text.isNotBlank()) {
+            TextButton(onClick = { RealLibrary.setReview(text, template, spoiler); onDismiss() }, enabled = text.isNotBlank()) {
                 Text("Guardar", color = if (text.isNotBlank()) AppColors.accent else AppColors.ink2, fontWeight = FontWeight.Bold)
             }
         },
@@ -194,6 +199,8 @@ fun ReviewRow(entry: RealEntry) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(entry.title, color = AppColors.ink, fontWeight = FontWeight.Bold)
                 ScoreLine(entry.rating, entry.thumbs, entry.reviewDate)
+                if (entry.spoiler && entry.review != null) Text("Tiene spoilers", color = AppColors.accent, fontWeight = FontWeight.Bold,
+                                                               style = MaterialTheme.typography.bodySmall)
                 entry.review?.let { Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis) }
             }
         }
@@ -207,7 +214,11 @@ fun MyReviews(emptyText: String) {
     SectionTitle("Mis comentarios")
     val reviews = RealLibrary.reviews
     if (reviews.isEmpty()) Text(emptyText, color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
-    reviews.forEach { ReviewRow(it) }
+    val me = Community.myID
+    reviews.forEach {
+        ReviewRow(it)
+        if (me != null && Community.social) SocialBar(me, it.key, it.title)
+    }
 }
 
 // MARK: - Comentarios de amigos
@@ -231,7 +242,13 @@ fun RemoteReviewRow(review: RemoteReview, showsCover: Boolean = true) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (showsCover) Text(review.title, color = AppColors.ink, fontWeight = FontWeight.Bold)
                 ScoreLine(review.rating, review.thumbs, review.date, user = review.username)
-                review.comment?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium) }
+                review.comment?.takeIf { it.isNotEmpty() }?.let {
+                    if (review.spoiler && review.id !in Social.revealed) {
+                        // Tapado hasta tocar "Ver spoiler" (abajo, en las reacciones).
+                        Text("Tiene spoilers · tocá \"Ver spoiler\"", color = AppColors.accent, fontWeight = FontWeight.Bold,
+                             style = MaterialTheme.typography.bodySmall)
+                    } else Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
         Divider()
@@ -245,11 +262,15 @@ fun FriendReviewsSection(comicKey: String) {
     LaunchedEffect(comicKey, Community.isLoggedIn) {
         if (!Community.isLoggedIn || Community.needsUsername) return@LaunchedEffect
         reviews = runCatching { Community.reviews(comicKey) }.getOrDefault(emptyList())
+        Social.loadReactions(reviews.map { it.userID to it.comicKey })
     }
     if (reviews.isNotEmpty()) {
         Column {
             SectionTitle("Lo que dicen tus amigos")
-            reviews.forEach { RemoteReviewRow(it, showsCover = false) }
+            reviews.forEach {
+                RemoteReviewRow(it, showsCover = false)
+                SocialBar(it.userID, it.comicKey, it.title, it)
+            }
         }
     }
 }
@@ -305,6 +326,7 @@ private object CommunityFeed {
             error = e.message
         }
         loading = false
+        Social.loadHome(items)
     }
 }
 
@@ -335,6 +357,7 @@ fun CommunityTab() {
             else -> {
                 AccountHeader()
                 if (Community.needsDatabaseUpdate) DatabaseUpdateBanner()
+                SocialTopSections()
                 SectionTitle("Tus amigos comentaron")
                 val feed = CommunityFeed.items
                 when {
@@ -345,6 +368,7 @@ fun CommunityTab() {
                         else "Tus amigos todavía no comentaron nada.", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
                 }
                 feed.forEach { FeedItem(it) }
+                SocialBottomSections()
             }
         }
         MyReviews("Todavía no comentaste ningún cómic. Al terminar uno, en el lector aparece \"¿Qué te pareció?\". También podés comentar desde la ficha de cualquier cómic.")
@@ -386,6 +410,7 @@ private fun FeedItem(review: RemoteReview) {
             Text("  @${review.username}", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
         }
         RemoteReviewRow(review)
+        SocialBar(review.userID, review.comicKey, review.title, review)
     }
 }
 
@@ -543,9 +568,9 @@ fun DatabaseUpdateBanner() {
                 Icon(Icons.Filled.Sync, contentDescription = null, tint = AppColors.ink, modifier = Modifier.size(18.dp))
                 Text("  Falta actualizar la base de datos", color = AppColors.ink, fontWeight = FontWeight.Bold)
             }
-            Text("Para los perfiles y las listas compartidas: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Después volvé a esta pantalla.",
+            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura y rutas entre amigos: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.",
                  color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
-            PrimaryButton(if (copied) "¡Copiado!" else "Copiar el texto") { clipboard.setText(AnnotatedString(CommunitySetup.UPDATE_V2)); copied = true }
+            PrimaryButton(if (copied) "¡Copiado!" else "Copiar el texto") { clipboard.setText(AnnotatedString(CommunitySetup.UPDATE_V3)); copied = true }
             if (!ref.isNullOrEmpty()) AccentLink("Abrir SQL Editor") { runCatching { uri.openUri("https://supabase.com/dashboard/project/$ref/sql/new") } }
         }
     }
@@ -810,7 +835,7 @@ fun EditProfileScreen() {
             Spacer(Modifier.size(14.dp))
             Card {
                 SwitchLine("Compartir mis listas con mis amigos", shareLists) { shareLists = it }
-                Text("Tus amigos ven qué estás leyendo, qué querés leer y qué leíste. Tus comentarios y puntajes los ven siempre.",
+                Text("Tus amigos ven qué estás leyendo, qué querés leer y qué leíste, qué empezás y terminás, y tus puntos en las rutas. Tus comentarios y puntajes los ven siempre.",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.size(14.dp))

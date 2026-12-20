@@ -399,6 +399,14 @@ fun ArcScreen(id: Int, name: String) {
         }
         item { RealLibraryControls(RealEntry.of(arc)) }
         item { ReadingOrderControls(id, arc.name ?: name) }
+        // Club de lectura con amigos (los números en el orden que se está usando).
+        item {
+            CreateClubButton("arc", "$id", arc.name ?: name, arc.image?.medium) {
+                (issues + extra).filter { it.id > 0 }.distinctBy { it.id }.map { i ->
+                    ClubItem(i.id, i.volume?.name?.let { CVText.issueTitle(it, i.issueNumber) } ?: i.issueNumber?.let { "#$it" }, i.image?.small)
+                }
+            }
+        }
         if (hasSummary(arc.deck, arc.description)) item { Box(Modifier.padding(top = 16.dp)) { ComicVineSummary(arc.deck, arc.description) } }
         section(if (inOrder != null) "Números, en orden de lectura" else "Números, por fecha de tapa")
         arcRows(issues, "o")

@@ -51,16 +51,13 @@ struct RemoteReview: Decodable, Identifiable, Hashable {
     let status: String?
     let updatedAt: String?
     let profiles: Author?
+    /// Tiene spoilers (0.54): el comentario se ve tapado hasta que lo tocás.
+    var spoiler: Bool? = nil
 
     var id: String { userId + "|" + comicKey }
     var username: String { profiles?.username ?? "alguien" }
 
-    var date: Date? {
-        guard let updatedAt else { return nil }
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.date(from: updatedAt) ?? ISO8601DateFormatter().date(from: updatedAt)
-    }
+    var date: Date? { Community.date(updatedAt) }
 }
 
 enum CommunityError: LocalizedError {
@@ -116,7 +113,14 @@ final class Community {
     private(set) var hasProfileV2 = UserDefaults.standard.bool(forKey: "community.v2")
     /// Ya probamos si la base de datos está actualizada (para mostrar el aviso solo si hace falta).
     private(set) var checkedV2 = false
-    var needsDatabaseUpdate: Bool { isLoggedIn && me != nil && checkedV2 && !hasProfileV2 }
+    /// La base de datos tiene lo de la 0.54 (respuestas, reacciones, recomendaciones, actividad, clubes y rutas).
+    private(set) var hasV3 = UserDefaults.standard.bool(forKey: "community.v3")
+    private(set) var checkedV3 = false
+    var needsDatabaseUpdate: Bool {
+        isLoggedIn && me != nil && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3))
+    }
+    /// Se puede usar lo nuevo de la 0.54.
+    var social: Bool { isLoggedIn && me != nil && hasV3 }
 
     /// Amigos (se agregaron los dos), pedidos que te llegaron y pedidos que mandaste.
     private(set) var friends: [CommunityProfile] = []
@@ -233,6 +237,7 @@ final class Community {
         friends = []
         requests = []
         pending = []
+        SocialStore.shared.reset()
         SecretBox.set(nil, service: Self.secretService, account: "session")
         UserDefaults.standard.removeObject(forKey: Self.profileKey)
     }
@@ -267,6 +272,27 @@ final class Community {
             let list: [CommunityProfile]? = try? await rest("GET", "profiles?id=eq.\(session.userID)&select=id,username")
             if let found = list?.first { setMe(found) }
         } catch {}
+        // ¿Ya está lo de la 0.54? (una consulta liviana a una tabla nueva)
+        do {
+            let _: [[String: String]]? = try await rest("GET", "route_progress?select=route&limit=1")
+            setV3(true)
+        } catch CommunityError.server {
+            setV3(false)
+        } catch {}
+    }
+
+    private func setV3(_ value: Bool) {
+        hasV3 = value
+        checkedV3 = true
+        UserDefaults.standard.set(value, forKey: "community.v3")
+    }
+
+    /// Fecha de la base de datos ("2026-12-20T10:00:00.123+00:00").
+    nonisolated static func date(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: text) ?? ISO8601DateFormatter().date(from: text)
     }
 
     private func setV2(_ value: Bool) {
@@ -384,6 +410,7 @@ final class Community {
     private var reviewColumns: String {
         hasProfileV2
             ? "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,status,updated_at,profiles(username,avatar)"
+                + (hasV3 ? ",spoiler" : "")
             : "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,updated_at,profiles(username)"
     }
     /// Solo filas con comentario o puntaje (no las que son solo "está en su lista").
@@ -400,6 +427,14 @@ final class Community {
         guard let session else { throw CommunityError.notLoggedIn }
         let key = comicKey.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? comicKey
         return try await rest("GET", "reviews?select=\(reviewColumns)&comic_key=eq.\(key)&user_id=neq.\(session.userID)&\(Self.onlyOpinions)&order=updated_at.desc") ?? []
+    }
+
+    /// Comentarios de varias personas sobre varios cómics (por ejemplo, los miembros de un club).
+    /// La base de datos solo devuelve los de tus amigos.
+    func reviews(users: [String], keys: [String]) async throws -> [RemoteReview] {
+        let safe = keys.filter { k in !k.isEmpty && k.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" } }.prefix(150)
+        guard !users.isEmpty, !safe.isEmpty else { return [] }
+        return try await rest("GET", "reviews?select=\(reviewColumns)&user_id=in.(\(users.joined(separator: ",")))&comic_key=in.(\(safe.joined(separator: ",")))&comment=not.is.null&order=updated_at.desc&limit=100") ?? []
     }
 
     /// Sube (o borra) tu comentario y puntaje de un cómic.
@@ -434,9 +469,10 @@ final class Community {
             _ = try? await rest("PATCH", "profiles?id=eq.\(session.userID)", body: ["read_count": read], prefer: "return=minimal")
         }
         await loadFriends()
+        if hasV3 { await SocialStore.shared.syncMyProgress() }
     }
 
-    private var sharesLists: Bool { hasProfileV2 && (me?.shareLists ?? true) }
+    var sharesLists: Bool { hasProfileV2 && (me?.shareLists ?? true) }
 
     /// Qué se sube: lo que tiene comentario o puntaje y, si compartís tus listas, también lo que está en una lista.
     private func shouldShare(_ e: RealLibrary.Entry) -> Bool {
@@ -460,6 +496,7 @@ final class Community {
         if hasProfileV2 {
             row["status"] = sharesLists ? (e.status.map { $0.rawValue as Any } ?? NSNull()) : NSNull()
         }
+        if hasV3 { row["spoiler"] = e.spoiler ?? false }
         return row
     }
 
@@ -479,7 +516,7 @@ final class Community {
 
     /// Pedido a las tablas. `path` es lo que va después de /rest/v1/.
     @discardableResult
-    private func rest<T: Decodable>(_ method: String, _ path: String, body: Any? = nil,
+    func rest<T: Decodable>(_ method: String, _ path: String, body: Any? = nil,
                                     prefer: String? = nil) async throws -> T? {
         guard let base, isConfigured else { throw CommunityError.notConfigured }
         try await refreshIfNeeded()
@@ -499,7 +536,8 @@ final class Community {
     }
 
     /// Para pedidos que no devuelven nada.
-    private func rest(_ method: String, _ path: String, body: Any? = nil, prefer: String? = nil) async throws -> Bool {
+    @discardableResult
+    func rest(_ method: String, _ path: String, body: Any? = nil, prefer: String? = nil) async throws -> Bool {
         let _: EmptyResponse? = try await rest(method, path, body: body, prefer: prefer)
         return true
     }

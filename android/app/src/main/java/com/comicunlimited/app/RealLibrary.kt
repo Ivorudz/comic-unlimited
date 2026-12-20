@@ -71,6 +71,8 @@ data class RealEntry(
     val reviewDate: Long? = null,
     /** En qué ítem de tu colección de Metron quedó (para actualizar las estrellas allá). */
     val metronCollectionID: Int? = null,
+    /** Tu comentario tiene spoilers (tus amigos lo ven tapado hasta tocarlo). */
+    val spoiler: Boolean = false,
 ) {
     val key get() = "${kind.raw}-$id"
     val isIssue get() = kind == EntryKind.ISSUE
@@ -96,6 +98,7 @@ data class RealEntry(
         put("updated", updated)
         review?.let { put("review", it) }; reviewDate?.let { put("reviewDate", it) }
         metronCollectionID?.let { put("metronCollectionID", it) }
+        if (spoiler) put("spoiler", true)
     }
 
     companion object {
@@ -109,6 +112,7 @@ data class RealEntry(
             rating = o.int("rating"), thumbs = o.int("thumbs"), updated = o.optLong("updated"),
             review = o.str("review"), reviewDate = if (o.has("reviewDate")) o.optLong("reviewDate") else null,
             metronCollectionID = o.int("metronCollectionID"),
+            spoiler = o.optBoolean("spoiler", false),
         )
 
         fun of(d: CVIssueDetail) = RealEntry(
@@ -173,11 +177,11 @@ object RealLibrary {
     }
 
     /** Guarda (o borra, si queda vacío) tu comentario. Comentar pasa a "Leído" si no estaba en ninguna lista. */
-    fun setReview(text: String?, template: RealEntry) {
+    fun setReview(text: String?, template: RealEntry, spoiler: Boolean = false) {
         val e = entries[template.key] ?: template
         val clean = text?.trim().orEmpty()
         val review = clean.ifEmpty { null }
-        save(e.copy(review = review, reviewDate = review?.let { System.currentTimeMillis() },
+        save(e.copy(review = review, reviewDate = review?.let { System.currentTimeMillis() }, spoiler = review != null && spoiler,
                     status = if (review != null && e.status == null) ReadStatus.READ else e.status))
     }
 
@@ -235,6 +239,11 @@ object RealLibrary {
         } else {
             if (e.status == ReadStatus.READ || e.status == ReadStatus.READING) return
             save(e.copy(status = ReadStatus.READING, coverURL = e.coverURL ?: template.coverURL))
+        }
+        // "Ana empezó / terminó …" en la actividad de tus amigos (solo números).
+        if (e.isIssue) {
+            val posted = entries[e.key] ?: e
+            AppFiles.scope.launch { Social.postActivity(if (finished) ActivityVerb.FINISHED else ActivityVerb.STARTED, posted) }
         }
     }
 

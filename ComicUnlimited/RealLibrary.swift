@@ -55,6 +55,8 @@ final class RealLibrary {
         var reviewDate: Double? = nil
         /// En tu colección de Metron (si se mandó): para actualizar ahí las estrellas.
         var metronCollectionID: Int? = nil
+        /// Tu comentario tiene spoilers (tus amigos lo ven tapado hasta tocarlo).
+        var spoiler: Bool? = nil
 
         var isSeries: Bool { kind == .series }
         var isArc: Bool { kind == .arc }
@@ -148,6 +150,11 @@ final class RealLibrary {
         if entry.coverURL == nil { entry.coverURL = template.coverURL }
         save(entry)
         shareWithFriends(entry.key)
+        // "Ana empezó / terminó …" en la actividad de tus amigos (solo números).
+        if entry.isIssue {
+            let posted = entry
+            Task { await SocialStore.shared.postActivity(finished ? .finished : .started, entry: posted) }
+        }
     }
 
     /// Números guardados desde una ficha de Metron (con id negativo): si Comic Vine ya los tiene,
@@ -186,10 +193,11 @@ final class RealLibrary {
     }
 
     /// Guarda (o borra, si queda vacío) tu comentario.
-    func setReview(_ text: String?, for template: Entry) {
+    func setReview(_ text: String?, spoiler: Bool = false, for template: Entry) {
         var entry = entries[template.key] ?? template
         let clean = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         entry.review = clean.isEmpty ? nil : clean
+        entry.spoiler = clean.isEmpty || !spoiler ? nil : true
         entry.reviewDate = clean.isEmpty ? nil : Date().timeIntervalSince1970
         if entry.review != nil && entry.status == nil { entry.status = .read }
         save(entry)

@@ -378,6 +378,16 @@ struct CustomListView: View {
                             .font(.caption)
                             .foregroundStyle(Theme.ink2)
                     }
+                    if list.items.contains(where: { $0.cvID != nil }) {
+                        CreateClubButton(kind: "list", target: "\(listID)", name: list.name,
+                                         cover: list.items.first(where: { $0.cover != nil })?.cover) {
+                            var seen = Set<Int>()
+                            return list.items.compactMap { item in
+                                guard let cv = item.cvID, seen.insert(cv).inserted else { return nil }
+                                return ClubItem(id: cv, t: item.title, c: item.cover)
+                            }
+                        }
+                    }
                 }
                 .padding(.vertical, 4)
             } footer: {

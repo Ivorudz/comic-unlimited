@@ -143,6 +143,10 @@ private struct GuideRouteScreen: View {
                     } else if !blocks.isEmpty {
                         doneCard.padding(.top, 18)
                     }
+                    // Puntos de tus amigos en esta ruta y club de lectura (Comunidad).
+                    FriendsRouteRanking(routeID: route.id, color: info.color)
+                    CreateClubButton(kind: "route", target: route.id, name: route.title) { [] }
+                        .padding(.top, 6)
 
                     if showsWay {
                         wayContent(sections: sections, eras: eras, next: next, path: path, read: read, owned: owned)

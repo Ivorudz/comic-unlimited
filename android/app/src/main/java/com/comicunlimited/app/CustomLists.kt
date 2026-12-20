@@ -444,6 +444,11 @@ fun CustomListScreen(listID: Int) {
                         Text("Abre ${next.displayTitle}. Al terminar, \"Siguiente número\" sigue esta lista.",
                              color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                     }
+                    if (list.items.any { it.cvID != null }) {
+                        CreateClubButton("list", "$listID", list.name, list.items.firstOrNull { it.cover != null }?.cover) {
+                            list.items.mapNotNull { i -> i.cvID?.let { ClubItem(it, i.title, i.cover) } }.distinctBy { it.id }
+                        }
+                    }
                     if (list.items.isNotEmpty()) {
                         Text("Tocá Editar para cambiar el orden o sacar números. Para sumar cómics: mantené apretado un cómic de la Biblioteca → Agregar a una lista, o desde la ficha de cualquier número.",
                              color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)

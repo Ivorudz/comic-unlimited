@@ -5,6 +5,15 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.54 y Android 0.8 · Comunidad con más vida
+- **Respuestas y reacciones**: debajo de cada comentario de un amigo podés reaccionar (🔥 😂 😢 😮 ❤️) y **Responder**. Arriba de Comunidad aparece "Te respondieron".
+- **Aviso de spoiler**: al escribir tu comentario, "Tiene spoilers". Tus amigos lo ven tapado hasta que tocan "Ver spoiler".
+- **Recomendar a un amigo**: en la ficha de cada cómic, "Recomendar a un amigo". Le aparece en "Te recomendaron".
+- **Clubes de lectura**: desde un arco, una lista o una ruta, "Crear un club" con tus amigos: se ve cómo va cada uno, los comentarios del club y los números (en gris los que no tenés).
+- **Qué están leyendo tus amigos**: "empezó…", "terminó…", medallas y rutas completas (solo si tenés prendido "Compartir mis listas").
+- **Rutas entre amigos**: ranking de puntos en cada ruta y en Comunidad.
+- Hace falta actualizar la base de datos una vez: quien creó la comunidad ve el aviso con "Copiar el texto" y lo pega en Supabase (no borra nada).
+
 ## 0.53.3 y Android 0.7.2 · Más seguridad
 - **iPhone:** la contraseña de Metron y la sesión de la Comunidad pasan a la caja fuerte del iPhone (el llavero), como ya estaba la de Marvel. Antes iban en los ajustes comunes, sin cifrar. Si el llavero no anda (puede pasar en LiveContainer), van a un archivo protegido que no entra en las copias de seguridad. Lo que ya tenías guardado se pasa solo al abrir la app, sin volver a escribir nada.
 - **Ver en la compu (iPhone y Android):** si alguien prueba 10 códigos equivocados, se apaga solo y avisa. Aviso nuevo: "Usalo solo en el Wi-Fi de tu casa".

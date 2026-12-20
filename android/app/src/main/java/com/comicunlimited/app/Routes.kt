@@ -390,6 +390,8 @@ private sealed interface WayRow {
     data object Header : WayRow { override val key = "header" }
     data class Next(val block: RouteBlock) : WayRow { override val key = "next" }
     data object Done : WayRow { override val key = "done" }
+    /** Tus amigos en esta ruta y "Crear club de lectura" (Comunidad). */
+    data object Friends : WayRow { override val key = "friends" }
     data class Era(val section: EraSection) : WayRow { override val key = "era-${section.id}" }
     data class Stop(val block: RouteBlock, val order: Int) : WayRow { override val key = "b-${block.id}" }
     data object End : WayRow { override val key = "end" }
@@ -420,6 +422,7 @@ fun GuideRouteScreen(routeID: String) {
         buildList {
             add(WayRow.Header)
             if (next != null) add(WayRow.Next(next)) else if (blocks.isNotEmpty()) add(WayRow.Done)
+            add(WayRow.Friends)
             var order = 0
             sections.forEach { s ->
                 add(WayRow.Era(s))
@@ -484,6 +487,10 @@ fun GuideRouteScreen(routeID: String) {
                                          else RouteHeader(route, info, read, eras, path, start)
                         is WayRow.Next -> NextUpCard(route, info, row.block, read, owned) { toggle(row.block) }
                         WayRow.Done -> DoneCard()
+                        WayRow.Friends -> Column {
+                            FriendsRouteRanking(route.id, info.color)
+                            CreateClubButton("route", route.id, route.title) { emptyList() }
+                        }
                         is WayRow.Era -> {
                             val count = eras.getOrElse(row.section.id) { EraCount() }
                             // Tocar la era abre su pantalla (avance, medalla, empezar desde acá y todas sus paradas).
