@@ -397,9 +397,15 @@ struct MarvelReadButton: View {
     /// Lo que se busca en Marvel Comics ("New Avengers" 9, 2005).
     let query: MarvelQuery
     @State private var isMarvel = false
-    @State private var open = false
-    /// Desde qué arco, serie, lista o ruta llegaste a esta ficha (solo si el cómic es parte de eso).
-    @State private var openContext: ReadContext?
+    /// La pantalla abierta, con desde qué arco, serie, lista o ruta llegaste a esta ficha (solo si el cómic
+    /// es parte de eso). Va junto con la apertura (`fullScreenCover(item:)`): con `isPresented` y el contexto
+    /// aparte, SwiftUI armaba la pantalla con el valor viejo (vacío) y "Seguir leyendo" no mostraba la ruta.
+    @State private var opening: Opening?
+
+    private struct Opening: Identifiable {
+        let id = UUID()
+        let context: ReadContext?
+    }
     /// Apagado: no aparece el botón ni se pregunta la editorial.
     @AppStorage(MarvelFeature.key) private var enabled = false
     private var links: MarvelLinks { MarvelLinks.shared }
@@ -412,12 +418,12 @@ struct MarvelReadButton: View {
                 Button {
                     // Con el número guardado abre el lector; si no, el buscador de Marvel Comics.
                     Task {
-                        openContext = nil
+                        var found: ReadContext?
                         if let context = BrowsingContext.current,
                            await MarvelReading.belongs(cvID: cvID, volumeID: volumeID, arcIDs: query.arcIDs, to: context) {
-                            openContext = context
+                            found = context
                         }
-                        open = true
+                        opening = Opening(context: found)
                     }
                 } label: {
                     // Igual que el botón "Descargar" (mismo color, tamaño y letra).
@@ -451,8 +457,8 @@ struct MarvelReadButton: View {
                 Color.clear.frame(height: 0)
             }
         }
-        .fullScreenCover(isPresented: $open) {
-            MarvelWebScreen(cvID: cvID, query: query, context: openContext)
+        .fullScreenCover(item: $opening) { item in
+            MarvelWebScreen(cvID: cvID, query: query, context: item.context)
         }
         .task(id: "\(enabled)-\(volumeID ?? 0)") {
             guard enabled, let volumeID else { return }

@@ -15,6 +15,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - **Android: escanear el código QR dentro de la app** (botón "Escanear" al lado de "Pegar"), con el lector de Google del teléfono.
 - **Comentar una página**: en el lector, **mantené apretado el marcador** → "Comentar esta página": la página queda marcada, escribís tu nota (con aviso de spoiler si hace falta) y se suma a tu comentario de ese cómic **con la imagen de la página** (achicada). Al escribir tu comentario también aparece **"Páginas marcadas"** para sumar las que quieras.
 - Tus amigos ven la página con tu nota debajo de tu comentario; tocándola se ve grande (con zoom) y, si tienen ese cómic, "Abrir en mi copia". La imagen la ven solo vos y tus amigos mutuos; se puede apagar ("Mandar la imagen"), y se borra de la comunidad al sacar la página o borrar tu cuenta.
+- **Arreglo (iPhone):** un cómic que abrías en Marvel Comics desde una ruta, lista o arco no mostraba en "Seguir leyendo" de dónde venías (ni seguía ese orden al pasar al siguiente). Ahora sí.
 - Para borrar la cuenta y para las imágenes de las páginas hace falta actualizar la base de datos una vez (el aviso "Falta actualizar la base de datos" → "Copiar el texto").
 
 ## 0.55 y Android 0.9 · Varias comunidades y contraseña más fácil
