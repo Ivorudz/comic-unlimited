@@ -45,6 +45,8 @@ struct LocalComic: Codable, Identifiable, Hashable {
     var lastContext: ReadContext?
     /// Páginas marcadas (marcadores).
     var bookmarks: [Int]?
+    /// Tu nota de cada página marcada (clave = número de página desde 0, como texto).
+    var pageNotes: [String: String]?
     /// true = lo sacaste de "Seguir leyendo" (vuelve a aparecer si lo abrís de nuevo).
     var hiddenFromContinue: Bool?
     /// Portada del número en Comic Vine (solo el link; la imagen se carga al verla).
@@ -359,8 +361,27 @@ final class LocalLibrary {
     func toggleBookmark(_ page: Int, for id: String) {
         update(id) { c in
             var marks = Set(c.bookmarks ?? [])
-            if marks.contains(page) { marks.remove(page) } else { marks.insert(page) }
+            if marks.contains(page) {
+                marks.remove(page)
+                c.pageNotes?[String(page)] = nil
+                if c.pageNotes?.isEmpty == true { c.pageNotes = nil }
+            } else {
+                marks.insert(page)
+            }
             c.bookmarks = marks.isEmpty ? nil : marks.sorted()
+        }
+    }
+
+    /// Marca la página (si no estaba) y guarda tu nota (vacía = sin nota).
+    func setPageNote(_ note: String?, page: Int, for id: String) {
+        update(id) { c in
+            var marks = Set(c.bookmarks ?? [])
+            marks.insert(page)
+            c.bookmarks = marks.sorted()
+            var notes = c.pageNotes ?? [:]
+            let clean = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            notes[String(page)] = clean.isEmpty ? nil : String(clean.prefix(500))
+            c.pageNotes = notes.isEmpty ? nil : notes
         }
     }
 

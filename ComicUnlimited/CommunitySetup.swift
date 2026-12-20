@@ -310,6 +310,29 @@ enum CommunitySetup {
     $$;
     revoke all on function public.delete_me() from public, anon;
     grant execute on function public.delete_me() to authenticated;
+    -- 0.56: páginas marcadas en un comentario (número de página, tu nota y, si la compartís, el nombre de su imagen)
+    alter table public.reviews add column if not exists pages jsonb
+      check (pages is null or (jsonb_typeof(pages) = 'array' and jsonb_array_length(pages) <= 20
+                               and octet_length(pages::text) <= 12000));
+    -- 0.56: imagen de cada página comentada (achicada, en Storage). La ven solo vos y tus amigos mutuos;
+    -- cada uno sube y borra solo lo suyo (carpeta = tu id).
+    insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values ('paginas', 'paginas', false, 716800, array['image/jpeg'])
+    on conflict (id) do update set public = false, file_size_limit = 716800, allowed_mime_types = array['image/jpeg'];
+    drop policy if exists "paginas: ver" on storage.objects;
+    create policy "paginas: ver" on storage.objects for select to authenticated
+      using (bucket_id = 'paginas' and ((storage.foldername(name))[1] = auth.uid()::text
+             or public.can_see(auth.uid(), ((storage.foldername(name))[1])::uuid)));
+    drop policy if exists "paginas: subir las mías" on storage.objects;
+    create policy "paginas: subir las mías" on storage.objects for insert to authenticated
+      with check (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text);
+    drop policy if exists "paginas: cambiar las mías" on storage.objects;
+    create policy "paginas: cambiar las mías" on storage.objects for update to authenticated
+      using (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text)
+      with check (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text);
+    drop policy if exists "paginas: borrar las mías" on storage.objects;
+    create policy "paginas: borrar las mías" on storage.objects for delete to authenticated
+      using (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text);
     create or replace function public.cu_schema() returns integer
     language sql stable as $$ select 4 $$;
     grant execute on function public.cu_schema() to authenticated;

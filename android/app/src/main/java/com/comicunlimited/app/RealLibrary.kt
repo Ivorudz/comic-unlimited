@@ -53,6 +53,28 @@ enum class EntryKind(val raw: String) { ISSUE("issue"), SERIES("series"), ARC("a
 
 data class NamedRef(val id: Int, val name: String)
 
+/** Una página marcada en tu comentario (0.10): número de página y tu nota. Nunca la imagen: tus amigos que tienen
+ *  ese cómic ven la página de su propia copia; los demás, solo el número. */
+/** Una página de tu comentario. `image`: tuya = nombre del archivo; de un amigo = "suId/archivo.jpg". */
+data class PageRef(val page: Int, val total: Int, val note: String? = null, val spoiler: Boolean = false, val image: String? = null) {
+    fun toJson(): JSONObject = JSONObject().put("page", page).put("total", total).apply {
+        note?.takeIf { it.isNotEmpty() }?.let { put("note", it.take(500)) }
+        if (spoiler) put("spoiler", true)
+        image?.let { put("image", it) }
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): PageRef? {
+            val page = o.int("page") ?: return null
+            return PageRef(page, o.int("total") ?: 0, o.str("note"), o.optBoolean("spoiler", false),
+                           o.str("image")?.takeIf { it.isNotEmpty() && it.length <= 200 })
+        }
+
+        fun list(array: JSONArray?): List<PageRef>? =
+            array?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { fromJson(it) } } }?.takeIf { it.isNotEmpty() }
+    }
+}
+
 data class RealEntry(
     val id: Int,
     val kind: EntryKind,
@@ -73,10 +95,12 @@ data class RealEntry(
     val metronCollectionID: Int? = null,
     /** Tu comentario tiene spoilers (tus amigos lo ven tapado hasta tocarlo). */
     val spoiler: Boolean = false,
+    /** Páginas marcadas en tu comentario (0.10). */
+    val pages: List<PageRef>? = null,
 ) {
     val key get() = "${kind.raw}-$id"
     val isIssue get() = kind == EntryKind.ISSUE
-    val isEmpty get() = status == null && rating == null && thumbs == null && review == null
+    val isEmpty get() = status == null && rating == null && thumbs == null && review == null && pages == null
 
     /** Cuánto pesa en las sugerencias de "Para vos". Negativo = no te gustó. */
     val weight: Double
@@ -99,6 +123,7 @@ data class RealEntry(
         review?.let { put("review", it) }; reviewDate?.let { put("reviewDate", it) }
         metronCollectionID?.let { put("metronCollectionID", it) }
         if (spoiler) put("spoiler", true)
+        pages?.let { list -> put("pages", JSONArray(list.map { it.toJson() })) }
     }
 
     companion object {
@@ -113,6 +138,7 @@ data class RealEntry(
             review = o.str("review"), reviewDate = if (o.has("reviewDate")) o.optLong("reviewDate") else null,
             metronCollectionID = o.int("metronCollectionID"),
             spoiler = o.optBoolean("spoiler", false),
+            pages = PageRef.list(o.optJSONArray("pages")),
         )
 
         fun of(d: CVIssueDetail) = RealEntry(
@@ -185,9 +211,39 @@ object RealLibrary {
                     status = if (review != null && e.status == null) ReadStatus.READ else e.status))
     }
 
+    /** Guarda el comentario junto con las páginas marcadas que elegiste (vacío = sin páginas). */
+    fun saveComment(text: String?, spoiler: Boolean, pages: List<PageRef>, template: RealEntry) {
+        val e = entries[template.key] ?: template
+        val review = text?.trim().orEmpty().ifEmpty { null }
+        val list = pages.sortedBy { it.page }.take(20).ifEmpty { null }
+        val kept = list.orEmpty().mapNotNull { it.image }.toSet()
+        SharedPages.forget(e.pages.orEmpty().mapNotNull { it.image }.filter { it !in kept })
+        save(e.copy(review = review, spoiler = review != null && spoiler, pages = list,
+                    reviewDate = if (review == null && list == null) null else System.currentTimeMillis(),
+                    status = if (review != null && e.status == null) ReadStatus.READ else e.status))
+    }
+
+    /** Agrega o cambia una página en tu comentario (desde el lector, manteniendo apretado el marcador). */
+    fun setPage(ref: PageRef, template: RealEntry) {
+        val e = entries[template.key] ?: template
+        e.pages?.firstOrNull { it.page == ref.page }?.image?.takeIf { it != ref.image }?.let { SharedPages.forget(listOf(it)) }
+        val list = ((e.pages ?: emptyList()).filter { it.page != ref.page } + ref).sortedBy { it.page }.take(20)
+        save(e.copy(pages = list, reviewDate = System.currentTimeMillis(), status = e.status ?: ReadStatus.READING))
+    }
+
+    /** Saca una página de tu comentario. */
+    fun removePage(page: Int, template: RealEntry) {
+        val e = entries[template.key] ?: return
+        val list = e.pages ?: return
+        if (list.none { it.page == page }) return
+        SharedPages.forget(list.filter { it.page == page }.mapNotNull { it.image })
+        val rest = list.filter { it.page != page }.ifEmpty { null }
+        save(e.copy(pages = rest, reviewDate = if (e.review == null && rest == null) null else e.reviewDate))
+    }
+
     /** Tus comentarios, el más nuevo primero. */
     val reviews: List<RealEntry>
-        get() = entries.values.filter { it.review != null }.sortedByDescending { it.reviewDate ?: 0 }
+        get() = entries.values.filter { it.review != null || it.pages != null }.sortedByDescending { it.reviewDate ?: 0 }
 
     fun setMetronCollectionID(id: Int, key: String) {
         val e = entries[key] ?: return

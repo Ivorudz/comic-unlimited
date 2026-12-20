@@ -107,7 +107,7 @@ struct FriendProfileView: View {
     private var community: Community { Community.shared }
 
     private var opinions: [RemoteReview] {
-        activity.filter { $0.comment != nil || $0.rating != nil || $0.thumbs != nil }
+        activity.filter { $0.comment != nil || $0.rating != nil || $0.thumbs != nil || $0.pages != nil }
     }
     private func list(_ status: String) -> [RemoteReview] { activity.filter { $0.status == status } }
 

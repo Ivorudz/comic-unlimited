@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 // Comunidad con amigos, usando una base de datos gratuita (Supabase) que crea el dueño de la app.
 // - La dirección del proyecto y su clave pública se escriben en la app (o llegan con un código de invitación)
@@ -53,6 +54,8 @@ struct RemoteReview: Decodable, Identifiable, Hashable {
     let profiles: Author?
     /// Tiene spoilers (0.54): el comentario se ve tapado hasta que lo tocás.
     var spoiler: Bool? = nil
+    /// Páginas marcadas (0.56): número de página y nota, nunca la imagen.
+    var pages: [PageRef]? = nil
 
     var id: String { userId + "|" + comicKey }
     var username: String { profiles?.username ?? "alguien" }
@@ -506,6 +509,7 @@ final class Community {
     /// Borra tu cuenta y todo lo tuyo de esta comunidad (comentarios, amigos, clubes que creaste…). No se puede deshacer.
     func deleteAccount() async throws {
         guard hasV4 else { throw CommunityError.needsUpdate }
+        await deleteMyPageImages()
         try await rest("POST", "rpc/delete_me", body: [String: String]())
         for key in ["community.activityPosted", "community.routeProgress", "community.clubProgress",
                     "community.repliesSeen", Self.mutedKey] {
@@ -513,6 +517,118 @@ final class Community {
         }
         muted = [:]
         signOut()
+    }
+
+    // MARK: Imágenes de las páginas comentadas (0.56)
+    // Se guardan en Storage ("paginas"), en una carpeta con tu id. Las ven solo vos y tus amigos mutuos.
+
+    private static let uploadedKey = "community.uploadedPages"
+    private static let bucket = "paginas"
+
+    private static func storageRequest(_ base: URL, _ key: String, _ token: String, _ method: String, _ path: String,
+                                       body: Data? = nil, contentType: String = "application/json") -> URLRequest? {
+        guard let url = URL(string: base.absoluteString + "/storage/v1/" + path) else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue(key, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        request.timeoutInterval = 60
+        return request
+    }
+
+    /// Hace el pedido y devuelve lo que llegó si salió bien (si no, nil).
+    private static func storageSend(_ request: URLRequest?) async -> Data? {
+        guard let request, let result = try? await URLSession.shared.data(for: request),
+              (200..<300).contains((result.1 as? HTTPURLResponse)?.statusCode ?? 0) else { return nil }
+        return result.0
+    }
+
+    /// Sube las imágenes de tus páginas que todavía no están en esa comunidad.
+    private static func uploadPages(of entry: RealLibrary.Entry, base: URL, key: String, session: Session, space: String) async {
+        let names = (entry.pages ?? []).compactMap(\.image)
+        guard !names.isEmpty else { return }
+        let storeKey = scoped(uploadedKey, space)
+        var done = Set(UserDefaults.standard.stringArray(forKey: storeKey) ?? [])
+        var changed = false
+        for name in names where !done.contains(name) {
+            guard let data = SharedPages.data(name) else { continue }
+            var request = storageRequest(base, key, session.accessToken, "POST", "object/\(bucket)/\(session.userID)/\(name)",
+                                         body: data, contentType: "image/jpeg")
+            request?.setValue("true", forHTTPHeaderField: "x-upsert")
+            if await storageSend(request) != nil {
+                done.insert(name)
+                changed = true
+            }
+        }
+        if changed { UserDefaults.standard.set(Array(done), forKey: storeKey) }
+    }
+
+    /// La imagen de una página cambió: se vuelve a subir en todas las comunidades.
+    func pageImageChanged(_ name: String) {
+        for space in spaces {
+            let storeKey = Self.scoped(Self.uploadedKey, space.id)
+            var done = Set(UserDefaults.standard.stringArray(forKey: storeKey) ?? [])
+            if done.remove(name) != nil { UserDefaults.standard.set(Array(done), forKey: storeKey) }
+        }
+    }
+
+    /// Borra imágenes de páginas en todas tus comunidades (cuando sacás la página de tu comentario).
+    func deletePageImages(_ names: [String]) async {
+        guard !names.isEmpty else { return }
+        for space in spaces {
+            let storeKey = Self.scoped(Self.uploadedKey, space.id)
+            var done = Set(UserDefaults.standard.stringArray(forKey: storeKey) ?? [])
+            let toDelete = names.filter { done.contains($0) }
+            guard !toDelete.isEmpty else { continue }
+            var target: (base: URL, key: String, session: Session)?
+            if space.id == activeID {
+                try? await refreshIfNeeded()
+                if let base, let session { target = (base, apiKey, session) }
+            } else if let remote = await otherSession(space) {
+                target = (remote.base, space.key, remote.session)
+            }
+            guard let target else { continue }
+            let body = try? JSONSerialization.data(withJSONObject: ["prefixes": toDelete.map { "\(target.session.userID)/\($0)" }])
+            if await Self.storageSend(Self.storageRequest(target.base, target.key, target.session.accessToken, "DELETE",
+                                                          "object/\(Self.bucket)", body: body)) != nil {
+                toDelete.forEach { done.remove($0) }
+                UserDefaults.standard.set(Array(done), forKey: storeKey)
+            }
+        }
+    }
+
+    /// Al borrar tu cuenta: todas tus imágenes de esta comunidad.
+    private func deleteMyPageImages() async {
+        try? await refreshIfNeeded()
+        guard let base, let session else { return }
+        let listBody = try? JSONSerialization.data(withJSONObject: ["prefix": session.userID, "limit": 1000] as [String: Any])
+        if let data = await Self.storageSend(Self.storageRequest(base, apiKey, session.accessToken, "POST",
+                                                                  "object/list/\(Self.bucket)", body: listBody)),
+           let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            let names = items.compactMap { $0["name"] as? String }.map { "\(session.userID)/\($0)" }
+            if !names.isEmpty {
+                let body = try? JSONSerialization.data(withJSONObject: ["prefixes": names])
+                _ = await Self.storageSend(Self.storageRequest(base, apiKey, session.accessToken, "DELETE",
+                                                               "object/\(Self.bucket)", body: body))
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: scoped(Self.uploadedKey))
+    }
+
+    /// Imagen de una página de un amigo (o tuya). `path` = "idDeLaPersona/archivo.jpg".
+    func pageImage(_ path: String) async -> UIImage? {
+        if let cached = SharedPages.cached(path) { return cached }
+        guard let base, isConfigured else { return nil }
+        try? await refreshIfNeeded()
+        guard let session else { return nil }
+        let safe = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
+        guard let data = await Self.storageSend(Self.storageRequest(base, apiKey, session.accessToken, "GET",
+                                                                     "object/authenticated/\(Self.bucket)/\(safe)")),
+              let image = UIImage(data: data) else { return nil }
+        SharedPages.store(path, data: data, image: image)
+        return image
     }
 
     // MARK: Silenciar y bloquear (solo en este iPhone)
@@ -667,16 +783,18 @@ final class Community {
     private var reviewColumns: String {
         hasProfileV2
             ? "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,status,updated_at,profiles(username,avatar)"
-                + (hasV3 ? ",spoiler" : "")
+                + (hasV3 ? ",spoiler" : "") + (hasV4 ? ",pages" : "")
             : "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,updated_at,profiles(username)"
     }
-    /// Solo filas con comentario o puntaje (no las que son solo "está en su lista").
-    private static let onlyOpinions = "or=(comment.not.is.null,rating.not.is.null,thumbs.not.is.null)"
+    /// Solo filas con comentario, páginas o puntaje (no las que son solo "está en su lista").
+    private var onlyOpinions: String {
+        "or=(comment.not.is.null,rating.not.is.null,thumbs.not.is.null" + (hasV4 ? ",pages.not.is.null)" : ")")
+    }
 
     /// Lo último de tus amigos (la base de datos solo devuelve lo de tus amigos y lo tuyo).
     func feed() async throws -> [RemoteReview] {
         guard let session else { throw CommunityError.notLoggedIn }
-        let list: [RemoteReview] = try await rest("GET", "reviews?select=\(reviewColumns)&user_id=neq.\(session.userID)&\(Self.onlyOpinions)&order=updated_at.desc&limit=60") ?? []
+        let list: [RemoteReview] = try await rest("GET", "reviews?select=\(reviewColumns)&user_id=neq.\(session.userID)&\(onlyOpinions)&order=updated_at.desc&limit=60") ?? []
         return list.filter { !isMuted($0.userId) }
     }
 
@@ -684,7 +802,7 @@ final class Community {
     func reviews(for comicKey: String) async throws -> [RemoteReview] {
         guard let session else { throw CommunityError.notLoggedIn }
         let key = comicKey.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? comicKey
-        let list: [RemoteReview] = try await rest("GET", "reviews?select=\(reviewColumns)&comic_key=eq.\(key)&user_id=neq.\(session.userID)&\(Self.onlyOpinions)&order=updated_at.desc") ?? []
+        let list: [RemoteReview] = try await rest("GET", "reviews?select=\(reviewColumns)&comic_key=eq.\(key)&user_id=neq.\(session.userID)&\(onlyOpinions)&order=updated_at.desc") ?? []
         return list.filter { !isMuted($0.userId) }
     }
 
@@ -700,7 +818,12 @@ final class Community {
     /// Sube (o borra) tu comentario y puntaje de un cómic.
     func push(_ entry: RealLibrary.Entry?, key: String) async {
         await pushElsewhere(entry, key: key)
-        guard let session, me != nil else { return }
+        guard session != nil, me != nil else { return }
+        if let entry, hasV4, entry.pages != nil, let base {
+            try? await refreshIfNeeded()
+            if let s = self.session { await Self.uploadPages(of: entry, base: base, key: apiKey, session: s, space: activeID) }
+        }
+        guard let session else { return }
         if let entry, shouldShare(entry) {
             _ = try? await rest("POST", "reviews?on_conflict=user_id,comic_key", body: [row(entry, user: session.userID)],
                                 prefer: "resolution=merge-duplicates,return=minimal")
@@ -712,8 +835,17 @@ final class Community {
 
     /// Al entrar: sube todos tus comentarios y puntajes, y carga tus amigos.
     func syncAfterLogin() async {
-        guard let session, me != nil else { return }
+        guard session != nil, me != nil else { return }
         let entries = Array(RealLibrary.shared.entries.values)
+        if hasV4, let base {
+            try? await refreshIfNeeded()
+            if let s = self.session {
+                for entry in entries where entry.pages != nil {
+                    await Self.uploadPages(of: entry, base: base, key: apiKey, session: s, space: activeID)
+                }
+            }
+        }
+        guard let session else { return }
         let rows = entries.filter(shouldShare).map { row($0, user: session.userID) }
         if !rows.isEmpty {
             _ = try? await rest("POST", "reviews?on_conflict=user_id,comic_key", body: rows,
@@ -722,7 +854,7 @@ final class Community {
         if hasProfileV2 {
             // Si dejaste de compartir tus listas, se borran las filas que eran solo "está en mi lista".
             if !sharesLists {
-                _ = try? await rest("DELETE", "reviews?user_id=eq.\(session.userID)&comment=is.null&rating=is.null&thumbs=is.null",
+                _ = try? await rest("DELETE", "reviews?user_id=eq.\(session.userID)&comment=is.null&rating=is.null&thumbs=is.null" + (hasV4 ? "&pages=is.null" : ""),
                                     prefer: "return=minimal")
             }
             // Cuántos leíste (para tu perfil).
@@ -737,11 +869,11 @@ final class Community {
 
     /// Qué se sube: lo que tiene comentario o puntaje y, si compartís tus listas, también lo que está en una lista.
     private func shouldShare(_ e: RealLibrary.Entry) -> Bool {
-        e.review != nil || e.rating != nil || e.thumbs != nil || (sharesLists && e.status != nil)
+        e.review != nil || e.rating != nil || e.thumbs != nil || (hasV4 && e.pages != nil) || (sharesLists && e.status != nil)
     }
 
     private func row(_ e: RealLibrary.Entry, user: String) -> [String: Any] {
-        Self.row(e, user: user, v2: hasProfileV2, v3: hasV3, shares: sharesLists)
+        Self.row(e, user: user, v2: hasProfileV2, v3: hasV3, v4: hasV4, shares: sharesLists)
     }
 
     /// Lo mismo que `push`, en tus otras comunidades (en las que tenés la sesión abierta).
@@ -754,10 +886,14 @@ final class Community {
                   let remote = await otherSession(space) else { continue }
             let v2 = defaults.bool(forKey: Self.scoped("community.v2", space.id))
             let v3 = defaults.bool(forKey: Self.scoped("community.v3", space.id))
+            let v4 = defaults.bool(forKey: Self.scoped("community.v4", space.id))
             let shares = v2 && (profile.shareLists ?? true)
-            let share = entry.map { e in e.review != nil || e.rating != nil || e.thumbs != nil || (shares && e.status != nil) } ?? false
+            let share = entry.map { e in
+                e.review != nil || e.rating != nil || e.thumbs != nil || (v4 && e.pages != nil) || (shares && e.status != nil)
+            } ?? false
             if let entry, share {
-                let body = [Self.row(entry, user: remote.session.userID, v2: v2, v3: v3, shares: shares)]
+                if v4 { await Self.uploadPages(of: entry, base: remote.base, key: space.key, session: remote.session, space: space.id) }
+                let body = [Self.row(entry, user: remote.session.userID, v2: v2, v3: v3, v4: v4, shares: shares)]
                 _ = try? await Self.request(remote.base, space.key, remote.session.accessToken, "POST",
                                             "reviews?on_conflict=user_id,comic_key", body: body,
                                             prefer: "resolution=merge-duplicates,return=minimal")
@@ -812,7 +948,7 @@ final class Community {
         _ = try await URLSession.shared.data(for: request)
     }
 
-    private static func row(_ e: RealLibrary.Entry, user: String, v2 hasProfileV2: Bool, v3 hasV3: Bool,
+    private static func row(_ e: RealLibrary.Entry, user: String, v2 hasProfileV2: Bool, v3 hasV3: Bool, v4 hasV4: Bool,
                             shares sharesLists: Bool) -> [String: Any] {
         var row: [String: Any] = [
             "user_id": user,
@@ -831,6 +967,19 @@ final class Community {
             row["status"] = sharesLists ? (e.status.map { $0.rawValue as Any } ?? NSNull()) : NSNull()
         }
         if hasV3 { row["spoiler"] = e.spoiler ?? false }
+        if hasV4 {
+            // Las páginas van con el nombre de su imagen dentro de tu carpeta ("tuId/archivo.jpg").
+            row["pages"] = e.pages.map { list in
+                list.map { p -> [String: Any] in
+                    var item: [String: Any] = ["page": p.page, "total": p.total]
+                    if let note = p.note, !note.isEmpty { item["note"] = String(note.prefix(500)) }
+                    if p.spoiler == true { item["spoiler"] = true }
+                    // La imagen va en Storage, en tu carpeta: acá solo su nombre.
+                    if let image = p.image { item["image"] = "\(user)/\(image)" }
+                    return item
+                } as Any
+            } ?? NSNull()
+        }
         return row
     }
 

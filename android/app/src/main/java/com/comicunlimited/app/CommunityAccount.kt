@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -280,7 +281,7 @@ fun InviteQRScreen() {
                 Box(Modifier.fillMaxWidth().widthIn(max = 360.dp), contentAlignment = Alignment.Center) {
                     QrImage(Community.inviteCode, Modifier.fillMaxWidth())
                 }
-                Hint("Tu amigo lo escanea con la cámara del teléfono (o con Google Lens), copia el texto y en Cómic Unlimited → Comunidad toca \"Pegar\". En el iPhone también puede tocar \"Escanear código QR\". El código no incluye ninguna contraseña.")
+                Hint("Tu amigo abre Cómic Unlimited → Comunidad → \"Escanear QR\" y apunta a esta pantalla. También puede escanearlo con la cámara del teléfono, copiar el texto y tocar \"Pegar\". El código no incluye ninguna contraseña.")
                 SecondaryButton("Compartir el código", Icons.Filled.Share) {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Community.inviteCode)
                     runCatching { context.startActivity(Intent.createChooser(send, "Compartir el código")) }
@@ -320,3 +321,34 @@ fun CommunityNewsBanner(text: String, onOpen: () -> Unit, onClose: () -> Unit) {
     }
 }
 
+
+// MARK: - Escanear el QR de una invitación (escáner de Google)
+
+/**
+ * Botón "Escanear QR": abre el escáner de Google (Google Play Services). La cámara la maneja Google,
+ * así que la app no pide permiso de cámara. Devuelve el texto del QR si trae un código CU1.
+ */
+@Composable
+fun ScanInviteButton(onCode: (String) -> Unit) {
+    val context = LocalContext.current
+    var error by remember { mutableStateOf<String?>(null) }
+    SecondaryButton("Escanear QR", Icons.Filled.QrCodeScanner) {
+        error = null
+        val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        runCatching {
+            com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options).startScan()
+                .addOnSuccessListener { barcode ->
+                    val text = barcode.rawValue ?: ""
+                    val code = Regex("CU1-[A-Za-z0-9+/=_-]+").find(text)?.value
+                    if (code != null) onCode(code) else error = "Ese QR no es una invitación de Cómic Unlimited."
+                }
+                .addOnFailureListener {
+                    error = "No se pudo abrir el escáner. Necesita los servicios de Google Play (la primera vez los baja). Podés escanear con la cámara del teléfono, copiar el texto y tocar \"Pegar\"."
+                }
+        }.onFailure { error = "No se pudo abrir el escáner en este teléfono. Usá \"Pegar\"." }
+    }
+    error?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.bodySmall) }
+}

@@ -226,6 +226,8 @@ struct LocalReaderView: View {
     @State private var showControls = true
     @State private var showSettings = false
     @State private var showMarks = false
+    /// Página que estás comentando (mantener apretado el marcador).
+    @State private var notePage: Int?
     /// Lo terminaste en esta lectura (al cerrar, se marca como leído en Metron).
     @State private var finishedHere = false
     @State private var loader: PageLoader?
@@ -244,6 +246,18 @@ struct LocalReaderView: View {
     /// El cómic con lo último guardado (marcadores, números del TPB…).
     private var live: LocalComic { LocalLibrary.shared.item(comic.id) ?? comic }
     private var isBookmarked: Bool { live.bookmarks?.contains(page) == true }
+
+    private func toggleBookmark() {
+        let removing = isBookmarked
+        LocalLibrary.shared.toggleBookmark(page, for: comic.id)
+        // Si estaba en tu comentario, sale también de ahí.
+        if removing, let template = RealLibrary.makeEntry(live) { RealLibrary.shared.removePage(page, for: template) }
+    }
+
+    private func openPageNote() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        notePage = page
+    }
     /// Dirección y tamaño que valen para este cómic (los de su serie, manga o los de siempre).
     private var direction: ReaderDirection {
         ReadingProfiles.shared.direction(for: live, global: globalDirection, autoManga: autoManga)
@@ -331,6 +345,12 @@ struct LocalReaderView: View {
         .sheet(isPresented: $showSettings) {
             ReaderSettingsSheet(comic: live)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: Binding(get: { notePage != nil }, set: { if !$0 { notePage = nil } })) {
+            if let notePage {
+                PageNoteSheet(comic: live, page: notePage, pageCount: pageCount)
+                    .presentationDetents([.large])
+            }
         }
         .sheet(isPresented: $showMarks) {
             ReaderMarksSheet(comicID: comic.id, currentPage: min(page, max(pageCount - 1, 0)),
@@ -578,16 +598,21 @@ struct LocalReaderView: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
                 if page < pageCount {
-                    Button {
-                        LocalLibrary.shared.toggleBookmark(page, for: comic.id)
-                    } label: {
-                        Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(isBookmarked ? Theme.magenta : .white)
-                            .frame(width: 40, height: 36)
-                            .readerButtonBackground()
-                    }
-                    .accessibilityLabel(isBookmarked ? "Quitar marcador" : "Marcar esta página")
+                    // Tocar: marcar o desmarcar. Mantener apretado: comentar esta página (PageComments.swift).
+                    Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(isBookmarked ? Theme.magenta : .white)
+                        .frame(width: 40, height: 36)
+                        .readerButtonBackground()
+                        .contentShape(Rectangle())
+                        .onTapGesture { toggleBookmark() }
+                        .onLongPressGesture(minimumDuration: 0.4) { openPageNote() }
+                        .accessibilityElement()
+                        .accessibilityLabel(isBookmarked ? "Quitar marcador" : "Marcar esta página")
+                        .accessibilityHint("Mantené apretado para comentar esta página")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { toggleBookmark() }
+                        .accessibilityAction(named: "Comentar esta página") { openPageNote() }
                 }
                 Button {
                     rotationLocked.toggle()
@@ -1029,7 +1054,7 @@ struct ReaderMarksSheet: View {
                 Section {
                     let marks = comic?.bookmarks ?? []
                     if marks.isEmpty {
-                        Text("Todavía no marcaste páginas. Tocá el marcador (arriba) en una página que te guste.")
+                        Text("Todavía no marcaste páginas. Tocá el marcador (arriba) en una página que te guste; mantenelo apretado para escribir una nota.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -1041,7 +1066,12 @@ struct ReaderMarksSheet: View {
                                 if let loader {
                                     ThumbnailView(loader: loader, index: mark).frame(width: 36, height: 54)
                                 }
-                                Text("Página \(mark + 1)").font(.subheadline.weight(.semibold))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Página \(mark + 1)").font(.subheadline.weight(.semibold))
+                                    if let note = comic?.pageNotes?[String(mark)] {
+                                        Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                }
                                 Spacer()
                             }
                         }

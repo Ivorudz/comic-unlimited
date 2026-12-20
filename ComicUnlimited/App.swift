@@ -119,7 +119,14 @@ struct RootView: View {
         // Modo claro u oscuro elegido en Personalizar (Automático = el del iPhone).
         .preferredColorScheme(AppearanceSettings.shared.scheme.colorScheme)
         .modifier(LibraryActionsHost(actions: libraryActions))
-        .onAppear { libraryActions.onRead = openLocal }
+        .onAppear {
+            libraryActions.onRead = openLocal
+            // Abrir una página de un comentario en tu copia (PageComments.swift).
+            PageLink.openAt = { comic, page in
+                _ = LocalLibrary.shared.open(comic)
+                localSession = LocalSession(comic: comic, startPage: page)
+            }
+        }
         .fullScreenCover(item: $session) { session in
             ReaderView(comic: session.comic, startPage: session.startPage)
                 .environment(store)

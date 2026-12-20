@@ -131,10 +131,11 @@ fun ReviewSection(template: RealEntry) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle("Tu comentario")
         val review = entry?.review
-        if (review != null) {
+        if (review != null || entry?.pages != null) {
             Card {
-                SelectionContainer { Text(review, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium) }
-                entry.reviewDate?.let { Text(longDate(it), color = AppColors.ink2, style = MaterialTheme.typography.bodySmall) }
+                review?.let { SelectionContainer { Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium) } }
+                entry?.pages?.let { PageRefsList(it, if (template.isIssue) template.id else null) }
+                entry?.reviewDate?.let { Text(longDate(it), color = AppColors.ink2, style = MaterialTheme.typography.bodySmall) }
                 AccentLink("Editar") { editing = true }
             }
         } else {
@@ -150,16 +151,44 @@ fun ReviewSection(template: RealEntry) {
 fun ReviewEditorDialog(template: RealEntry, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(RealLibrary.entry(template.key)?.review ?: "") }
     var spoiler by rememberSaveable { mutableStateOf(RealLibrary.entry(template.key)?.spoiler ?: false) }
-    val hasReview = RealLibrary.entry(template.key)?.review != null
+    var pages by remember { mutableStateOf(RealLibrary.entry(template.key)?.pages ?: emptyList()) }
+    val hasReview = RealLibrary.entry(template.key)?.let { it.review != null || it.pages != null } == true
+    // Tu archivo de este número (para elegir sus páginas marcadas).
+    val localComic = if (template.isIssue) PageImages.ownCopy(template.id) else null
+    val canSave = text.isNotBlank() || pages.isNotEmpty()
+    var shareImages by remember { mutableStateOf(pages.isEmpty() || pages.any { it.image != null }) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // Con "Mandar la imagen", arma las que falten (de tu archivo); sin, las saca.
+    fun save() {
+        saving = true
+        scope.launch {
+            val final = pages.map { ref ->
+                when {
+                    !shareImages || localComic == null -> ref.copy(image = null)
+                    ref.image == null -> ref.copy(image = SharedPages.prepare(localComic, ref.page, template.key))
+                    else -> ref
+                }
+            }
+            RealLibrary.saveComment(text, spoiler, final, template)
+            onDismiss()
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = AppColors.card,
         title = { Text("Tu comentario", color = AppColors.ink, fontWeight = FontWeight.Black) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(template.title, color = AppColors.ink, fontWeight = FontWeight.Bold)
                 OutlinedTextField(text, { text = it.take(4000) }, colors = fieldColors(), shape = RoundedCornerShape(12.dp),
-                                  minLines = 5, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp))
+                                  minLines = 4, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp))
+                localComic?.let { MarkedPagesPicker(it, pages) { pages = it } }
+                if (localComic != null && pages.isNotEmpty()) {
+                    SwitchLine("Mandar la imagen de las páginas", shareImages) { shareImages = it }
+                    Text("Va achicada y la ven solo tus amigos de la comunidad. Sin imagen, ven el número de página y tu nota.",
+                         color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                }
                 SwitchLine("Tiene spoilers", spoiler) { spoiler = it }
                 Text("Si cuenta algo importante de la historia: tus amigos lo ven tapado hasta que lo tocan.",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
@@ -168,14 +197,16 @@ fun ReviewEditorDialog(template: RealEntry, onDismiss: () -> Unit) {
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 if (hasReview) {
                     Text("Borrar comentario", color = AppColors.danger, fontWeight = FontWeight.SemiBold,
-                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { RealLibrary.setReview(null, template); onDismiss() }
+                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                             RealLibrary.saveComment(null, false, emptyList(), template); onDismiss()
+                         }
                              .padding(vertical = 8.dp))
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { RealLibrary.setReview(text, template, spoiler); onDismiss() }, enabled = text.isNotBlank()) {
-                Text("Guardar", color = if (text.isNotBlank()) AppColors.accent else AppColors.ink2, fontWeight = FontWeight.Bold)
+            TextButton(onClick = { save() }, enabled = canSave && !saving) {
+                Text(if (saving) "Guardando…" else "Guardar", color = if (canSave) AppColors.accent else AppColors.ink2, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = AppColors.ink2) } },
@@ -215,6 +246,7 @@ fun ReviewRow(entry: RealEntry) {
                 if (entry.spoiler && entry.review != null) Text("Tiene spoilers", color = AppColors.accent, fontWeight = FontWeight.Bold,
                                                                style = MaterialTheme.typography.bodySmall)
                 entry.review?.let { Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+                entry.pages?.let { PagesCountLabel(it.size) }
             }
         }
         Divider()
@@ -262,6 +294,7 @@ fun RemoteReviewRow(review: RemoteReview, showsCover: Boolean = true) {
                              style = MaterialTheme.typography.bodySmall)
                     } else Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium)
                 }
+                review.pages?.let { PageRefsList(it, review.cvID, hidden = review.spoiler && review.id !in Social.revealed) }
             }
         }
         Divider()
@@ -512,7 +545,17 @@ private fun CommunitySetupCard() {
                           colors = fieldColors(), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
         Card {
             Text("¿Te invitaron? Pegá el código", color = AppColors.ink, fontWeight = FontWeight.Bold)
-            PasteInviteButton { code = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) { PasteInviteButton { code = it } }
+                Box(Modifier.weight(1f)) {
+                    ScanInviteButton { scanned ->
+                        code = scanned
+                        Community.parseInvite(scanned)?.let { invite ->
+                            scope.launch { verifyAndAdd(name.trim().ifEmpty { invite.name }, invite.url, invite.key) }
+                        }
+                    }
+                }
+            }
             OutlinedTextField(code, { code = it }, placeholder = { Text("CU1-…") }, colors = fieldColors(), shape = RoundedCornerShape(12.dp),
                               textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                               modifier = Modifier.fillMaxWidth())
@@ -863,7 +906,7 @@ fun FriendProfileScreen(userID: String) {
         }
         loading = false
     }
-    val opinions = activity.filter { it.comment != null || it.rating != null || it.thumbs != null }
+    val opinions = activity.filter { it.comment != null || it.rating != null || it.thumbs != null || it.pages != null }
     fun list(status: String) = activity.filter { it.status == status }
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }   // "mute" o "block"

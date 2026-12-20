@@ -6,6 +6,20 @@ import Observation
 // Se guarda solo en este iPhone, y solo texto (la portada es un enlace, no la imagen).
 // "Para vos" usa esto para sugerirte cómics parecidos.
 
+/// Una página marcada en tu comentario (0.56): el número de página, tu nota y (si la compartís) su imagen.
+/// Si tu amigo tiene ese cómic, también puede abrir esa página en su propia copia.
+struct PageRef: Codable, Hashable {
+    /// 0 = la primera página.
+    var page: Int
+    /// Cuántas páginas tiene tu archivo (para ubicarla en la copia de otro).
+    var total: Int
+    var note: String?
+    var spoiler: Bool?
+    /// La imagen achicada de la página. En lo tuyo: el nombre del archivo (PageComments.swift, `SharedPages`);
+    /// en lo de un amigo: "suId/archivo.jpg" en la comunidad.
+    var image: String? = nil
+}
+
 @MainActor
 @Observable
 final class RealLibrary {
@@ -57,6 +71,8 @@ final class RealLibrary {
         var metronCollectionID: Int? = nil
         /// Tu comentario tiene spoilers (tus amigos lo ven tapado hasta tocarlo).
         var spoiler: Bool? = nil
+        /// Páginas marcadas en tu comentario (0.56).
+        var pages: [PageRef]? = nil
 
         var isSeries: Bool { kind == .series }
         var isArc: Bool { kind == .arc }
@@ -204,6 +220,45 @@ final class RealLibrary {
         shareWithFriends(entry.key)
     }
 
+    /// Guarda el comentario junto con las páginas marcadas que elegiste (vacío = sin páginas).
+    func saveComment(_ text: String?, spoiler: Bool, pages: [PageRef], for template: Entry) {
+        var entry = entries[template.key] ?? template
+        let clean = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let before = Set((entry.pages ?? []).compactMap(\.image))
+        entry.review = clean.isEmpty ? nil : clean
+        entry.spoiler = clean.isEmpty || !spoiler ? nil : true
+        entry.pages = pages.isEmpty ? nil : Array(pages.sorted { $0.page < $1.page }.prefix(20))
+        SharedPages.forget(Array(before.subtracting((entry.pages ?? []).compactMap(\.image))))
+        entry.reviewDate = (entry.review == nil && entry.pages == nil) ? nil : Date().timeIntervalSince1970
+        if entry.review != nil && entry.status == nil { entry.status = .read }
+        save(entry)
+        shareWithFriends(entry.key)
+    }
+
+    /// Agrega o cambia una página en tu comentario (desde el lector, manteniendo apretado el marcador).
+    func setPage(_ ref: PageRef, for template: Entry) {
+        var entry = entries[template.key] ?? template
+        if let old = entry.pages?.first(where: { $0.page == ref.page })?.image, old != ref.image { SharedPages.forget([old]) }
+        var list = (entry.pages ?? []).filter { $0.page != ref.page }
+        list.append(ref)
+        entry.pages = Array(list.sorted { $0.page < $1.page }.prefix(20))
+        entry.reviewDate = Date().timeIntervalSince1970
+        if entry.status == nil { entry.status = .reading }
+        save(entry)
+        shareWithFriends(entry.key)
+    }
+
+    /// Saca una página de tu comentario.
+    func removePage(_ page: Int, for template: Entry) {
+        guard var entry = entries[template.key], let list = entry.pages, list.contains(where: { $0.page == page }) else { return }
+        let rest = list.filter { $0.page != page }
+        SharedPages.forget(list.filter { $0.page == page }.compactMap(\.image))
+        entry.pages = rest.isEmpty ? nil : rest
+        if entry.review == nil && entry.pages == nil { entry.reviewDate = nil }
+        save(entry)
+        shareWithFriends(entry.key)
+    }
+
     /// Si entraste a la comunidad, tu comentario y puntaje se suben (o se borran) allá.
     private func shareWithFriends(_ key: String) {
         let current = entries[key]
@@ -240,7 +295,7 @@ final class RealLibrary {
 
     /// Tus comentarios, el más nuevo primero.
     var reviews: [Entry] {
-        entries.values.filter { $0.review != nil }.sorted { ($0.reviewDate ?? 0) > ($1.reviewDate ?? 0) }
+        entries.values.filter { $0.review != nil || $0.pages != nil }.sorted { ($0.reviewDate ?? 0) > ($1.reviewDate ?? 0) }
     }
 
     /// Puntaje con manitos (-1, 1 o 2). Tocar la misma de nuevo lo borra. Convive con las estrellas.
@@ -264,7 +319,7 @@ final class RealLibrary {
     private func save(_ entry: Entry) {
         var entry = entry
         entry.updated = Date().timeIntervalSince1970
-        if entry.status == nil && entry.rating == nil && entry.thumbs == nil && entry.review == nil {
+        if entry.status == nil && entry.rating == nil && entry.thumbs == nil && entry.review == nil && entry.pages == nil {
             entries[entry.key] = nil
         } else {
             entries[entry.key] = entry

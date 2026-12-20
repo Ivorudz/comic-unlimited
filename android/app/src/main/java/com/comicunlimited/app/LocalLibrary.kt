@@ -55,6 +55,8 @@ data class LocalComic(
     val contents: List<ContainedIssue>? = null,
     /** Páginas marcadas en el lector. */
     val bookmarks: List<Int> = emptyList(),
+    /** Tu nota de cada página marcada (0.10). */
+    val pageNotes: Map<Int, String> = emptyMap(),
 ) {
     /** Es un TPB con números elegidos. */
     val isCollection get() = !contents.isNullOrEmpty()
@@ -92,6 +94,7 @@ data class LocalComic(
         cvArcs?.let { arcs -> put("cvArcs", JSONArray().apply { arcs.forEach { put(JSONObject().put("id", it.id).put("name", it.name ?: "")) } }) }
         contents?.let { list -> put("contents", JSONArray().apply { list.forEach { put(it.toJson()) } }) }
         if (bookmarks.isNotEmpty()) put("bookmarks", JSONArray(bookmarks))
+        if (pageNotes.isNotEmpty()) put("pageNotes", JSONObject(pageNotes.mapKeys { it.key.toString() }))
     }
 
     companion object {
@@ -113,6 +116,9 @@ data class LocalComic(
             },
             contents = o.optJSONArray("contents")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(ContainedIssue::fromJson) } },
             bookmarks = o.optJSONArray("bookmarks")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList(),
+            pageNotes = o.optJSONObject("pageNotes")?.let { n ->
+                n.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to n.optString(k) } }.filter { it.second.isNotEmpty() }.toMap()
+            } ?: emptyMap(),
         )
     }
 }
@@ -225,7 +231,15 @@ object Library {
     // MARK: Marcadores
 
     fun toggleBookmark(id: String, page: Int) = update(id) { c ->
-        c.copy(bookmarks = if (page in c.bookmarks) c.bookmarks - page else (c.bookmarks + page).sorted())
+        if (page in c.bookmarks) c.copy(bookmarks = c.bookmarks - page, pageNotes = c.pageNotes - page)
+        else c.copy(bookmarks = (c.bookmarks + page).sorted())
+    }
+
+    /** Marca la página (si no estaba) y guarda tu nota (vacía = sin nota). */
+    fun setPageNote(id: String, page: Int, note: String?) = update(id) { c ->
+        val clean = note?.trim().orEmpty().take(500)
+        c.copy(bookmarks = (c.bookmarks + page).distinct().sorted(),
+               pageNotes = if (clean.isEmpty()) c.pageNotes - page else c.pageNotes + (page to clean))
     }
 
     // MARK: TPB (TPB.kt)

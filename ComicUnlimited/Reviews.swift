@@ -19,12 +19,17 @@ struct ReviewSection: View {
         let entry = library.entry(template.key)
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle("Tu comentario")
-            if let review = entry?.review {
+            if entry?.review != nil || entry?.pages != nil {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(review)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.ink)
-                        .textSelection(.enabled)
+                    if let review = entry?.review {
+                        Text(review)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.ink)
+                            .textSelection(.enabled)
+                    }
+                    if let pages = entry?.pages {
+                        PageRefsList(pages: pages, cvID: template.isIssue ? template.id : nil)
+                    }
                     if let date = entry?.reviewDate {
                         Text(Date(timeIntervalSince1970: date).formatted(date: .long, time: .omitted))
                             .font(.caption)
@@ -62,10 +67,17 @@ struct ReviewEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var spoiler = false
+    @State private var pages: [PageRef] = []
+    @State private var shareImages = true
+    @State private var saving = false
     private var library: RealLibrary { RealLibrary.shared }
+    /// Tu archivo de este número (para elegir sus páginas marcadas).
+    private var localComic: LocalComic? { template.isIssue ? PageThumbs.ownCopy(cvID: template.id) : nil }
+    private var canSave: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pages.isEmpty }
 
     var body: some View {
         NavigationStack {
+            ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 Text(template.title)
                     .font(.headline)
@@ -74,7 +86,21 @@ struct ReviewEditor: View {
                     .padding(8)
                     .scrollContentBackground(.hidden)
                     .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
-                    .frame(minHeight: 180)
+                    .frame(minHeight: 160)
+                if let localComic {
+                    MarkedPagesPicker(comic: localComic, selected: $pages)
+                        .padding(.vertical, 4)
+                    if !pages.isEmpty {
+                        Toggle(isOn: $shareImages) {
+                            Label("Mandar la imagen de las páginas", systemImage: "photo")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .tint(Theme.magenta)
+                        Text("Va achicada y la ven solo tus amigos de la comunidad. Sin imagen, ven el número de página y tu nota.")
+                            .font(.caption)
+                            .foregroundStyle(Theme.ink2)
+                    }
+                }
                 Toggle(isOn: $spoiler) {
                     Label("Tiene spoilers", systemImage: "eye.slash")
                         .font(.subheadline.weight(.semibold))
@@ -88,17 +114,17 @@ struct ReviewEditor: View {
                      : "Tu opinión sobre este cómic. Queda guardada en tu iPhone (si entrás a la Comunidad, también la ven tus amigos).")
                     .font(.caption)
                     .foregroundStyle(Theme.ink2)
-                if library.entry(template.key)?.review != nil {
+                if library.entry(template.key)?.review != nil || library.entry(template.key)?.pages != nil {
                     Button("Borrar comentario", role: .destructive) {
-                        library.setReview(nil, for: template)
+                        library.saveComment(nil, spoiler: false, pages: [], for: template)
                         dismiss()
                     }
                     .font(.subheadline.weight(.semibold))
                     .padding(.top, 6)
                 }
-                Spacer()
             }
             .padding(18)
+            }
             .background(Theme.paper)
             .navigationTitle("Tu comentario")
             .navigationBarTitleDisplayMode(.inline)
@@ -107,17 +133,39 @@ struct ReviewEditor: View {
                     Button("Cancelar") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Guardar") {
-                        library.setReview(text, spoiler: spoiler, for: template)
-                        dismiss()
+                    if saving {
+                        ProgressView()
+                    } else {
+                        Button("Guardar") { save() }
+                            .disabled(!canSave)
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .onAppear {
                 text = library.entry(template.key)?.review ?? ""
                 spoiler = library.entry(template.key)?.spoiler ?? false
+                pages = library.entry(template.key)?.pages ?? []
+                shareImages = pages.isEmpty || pages.contains { $0.image != nil }
             }
+        }
+    }
+
+    /// Con "Mandar la imagen", arma las que falten (de tu archivo); sin, las saca.
+    private func save() {
+        saving = true
+        Task {
+            var result = pages
+            for index in result.indices {
+                if shareImages, let localComic {
+                    if result[index].image == nil {
+                        result[index].image = await SharedPages.prepare(localComic, page: result[index].page, key: template.key)
+                    }
+                } else {
+                    result[index].image = nil
+                }
+            }
+            library.saveComment(text, spoiler: spoiler, pages: result, for: template)
+            dismiss()
         }
     }
 }
@@ -215,6 +263,11 @@ struct ReviewRow: View {
                         .foregroundStyle(Theme.ink)
                         .lineLimit(4)
                         .multilineTextAlignment(.leading)
+                }
+                if let pages = entry.pages {
+                    Label(pages.count == 1 ? "1 página marcada" : "\(pages.count) páginas marcadas", systemImage: "bookmark.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.magenta)
                 }
             }
             Spacer(minLength: 0)
@@ -1056,6 +1109,11 @@ struct RemoteReviewRow: View {
                             .foregroundStyle(Theme.ink)
                             .multilineTextAlignment(.leading)
                     }
+                }
+                if let pages = review.pages, !pages.isEmpty {
+                    PageRefsList(pages: pages, cvID: review.cvId,
+                                 hidden: review.spoiler == true && !SocialStore.shared.revealed.contains(review.id))
+                        .padding(.top, 4)
                 }
             }
             Spacer(minLength: 0)

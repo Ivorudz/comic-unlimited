@@ -1,0 +1,464 @@
+import SwiftUI
+
+// Comentar una página (0.56).
+// - En el lector: mantené apretado el marcador → "Comentar esta página" (se marca y guarda tu nota).
+// - Al escribir tu comentario: "Páginas marcadas" para sumar las que quieras.
+// - Con la página va su imagen achicada (lo pidió el dueño): se sube a la comunidad y la ven solo vos y tus
+//   amigos mutuos. Se puede apagar ("Mandar la imagen"); sin imagen, tus amigos ven el número y tu nota, y si
+//   tienen ese cómic, la página de su propia copia.
+
+// MARK: - Páginas de tus archivos (para mostrarlas fuera del lector)
+
+@MainActor
+enum PageThumbs {
+    /// Cómics ya abiertos (abrir un archivo cuesta; se guardan los últimos 4).
+    private static var loaders: [String: PageLoader] = [:]
+    private static var order: [String] = []
+
+    static func loader(for comic: LocalComic) async -> PageLoader? {
+        if let found = loaders[comic.id] { return found }
+        let url = LocalLibrary.shared.fileURL(comic)
+        let file: ComicFile? = await Task.detached(priority: .userInitiated) { try? ComicFile(url: url) }.value
+        guard let file else { return nil }
+        let loader = PageLoader(file: file)
+        loaders[comic.id] = loader
+        order.append(comic.id)
+        if order.count > 4 { loaders[order.removeFirst()] = nil }
+        return loader
+    }
+
+    static func image(_ comic: LocalComic, page: Int, maxWidth: CGFloat) async -> UIImage? {
+        guard let loader = await loader(for: comic) else { return nil }
+        return await loader.image(page, maxWidth: maxWidth)
+    }
+
+    /// Tu copia de un número (un archivo suelto con esa ficha de Comic Vine), si la tenés.
+    static func ownCopy(cvID: Int?) -> LocalComic? {
+        guard let cvID, cvID > 0 else { return nil }
+        return LocalLibrary.shared.items.first { $0.cvIssueID == cvID && $0.pageCount > 0 }
+    }
+
+    /// La misma página en tu copia: si tiene otra cantidad de páginas, la más parecida.
+    static func page(_ ref: PageRef, in comic: LocalComic) -> Int {
+        guard ref.total > 0, comic.pageCount != ref.total else { return min(ref.page, max(comic.pageCount - 1, 0)) }
+        let scaled = Int((Double(ref.page) * Double(comic.pageCount) / Double(ref.total)).rounded())
+        return min(max(scaled, 0), max(comic.pageCount - 1, 0))
+    }
+}
+
+/// Las imágenes de páginas que compartís (Application Support/paginas-compartidas) y las de tus amigos
+/// (copia en la carpeta de caché, como las portadas).
+@MainActor
+enum SharedPages {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static var folder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("paginas-compartidas", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }
+
+    private static var friendsFolder: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("paginas-amigos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }
+
+    static func data(_ name: String) -> Data? { try? Data(contentsOf: folder.appendingPathComponent(name)) }
+
+    /// Una imagen tuya (nombre del archivo) o de un amigo ("suId/archivo.jpg").
+    static func image(_ source: String) async -> UIImage? {
+        if source.contains("/") { return await Community.shared.pageImage(source) }
+        if let cached = cache.object(forKey: source as NSString) { return cached }
+        guard let data = data(source), let image = UIImage(data: data) else { return nil }
+        cache.setObject(image, forKey: source as NSString)
+        return image
+    }
+
+    /// Arma la imagen achicada de una página de tu archivo (JPG de hasta ~650 KB) y devuelve su nombre.
+    static func prepare(_ comic: LocalComic, page: Int, key: String) async -> String? {
+        guard let image = await PageThumbs.image(comic, page: page, maxWidth: 1000) else { return nil }
+        var quality: CGFloat = 0.72
+        var data = image.jpegData(compressionQuality: quality)
+        while let current = data, current.count > 650_000, quality > 0.3 {
+            quality -= 0.12
+            data = image.jpegData(compressionQuality: quality)
+        }
+        guard let data, data.count <= 700_000 else { return nil }
+        let name = "\(key)-p\(page).jpg"
+        do { try data.write(to: folder.appendingPathComponent(name), options: .atomic) } catch { return nil }
+        cache.removeObject(forKey: name as NSString)
+        Community.shared.pageImageChanged(name)
+        return name
+    }
+
+    /// Ya no se usan: se borran del iPhone y de la comunidad.
+    static func forget(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        for name in names {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+            cache.removeObject(forKey: name as NSString)
+        }
+        Task { await Community.shared.deletePageImages(names) }
+    }
+
+    // Las de tus amigos.
+    private static func friendFile(_ path: String) -> URL {
+        friendsFolder.appendingPathComponent(path.replacingOccurrences(of: "/", with: "_"))
+    }
+
+    static func cached(_ path: String) -> UIImage? {
+        if let image = cache.object(forKey: path as NSString) { return image }
+        guard let data = try? Data(contentsOf: friendFile(path)), let image = UIImage(data: data) else { return nil }
+        cache.setObject(image, forKey: path as NSString)
+        return image
+    }
+
+    static func store(_ path: String, data: Data, image: UIImage) {
+        cache.setObject(image, forKey: path as NSString)
+        try? data.write(to: friendFile(path), options: .atomic)
+    }
+}
+
+/// Imagen compartida de una página (tuya o de un amigo).
+struct SharedPageImage: View {
+    let source: String
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            Theme.chip
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if failed {
+                Image(systemName: "photo").foregroundStyle(Theme.ink2)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .clipped()
+        .task(id: source) {
+            image = await SharedPages.image(source)
+            failed = image == nil
+        }
+    }
+}
+
+/// Abre el lector de tus archivos en una página (lo pone App.swift).
+@MainActor
+enum PageLink {
+    static var openAt: ((LocalComic, Int) -> Void)?
+}
+
+/// Una página de tu archivo, cargada en segundo plano.
+struct LocalPageImage: View {
+    let comic: LocalComic
+    let page: Int
+    var maxWidth: CGFloat = 200
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Theme.chip
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .clipped()
+        .task(id: "\(comic.id)-\(page)") { image = await PageThumbs.image(comic, page: page, maxWidth: maxWidth) }
+    }
+}
+
+// MARK: - Comentar una página (desde el lector)
+
+struct PageNoteSheet: View {
+    let comic: LocalComic
+    let page: Int
+    let pageCount: Int
+    @Environment(\.dismiss) private var dismiss
+    @State private var note = ""
+    @State private var spoiler = false
+    @State private var share = true
+    @State private var shareImage = true
+    @State private var saving = false
+    private var template: RealLibrary.Entry? { RealLibrary.makeEntry(comic) }
+    private var library: LocalLibrary { LocalLibrary.shared }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(alignment: .top, spacing: 14) {
+                        LocalPageImage(comic: comic, page: page, maxWidth: 400)
+                            .frame(width: 110, height: 165)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(comic.displayTitle).font(.headline).foregroundStyle(Theme.ink)
+                            Text("Página \(page + 1) de \(pageCount)").font(.subheadline).foregroundStyle(Theme.ink2)
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                }
+                Section("Tu nota") {
+                    TextField("¿Qué te pareció esta página?", text: $note, axis: .vertical)
+                        .lineLimit(3...8)
+                    Toggle(isOn: $spoiler) { Label("Tiene spoilers", systemImage: "eye.slash") }
+                        .tint(Theme.magenta)
+                }
+                if template != nil {
+                    Section {
+                        Toggle("Sumarla a mi comentario", isOn: $share).tint(Theme.magenta)
+                        if share {
+                            Toggle("Mandar la imagen de la página", isOn: $shareImage).tint(Theme.magenta)
+                        }
+                    } footer: {
+                        Text("La imagen va achicada y la ven solo tus amigos de la comunidad. Sin imagen, ven el número de página y tu nota (y si tienen este cómic, la página en su propia copia).")
+                    }
+                } else {
+                    Section {
+                        Text("Queda guardada en tus marcadores. Para sumarla a tu comentario, este cómic necesita su ficha de Comic Vine.")
+                            .font(.footnote).foregroundStyle(Theme.ink2)
+                    }
+                }
+                if library.item(comic.id)?.bookmarks?.contains(page) == true {
+                    Section {
+                        Button("Quitar el marcador", role: .destructive) {
+                            library.toggleBookmark(page, for: comic.id)
+                            if let template { RealLibrary.shared.removePage(page, for: template) }
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Comentar esta página")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving { ProgressView() } else { Button("Guardar") { save() } }
+                }
+            }
+            .onAppear {
+                let existing = template.flatMap { t in RealLibrary.shared.entry(t.key)?.pages?.first { $0.page == page } }
+                note = library.item(comic.id)?.pageNotes?[String(page)] ?? existing?.note ?? ""
+                spoiler = existing?.spoiler ?? false
+                share = template != nil && (existing != nil || Community.shared.isLoggedIn)
+                shareImage = existing == nil || existing?.image != nil
+            }
+        }
+    }
+
+    private func save() {
+        library.setPageNote(note, page: page, for: comic.id)
+        guard let template else { dismiss(); return }
+        guard share else {
+            RealLibrary.shared.removePage(page, for: template)
+            dismiss()
+            return
+        }
+        saving = true
+        Task {
+            let clean = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let image = shareImage ? await SharedPages.prepare(comic, page: page, key: template.key) : nil
+            RealLibrary.shared.setPage(PageRef(page: page, total: pageCount, note: clean.isEmpty ? nil : String(clean.prefix(500)),
+                                               spoiler: spoiler ? true : nil, image: image), for: template)
+            dismiss()
+        }
+    }
+}
+
+// MARK: - Elegir páginas marcadas (al escribir tu comentario)
+
+struct MarkedPagesPicker: View {
+    let comic: LocalComic
+    @Binding var selected: [PageRef]
+
+    var body: some View {
+        let marks = LocalLibrary.shared.item(comic.id)?.bookmarks ?? []
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Páginas marcadas")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Theme.ink)
+            if marks.isEmpty {
+                Text("No marcaste páginas de este cómic. En el lector, tocá el marcador (o mantenelo apretado para escribir una nota).")
+                    .font(.caption).foregroundStyle(Theme.ink2)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(marks, id: \.self) { page in
+                            let on = selected.contains { $0.page == page }
+                            Button {
+                                toggle(page)
+                            } label: {
+                                VStack(spacing: 4) {
+                                    LocalPageImage(comic: comic, page: page)
+                                        .frame(width: 64, height: 96)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                                        .overlay(RoundedRectangle(cornerRadius: 6)
+                                            .strokeBorder(on ? Theme.magenta : Theme.line, lineWidth: on ? 3 : 1))
+                                        .overlay(alignment: .topTrailing) {
+                                            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                                .font(.system(size: 18, weight: .bold))
+                                                .foregroundStyle(on ? Theme.magenta : .white)
+                                                .shadow(radius: 2)
+                                                .padding(3)
+                                        }
+                                    Text("Pág. \(page + 1)").font(.caption2).foregroundStyle(Theme.ink2)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Página \(page + 1)")
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                Text("Tocá las que quieras sumar a tu comentario.")
+                    .font(.caption).foregroundStyle(Theme.ink2)
+            }
+        }
+    }
+
+    private func toggle(_ page: Int) {
+        if selected.contains(where: { $0.page == page }) {
+            selected.removeAll { $0.page == page }
+        } else {
+            let note = LocalLibrary.shared.item(comic.id)?.pageNotes?[String(page)]
+            selected.append(PageRef(page: page, total: comic.pageCount, note: note))
+        }
+    }
+}
+
+// MARK: - Páginas de un comentario (tuyo o de un amigo)
+
+struct PageRefsList: View {
+    let pages: [PageRef]
+    let cvID: Int?
+    /// Todo el comentario está tapado por spoiler.
+    var hidden = false
+    @State private var shown: Set<Int> = []
+    @State private var viewing: ViewedPage?
+
+    private struct ViewedPage: Identifiable {
+        let ref: PageRef
+        var id: Int { ref.page }
+    }
+
+    var body: some View {
+        let own = PageThumbs.ownCopy(cvID: cvID)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(pages, id: \.page) { ref in
+                let covered = (hidden || ref.spoiler == true) && !shown.contains(ref.page)
+                Button {
+                    if covered {
+                        shown.insert(ref.page)
+                    } else if ref.image != nil {
+                        viewing = ViewedPage(ref: ref)
+                    } else if let own {
+                        PageLink.openAt?(own, PageThumbs.page(ref, in: own))
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        ZStack {
+                            if let image = ref.image {
+                                SharedPageImage(source: image)
+                            } else if let own {
+                                // Sin imagen compartida: la página de tu propia copia.
+                                LocalPageImage(comic: own, page: PageThumbs.page(ref, in: own))
+                            } else {
+                                Theme.chip
+                                Text("\(ref.page + 1)")
+                                    .font(.title3.weight(.heavy))
+                                    .foregroundStyle(Theme.ink2)
+                            }
+                        }
+                        .blur(radius: covered ? 14 : 0)
+                        .frame(width: 60, height: 90)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Página \(ref.page + 1)", systemImage: "bookmark.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Theme.magenta)
+                            if covered {
+                                Text("Tiene spoilers · tocá para ver")
+                                    .font(.caption).foregroundStyle(Theme.ink2)
+                            } else {
+                                if let note = ref.note, !note.isEmpty {
+                                    Text(note).font(.subheadline).foregroundStyle(Theme.ink)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Text(ref.image != nil ? "Tocá para verla grande"
+                                     : own != nil ? "Tocá para abrirla en tu copia" : "Sin imagen")
+                                    .font(.caption2).foregroundStyle(Theme.ink2)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .sheet(item: $viewing) { item in
+            PageViewerSheet(ref: item.ref, own: own)
+        }
+    }
+}
+
+/// Una página comentada, grande (con zoom de dos dedos).
+private struct PageViewerSheet: View {
+    let ref: PageRef
+    let own: LocalComic?
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+
+    var body: some View {
+        NavigationStack {
+            ScrollView([.vertical, .horizontal]) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let image = ref.image {
+                        SharedPageImage(source: image)
+                            .aspectRatio(2 / 3, contentMode: .fit)
+                            .frame(maxWidth: .infinity)
+                            .scaleEffect(zoom * pinch)
+                            .gesture(MagnifyGesture()
+                                .updating($pinch) { value, state, _ in state = value.magnification }
+                                .onEnded { value in zoom = min(max(zoom * value.magnification, 1), 4) })
+                            .onTapGesture(count: 2) { withAnimation { zoom = zoom > 1 ? 1 : 2.5 } }
+                    }
+                    if let note = ref.note, !note.isEmpty {
+                        Text(note).font(.body).foregroundStyle(Theme.ink)
+                    }
+                    if let own {
+                        Button {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                PageLink.openAt?(own, PageThumbs.page(ref, in: own))
+                            }
+                        } label: {
+                            Label("Abrir en mi copia", systemImage: "book")
+                                .font(.body.weight(.heavy))
+                                .frame(maxWidth: .infinity)
+                                .padding(13)
+                                .detailButtonBackground(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Theme.paper)
+            .navigationTitle("Página \(ref.page + 1)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
+            }
+        }
+    }
+}

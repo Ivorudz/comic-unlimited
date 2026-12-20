@@ -20,6 +20,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -261,6 +262,7 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
 
     var controls by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var notePage by remember { mutableStateOf<Int?>(null) }
     var currentPage by remember { mutableIntStateOf((comic.lastPage ?: 0).coerceIn(0, comic.pageCount - 1).let { if (comic.finished) 0 else it }) }
     var pull by remember { mutableFloatStateOf(0f) }
     var brightnessShown by remember { mutableStateOf(false) }
@@ -395,7 +397,13 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
         AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             TopControls(comic.displayTitle, rotationLocked, bookmarked = currentPage in live.bookmarks, onClose = onClose,
                         onRotation = { rotationLocked = !rotationLocked }, onSettings = { settingsOpen = true },
-                        onBookmark = { Library.toggleBookmark(comicID, currentPage) })
+                        onBookmark = {
+                            val removing = currentPage in live.bookmarks
+                            Library.toggleBookmark(comicID, currentPage)
+                            // Si estaba en tu comentario, sale también de ahí.
+                            if (removing) RealEntry.of(live)?.let { RealLibrary.removePage(currentPage, it) }
+                        },
+                        onBookmarkLong = { notePage = currentPage })
         }
         AnimatedVisibility(controls && l != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
             if (l != null) BottomControls(l, comic.pageCount, currentPage, rtl, onGo = { goTo(it) })
@@ -403,6 +411,8 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
     }
 
     if (settingsOpen) ReaderSettingsSheet(live, currentPage, onGo = { goTo(it) }) { settingsOpen = false }
+    // Mantener apretado el marcador: comentar esta página (PageComments.kt).
+    notePage?.let { p -> PageNoteSheet(live, p, comic.pageCount) { notePage = null } }
 }
 
 /**
@@ -714,9 +724,11 @@ private fun VerticalReader(loader: PageLoader, count: Int, list: androidx.compos
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun TopControls(title: String, rotationLocked: Boolean, bookmarked: Boolean, onClose: () -> Unit, onRotation: () -> Unit,
-                        onSettings: () -> Unit, onBookmark: () -> Unit) {
+                        onSettings: () -> Unit, onBookmark: () -> Unit, onBookmarkLong: () -> Unit) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
@@ -726,8 +738,21 @@ private fun TopControls(title: String, rotationLocked: Boolean, bookmarked: Bool
         RoundButton(Icons.Filled.Close, "Cerrar", onClose)
         Text(title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
              modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-        RoundButton(if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                    if (bookmarked) "Sacar el marcador" else "Marcar esta página", onBookmark)
+        // Tocar: marcar o desmarcar. Mantener apretado: comentar esta página.
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))
+                .combinedClickable(
+                    onClickLabel = if (bookmarked) "Sacar el marcador" else "Marcar esta página",
+                    onLongClickLabel = "Comentar esta página",
+                    onLongClick = {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        onBookmarkLong()
+                    },
+                    onClick = onBookmark,
+                ),
+            contentAlignment = Alignment.Center) {
+            Icon(if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                 contentDescription = if (bookmarked) "Sacar el marcador" else "Marcar esta página", tint = Color.White)
+        }
         Spacer(Modifier.width(6.dp))
         RoundButton(if (rotationLocked) Icons.Filled.ScreenLockRotation else Icons.Filled.ScreenRotation,
                     if (rotationLocked) "Destrabar el giro" else "Trabar el giro", onRotation)
@@ -874,12 +899,15 @@ private fun ReaderSettingsSheet(comic: LocalComic, page: Int, onGo: (Int) -> Uni
             // Marcadores de este cómic.
             SheetLabel("Marcadores")
             if (comic.bookmarks.isEmpty()) {
-                Text("Tocá el marcador de arriba para guardar una página.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                Text("Tocá el marcador de arriba para guardar una página; mantenelo apretado para escribir una nota.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             } else comic.bookmarks.forEach { p ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onGo(p); onDismiss() }.padding(vertical = 6.dp)) {
                     Icon(Icons.Filled.Bookmark, null, tint = AppColors.accent, modifier = Modifier.size(18.dp))
-                    Text("Página ${p + 1}", color = AppColors.ink, fontWeight = if (p == page) FontWeight.Bold else FontWeight.Normal,
-                         modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                        Text("Página ${p + 1}", color = AppColors.ink, fontWeight = if (p == page) FontWeight.Bold else FontWeight.Normal)
+                        comic.pageNotes[p]?.let { Text(it, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                                                       overflow = TextOverflow.Ellipsis) }
+                    }
                     IconButton(onClick = { Library.toggleBookmark(comic.id, p) }) { Icon(Icons.Filled.Close, "Sacar el marcador", tint = AppColors.ink2) }
                 }
             }

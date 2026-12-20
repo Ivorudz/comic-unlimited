@@ -62,6 +62,8 @@ data class RemoteReview(
     val status: String?, val updatedAt: String?, val authorName: String?, val authorAvatar: String?,
     /** Tiene spoilers (0.8): el comentario se ve tapado hasta que lo tocás. */
     val spoiler: Boolean = false,
+    /** Páginas marcadas (0.10): número de página y nota, nunca la imagen. */
+    val pages: List<PageRef>? = null,
 ) {
     val id get() = "$userID|$comicKey"
     val username get() = authorName ?: "alguien"
@@ -73,7 +75,7 @@ data class RemoteReview(
             return RemoteReview(o.optString("user_id"), o.optString("comic_key"), o.int("cv_id"), o.int("metron_id"), o.str("kind"),
                                 o.optString("title"), o.str("cover_url"), o.int("rating"), o.int("thumbs"), o.str("comment"),
                                 o.str("status"), o.str("updated_at"), p?.str("username"), p?.str("avatar"),
-                                o.optBoolean("spoiler", false))
+                                o.optBoolean("spoiler", false), PageRef.list(o.optJSONArray("pages")))
         }
     }
 }
@@ -477,6 +479,8 @@ object Community {
     /** Borra tu cuenta y todo lo tuyo de esta comunidad. No se puede deshacer. */
     suspend fun deleteAccount() {
         if (!hasV4) throw CommunityException(NEEDS_UPDATE)
+        // Las imágenes de tus páginas se borran antes (Supabase no deja borrarlas desde la base de datos).
+        deleteMyPageImages()
         rest("POST", "rpc/delete_me", JSONObject())
         val edit = Settings.prefs.edit()
         listOf("community.activityPosted", "community.routeProgress", "community.clubProgress", "community.repliesSeen", MUTED_KEY)
@@ -616,10 +620,10 @@ object Community {
 
     private val reviewColumns
         get() = if (hasProfileV2) "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,status,updated_at,profiles(username,avatar)" +
-                    (if (hasV3) ",spoiler" else "")
+                    (if (hasV3) ",spoiler" else "") + (if (hasV4) ",pages" else "")
                 else "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,updated_at,profiles(username)"
-    /** Solo filas con comentario o puntaje (no las que son solo "está en su lista"). */
-    private const val ONLY_OPINIONS = "or=(comment.not.is.null,rating.not.is.null,thumbs.not.is.null)"
+    /** Solo filas con comentario, páginas o puntaje (no las que son solo "está en su lista"). */
+    private val ONLY_OPINIONS get() = "or=(comment.not.is.null,rating.not.is.null,thumbs.not.is.null" + (if (hasV4) ",pages.not.is.null)" else ")")
 
     /** Lo último de tus amigos (la base de datos solo devuelve lo de tus amigos y lo tuyo). */
     suspend fun feed(): List<RemoteReview> {
@@ -650,6 +654,12 @@ object Community {
         if (me == null) return
         runCatching {
             if (entry != null && shouldShare(entry)) {
+                if (hasV4 && entry.pages != null) {
+                    refreshIfNeeded()
+                    val b = base
+                    val now = session
+                    if (b != null && now != null) uploadPages(entry, b, apiKey, now, activeID)
+                }
                 rest("POST", "reviews?on_conflict=user_id,comic_key", JSONArray().put(row(entry, s.userID)),
                      prefer = "resolution=merge-duplicates,return=minimal")
             } else {
@@ -663,14 +673,21 @@ object Community {
         val s = session ?: return
         if (me == null) return
         val entries = RealLibrary.entries.values.toList()
-        val rows = entries.filter { shouldShare(it) }.map { row(it, s.userID) }
+        val shared = entries.filter { shouldShare(it) }
+        if (hasV4) runCatching {
+            refreshIfNeeded()
+            val b = base
+            val now = session
+            if (b != null && now != null) shared.filter { it.pages != null }.forEach { uploadPages(it, b, apiKey, now, activeID) }
+        }
+        val rows = shared.map { row(it, s.userID) }
         if (rows.isNotEmpty()) runCatching {
             rest("POST", "reviews?on_conflict=user_id,comic_key", JSONArray(rows), prefer = "resolution=merge-duplicates,return=minimal")
         }
         if (hasProfileV2) {
             // Si dejaste de compartir tus listas, se borran las filas que eran solo "está en mi lista".
             if (!sharesLists) runCatching {
-                rest("DELETE", "reviews?user_id=eq.${s.userID}&comment=is.null&rating=is.null&thumbs=is.null", prefer = "return=minimal")
+                rest("DELETE", "reviews?user_id=eq.${s.userID}&comment=is.null&rating=is.null&thumbs=is.null" + (if (hasV4) "&pages=is.null" else ""), prefer = "return=minimal")
             }
             // Cuántos leíste (para tu perfil).
             val read = entries.count { it.status == ReadStatus.READ && it.isIssue }
@@ -683,9 +700,10 @@ object Community {
     val sharesLists get() = hasProfileV2 && (me?.shareLists ?: true)
 
     /** Qué se sube: lo que tiene comentario o puntaje y, si compartís tus listas, también lo que está en una lista. */
-    private fun shouldShare(e: RealEntry) = e.review != null || e.rating != null || e.thumbs != null || (sharesLists && e.status != null)
+    private fun shouldShare(e: RealEntry) =
+        e.review != null || e.rating != null || e.thumbs != null || (hasV4 && e.pages != null) || (sharesLists && e.status != null)
 
-    private fun row(e: RealEntry, user: String) = row(e, user, hasProfileV2, hasV3, sharesLists)
+    private fun row(e: RealEntry, user: String) = row(e, user, hasProfileV2, hasV3, hasV4, sharesLists)
 
     /** Lo mismo que `push`, en tus otras comunidades (en las que tenés la sesión abierta). */
     private suspend fun pushElsewhere(entry: RealEntry?, key: String) {
@@ -694,25 +712,20 @@ object Community {
             val profile = readProfile(space.id) ?: continue
             val b = space.url.trim().trimEnd('/')
             if (!b.startsWith("https://")) continue
-            var s = readSession(space.id) ?: continue
             runCatching {
-                if (System.currentTimeMillis() / 1000 > s.expiresAt - 120) {
-                    val text = send("POST", "$b/auth/v1/token?grant_type=refresh_token", mapOf("apikey" to space.key),
-                                    JSONObject().put("refresh_token", s.refreshToken).toString())
-                    val r = JSONObject(text)
-                    s = s.copy(accessToken = r.getString("access_token"), refreshToken = r.getString("refresh_token"),
-                               expiresAt = System.currentTimeMillis() / 1000 + r.optDouble("expires_in", 3600.0).toLong())
-                    p.edit().putString(scoped(SESSION_KEY, space.id), SecretStore.encrypt(s.toJson().toString())).apply()
-                }
+                val s = otherSession(space) ?: return@runCatching
                 val v2 = p.getBoolean(scoped(V2_KEY, space.id), false)
                 val v3 = p.getBoolean(scoped(V3_KEY, space.id), false)
+                val v4 = p.getBoolean(scoped(V4_KEY, space.id), false)
                 val shares = v2 && (profile.shareLists ?: true)
                 val headers = mapOf("apikey" to space.key, "Authorization" to "Bearer ${s.accessToken}")
-                val share = entry != null && (entry.review != null || entry.rating != null || entry.thumbs != null || (shares && entry.status != null))
+                val share = entry != null && (entry.review != null || entry.rating != null || entry.thumbs != null ||
+                                              (v4 && entry.pages != null) || (shares && entry.status != null))
                 if (entry != null && share) {
+                    if (v4) uploadPages(entry, b, space.key, s, space.id)
                     send("POST", "$b/rest/v1/reviews?on_conflict=user_id,comic_key",
                          headers + ("Prefer" to "resolution=merge-duplicates,return=minimal"),
-                         JSONArray().put(row(entry, s.userID, v2, v3, shares)).toString())
+                         JSONArray().put(row(entry, s.userID, v2, v3, v4, shares)).toString())
                 } else {
                     send("DELETE", "$b/rest/v1/reviews?user_id=eq.${s.userID}&comic_key=eq.${enc(key)}",
                          headers + ("Prefer" to "return=minimal"), null)
@@ -721,7 +734,25 @@ object Community {
         }
     }
 
-    private fun row(e: RealEntry, user: String, hasProfileV2: Boolean, hasV3: Boolean, sharesLists: Boolean) = JSONObject().apply {
+    /** La sesión de otra comunidad (renovada si está por vencer). */
+    private suspend fun otherSession(space: CommunitySpace): Session? {
+        val b = space.url.trim().trimEnd('/')
+        if (!b.startsWith("https://")) return null
+        var s = readSession(space.id) ?: return null
+        if (System.currentTimeMillis() / 1000 > s.expiresAt - 120) {
+            val r = runCatching {
+                JSONObject(send("POST", "$b/auth/v1/token?grant_type=refresh_token", mapOf("apikey" to space.key),
+                                JSONObject().put("refresh_token", s.refreshToken).toString()))
+            }.getOrNull() ?: return null
+            s = s.copy(accessToken = r.optString("access_token").ifEmpty { return null },
+                       refreshToken = r.optString("refresh_token").ifEmpty { return null },
+                       expiresAt = System.currentTimeMillis() / 1000 + r.optDouble("expires_in", 3600.0).toLong())
+            Settings.prefs.edit().putString(scoped(SESSION_KEY, space.id), SecretStore.encrypt(s.toJson().toString())).apply()
+        }
+        return s
+    }
+
+    private fun row(e: RealEntry, user: String, hasProfileV2: Boolean, hasV3: Boolean, hasV4: Boolean, sharesLists: Boolean) = JSONObject().apply {
         put("user_id", user)
         put("comic_key", e.key)
         put("kind", e.kind.raw)
@@ -735,6 +766,124 @@ object Community {
         put("comment", e.review ?: JSONObject.NULL)
         if (hasProfileV2) put("status", if (sharesLists) (e.status?.raw ?: JSONObject.NULL) else JSONObject.NULL)
         if (hasV3) put("spoiler", e.spoiler)
+        // Las páginas van con el nombre de su imagen dentro de tu carpeta ("tuId/archivo.jpg").
+        if (hasV4) put("pages", e.pages?.let { list ->
+            JSONArray(list.map { ref -> ref.copy(image = ref.image?.let { "$user/$it" }).toJson() })
+        } ?: JSONObject.NULL)
+    }
+
+    // MARK: Imágenes de las páginas comentadas (0.10)
+    // Se guardan en Storage ("paginas"), en una carpeta con tu id. Las ven solo vos y tus amigos mutuos.
+
+    private const val UPLOADED_KEY = "community.uploadedPages"
+    private const val BUCKET = "paginas"
+
+    private fun uploaded(spaceID: String): MutableSet<String> =
+        Settings.prefs.getStringSet(scoped(UPLOADED_KEY, spaceID), emptySet())!!.toMutableSet()
+
+    private fun saveUploaded(spaceID: String, set: Set<String>) {
+        Settings.prefs.edit().putStringSet(scoped(UPLOADED_KEY, spaceID), set).apply()
+    }
+
+    /** Pedido a Storage con bytes. Devuelve lo que llegó si salió bien (si no, null). */
+    private suspend fun storage(method: String, url: String, key: String, token: String, body: ByteArray? = null,
+                                contentType: String = "application/json", upsert: Boolean = false): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 60_000
+            connection.requestMethod = method
+            connection.setRequestProperty("apikey", key)
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            if (upsert) connection.setRequestProperty("x-upsert", "true")
+            try {
+                if (body != null) {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", contentType)
+                    connection.setFixedLengthStreamingMode(body.size)
+                    connection.outputStream.use { it.write(body) }
+                }
+                val code = connection.responseCode
+                if (code in 200..299) connection.inputStream.use { it.readBytes() } else null
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    /** Sube las imágenes de tus páginas que todavía no están en esa comunidad. */
+    private suspend fun uploadPages(entry: RealEntry, base: String, key: String, s: Session, spaceID: String) {
+        val names = entry.pages.orEmpty().mapNotNull { it.image }
+        if (names.isEmpty()) return
+        val done = uploaded(spaceID)
+        var changed = false
+        for (name in names) {
+            if (name in done) continue
+            val data = SharedPages.data(name) ?: continue
+            if (storage("POST", "$base/storage/v1/object/$BUCKET/${s.userID}/$name", key, s.accessToken, data,
+                        "image/jpeg", upsert = true) != null) {
+                done += name
+                changed = true
+            }
+        }
+        if (changed) saveUploaded(spaceID, done)
+    }
+
+    /** La imagen de una página cambió: se vuelve a subir en todas las comunidades. */
+    fun pageImageChanged(name: String) {
+        for (space in spaces) {
+            val done = uploaded(space.id)
+            if (done.remove(name)) saveUploaded(space.id, done)
+        }
+    }
+
+    /** Borra imágenes de páginas en todas tus comunidades (cuando sacás la página de tu comentario). */
+    suspend fun deletePageImages(names: List<String>) {
+        if (names.isEmpty()) return
+        for (space in spaces) {
+            val done = uploaded(space.id)
+            val toDelete = names.filter { it in done }
+            if (toDelete.isEmpty()) continue
+            val target: Triple<String, String, Session>? = if (space.id == activeID) {
+                runCatching { refreshIfNeeded() }
+                val b = base
+                val now = session
+                if (b != null && now != null) Triple(b, apiKey, now) else null
+            } else {
+                otherSession(space)?.let { Triple(space.url.trim().trimEnd('/'), space.key, it) }
+            }
+            target ?: continue
+            for (name in toDelete) {
+                if (storage("DELETE", "${target.first}/storage/v1/object/$BUCKET/${target.third.userID}/$name",
+                            target.second, target.third.accessToken) != null) done.remove(name)
+            }
+            saveUploaded(space.id, done)
+        }
+    }
+
+    /** Al borrar tu cuenta: todas tus imágenes de esta comunidad. */
+    private suspend fun deleteMyPageImages() {
+        runCatching { refreshIfNeeded() }
+        val b = base ?: return
+        val s = session ?: return
+        val list = storage("POST", "$b/storage/v1/object/list/$BUCKET", apiKey, s.accessToken,
+                           JSONObject().put("prefix", s.userID).put("limit", 1000).toString().toByteArray())
+        val names = list?.let { runCatching { JSONArray(String(it)).objectList() }.getOrNull() }.orEmpty()
+            .mapNotNull { it.str("name") }
+        for (name in names) storage("DELETE", "$b/storage/v1/object/$BUCKET/${s.userID}/$name", apiKey, s.accessToken)
+        Settings.prefs.edit().remove(scoped(UPLOADED_KEY)).apply()
+    }
+
+    /** Imagen de una página de un amigo (o tuya). `path` = "idDeLaPersona/archivo.jpg". */
+    suspend fun pageImage(path: String): android.graphics.Bitmap? {
+        SharedPages.cached(path)?.let { return it }
+        if (!isConfigured) return null
+        runCatching { refreshIfNeeded() }
+        val b = base ?: return null
+        val s = session ?: return null
+        val safe = path.split("/").joinToString("/") { enc(it).replace("+", "%20") }
+        val data = storage("GET", "$b/storage/v1/object/authenticated/$BUCKET/$safe", apiKey, s.accessToken) ?: return null
+        return SharedPages.store(path, data)
     }
 
     // MARK: Pedidos a Supabase
@@ -872,6 +1021,29 @@ language sql security definer set search_path = public, auth as ${'$'}${'$'}
 ${'$'}${'$'};
 revoke all on function public.delete_me() from public, anon;
 grant execute on function public.delete_me() to authenticated;
+-- 0.56: páginas marcadas en un comentario (número de página, tu nota y, si la compartís, el nombre de su imagen)
+alter table public.reviews add column if not exists pages jsonb
+  check (pages is null or (jsonb_typeof(pages) = 'array' and jsonb_array_length(pages) <= 20
+                           and octet_length(pages::text) <= 12000));
+-- 0.56: imagen de cada página comentada (achicada, en Storage). La ven solo vos y tus amigos mutuos;
+-- cada uno sube y borra solo lo suyo (carpeta = tu id).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('paginas', 'paginas', false, 716800, array['image/jpeg'])
+on conflict (id) do update set public = false, file_size_limit = 716800, allowed_mime_types = array['image/jpeg'];
+drop policy if exists "paginas: ver" on storage.objects;
+create policy "paginas: ver" on storage.objects for select to authenticated
+  using (bucket_id = 'paginas' and ((storage.foldername(name))[1] = auth.uid()::text
+         or public.can_see(auth.uid(), ((storage.foldername(name))[1])::uuid)));
+drop policy if exists "paginas: subir las mías" on storage.objects;
+create policy "paginas: subir las mías" on storage.objects for insert to authenticated
+  with check (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "paginas: cambiar las mías" on storage.objects;
+create policy "paginas: cambiar las mías" on storage.objects for update to authenticated
+  using (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "paginas: borrar las mías" on storage.objects;
+create policy "paginas: borrar las mías" on storage.objects for delete to authenticated
+  using (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text);
 create or replace function public.cu_schema() returns integer
 language sql stable as ${'$'}${'$'} select 4 ${'$'}${'$'};
 grant execute on function public.cu_schema() to authenticated;

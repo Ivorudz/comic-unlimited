@@ -77,5 +77,7 @@ dependencies {
     implementation("me.zhanghai.android.libarchive:library:1.1.6")
     // Traducción de los textos de Comic Vine en el teléfono (ML Kit de Google; baja el idioma la primera vez).
     implementation("com.google.mlkit:translate:17.0.3")
+    // Escanear el código QR de una invitación a la comunidad (escáner de Google; sin permiso de cámara para la app).
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation("junit:junit:4.13.2")
 }
