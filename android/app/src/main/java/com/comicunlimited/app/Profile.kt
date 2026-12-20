@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -120,6 +121,7 @@ fun ProfileScreen() {
             SectionTitle("Configuración")
             SettingsRow(Icons.Filled.Key, "Cuentas", "Comic Vine, Metron y Marvel Comics") { Nav.push(Route.Accounts) }
             SettingsRow(Icons.Filled.Palette, "Personalizar", "Color, modo, portadas y avance") { Nav.push(Route.Appearance) }
+            SettingsRow(Icons.Filled.Computer, "Ver en la compu", "Leé tus cómics en el navegador de la compu") { Nav.push(Route.WebShare) }
             Card {
                 SwitchLine("Buscar la ficha de Comic Vine al importar", Settings.autoLink) { Settings.changeAutoLink(it) }
                 Text("Si lo apagás, tus archivos se agregan sin ficha (la podés elegir después).", color = AppColors.ink2,

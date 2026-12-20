@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -174,6 +175,12 @@ fun LibraryScreen() {
             SettingsRow(Icons.Filled.FormatListNumbered, "Mis listas",
                         when (lists) { 0 -> "Armá tus listas o subí un orden de lectura .cbl"; 1 -> "1 lista"; else -> "$lists listas" }) {
                 Nav.push(Route.CustomLists)
+            }
+        }
+        Box(Modifier.padding(top = 10.dp)) {
+            SettingsRow(Icons.Filled.Computer, "Ver en la compu",
+                        if (WebShare.isOn) "Compartiendo en tu Wi-Fi" else "Leé tus cómics en el navegador de la compu") {
+                Nav.push(Route.WebShare)
             }
         }
         Spacer(Modifier.height(14.dp))

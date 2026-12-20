@@ -40,6 +40,7 @@ sealed interface Route {
     data object Friends : Route
     data object CommunitySettings : Route
     data object EditProfile : Route
+    data object WebShare : Route
     data class FriendProfile(val userID: String) : Route
 }
 
@@ -137,6 +138,7 @@ fun RouteScreen(route: Route) {
             Route.Accounts -> { BackBar("Cuentas") { Nav.pop() }; AccountsScreen() }
             Route.Appearance -> { BackBar("Personalizar") { Nav.pop() }; AppearanceScreen() }
             Route.Friends -> FriendsScreen()
+            Route.WebShare -> WebShareScreen()
             Route.CommunitySettings -> CommunitySettingsScreen()
             Route.EditProfile -> EditProfileScreen()
             is Route.FriendProfile -> FriendProfileScreen(route.userID)

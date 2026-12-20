@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
         RealLibrary.init()
         MetronSync.init()
         Community.init()
+        WebShare.init(applicationContext)
         RemoteImages.init(applicationContext)
         PersonRoles.init(applicationContext)
         GuideRoutesStore.init(applicationContext)
