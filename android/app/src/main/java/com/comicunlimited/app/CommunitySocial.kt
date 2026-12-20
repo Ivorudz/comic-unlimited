@@ -408,11 +408,11 @@ object Social {
 
     /** Anota lo que ya se publicó (para no repetirlo). Devuelve false si ya estaba. */
     private fun remember(mark: String): Boolean {
-        val saved = runCatching { JSONArray(Settings.prefs.getString(POSTED_KEY, "[]")) }.getOrDefault(JSONArray())
+        val saved = runCatching { JSONArray(Settings.prefs.getString(Community.scoped(POSTED_KEY), "[]")) }.getOrDefault(JSONArray())
         val list = (0 until saved.length()).map { saved.optString(it) }.toMutableList()
         if (mark in list) return false
         list.add(mark)
-        Settings.prefs.edit().putString(POSTED_KEY, JSONArray(list.takeLast(800)).toString()).apply()
+        Settings.prefs.edit().putString(Community.scoped(POSTED_KEY), JSONArray(list.takeLast(800)).toString()).apply()
         return true
     }
 
@@ -425,12 +425,12 @@ object Social {
     suspend fun syncMyProgress() {
         val mine = me ?: return
         if (!Community.social) return
-        val sent = runCatching { JSONObject(Settings.prefs.getString(ROUTE_SENT_KEY, "{}") ?: "{}") }.getOrDefault(JSONObject())
+        val sent = runCatching { JSONObject(Settings.prefs.getString(Community.scoped(ROUTE_SENT_KEY), "{}") ?: "{}") }.getOrDefault(JSONObject())
         if (!Community.sharesLists) {
             // No compartís tus listas: se borra tu avance de las rutas (una vez).
             if (sent.length() > 0) {
                 runCatching { Community.rest("DELETE", "route_progress?user_id=eq.$mine", prefer = "return=minimal") }
-                Settings.prefs.edit().remove(ROUTE_SENT_KEY).apply()
+                Settings.prefs.edit().remove(Community.scoped(ROUTE_SENT_KEY)).apply()
             }
             return
         }
@@ -457,7 +457,7 @@ object Social {
         if (rows.length() == 0) return
         runCatching {
             Community.rest("POST", "route_progress?on_conflict=user_id,route", rows, prefer = "resolution=merge-duplicates,return=minimal")
-            Settings.prefs.edit().putString(ROUTE_SENT_KEY, sent.toString()).apply()
+            Settings.prefs.edit().putString(Community.scoped(ROUTE_SENT_KEY), sent.toString()).apply()
             milestones.forEach { (verb, title, detail) -> postMilestone(verb, title, detail) }
         }
     }
@@ -544,14 +544,14 @@ object Social {
         val mine = me ?: return
         if (!Community.social || club.items.isEmpty()) return
         val ids = myReadIDs(club.items)
-        val sent = runCatching { JSONObject(Settings.prefs.getString(CLUB_SENT_KEY, "{}") ?: "{}") }.getOrDefault(JSONObject())
+        val sent = runCatching { JSONObject(Settings.prefs.getString(Community.scoped(CLUB_SENT_KEY), "{}") ?: "{}") }.getOrDefault(JSONObject())
         val signature = ids.joinToString(",")
         if (sent.str(club.id) == signature) return
         runCatching {
             Community.rest("PATCH", "club_members?club_id=eq.${club.id}&user_id=eq.$mine",
                            JSONObject().put("read_ids", JSONArray(ids)).put("updated_at", now()), prefer = "return=minimal")
             sent.put(club.id, signature)
-            Settings.prefs.edit().putString(CLUB_SENT_KEY, sent.toString()).apply()
+            Settings.prefs.edit().putString(Community.scoped(CLUB_SENT_KEY), sent.toString()).apply()
         }
     }
 }

@@ -99,23 +99,47 @@ final class Community {
         let email: String
     }
 
+    /// Una comunidad guardada en este iPhone (0.55: se puede estar en varias; se ve una por vez).
+    struct Space: Codable, Identifiable, Hashable {
+        let id: String
+        var name: String
+        var url: String
+        var key: String
+    }
+
     private static let urlKey = "community.url"
     private static let anonKey = "community.key"
+    private static let spacesKey = "community.spaces"
+    private static let activeKey = "community.active"
+    /// La primera comunidad usa los nombres de guardado de siempre (así no hay que mudar nada).
+    nonisolated static let legacyID = "principal"
     /// La sesión (como una llave de tu cuenta) va en el llavero (`SecretBox`).
     nonisolated static let secretService = "ComicUnlimited.community"
     private static let profileKey = "community.profile"
 
-    private(set) var projectURL: String = UserDefaults.standard.string(forKey: Community.urlKey) ?? ""
-    private(set) var apiKey: String = UserDefaults.standard.string(forKey: Community.anonKey) ?? ""
+    private(set) var spaces: [Space] = []
+    private(set) var activeID: String = Community.legacyID
+    /// Se está sumando otra comunidad (se muestra la tarjeta del código aunque ya haya una).
+    var addingSpace = false
+    private(set) var projectURL: String = ""
+    private(set) var apiKey: String = ""
     private(set) var session: Session?
     private(set) var me: CommunityProfile?
     /// La base de datos tiene los datos de perfil y listas (texto de actualización de la 0.30 pegado).
-    private(set) var hasProfileV2 = UserDefaults.standard.bool(forKey: "community.v2")
+    private(set) var hasProfileV2 = false
     /// Ya probamos si la base de datos está actualizada (para mostrar el aviso solo si hace falta).
     private(set) var checkedV2 = false
     /// La base de datos tiene lo de la 0.54 (respuestas, reacciones, recomendaciones, actividad, clubes y rutas).
-    private(set) var hasV3 = UserDefaults.standard.bool(forKey: "community.v3")
+    private(set) var hasV3 = false
     private(set) var checkedV3 = false
+
+    var activeSpace: Space? { spaces.first { $0.id == activeID } }
+    var activeName: String { activeSpace?.name ?? "Comunidad" }
+
+    /// Nombre de guardado de esta comunidad (la primera usa el de siempre).
+    func scoped(_ base: String) -> String { Self.scoped(base, activeID) }
+    nonisolated static func scoped(_ base: String, _ id: String) -> String { id == legacyID ? base : base + "." + id }
+    nonisolated static func sessionAccount(_ id: String) -> String { id == legacyID ? "session" : "session-" + id }
     var needsDatabaseUpdate: Bool {
         isLoggedIn && me != nil && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3))
     }
@@ -138,47 +162,125 @@ final class Community {
     }
 
     private init() {
-        if let data = SecretBox.data(service: Self.secretService, account: "session") {
-            session = try? JSONDecoder().decode(Session.self, from: data)
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: Self.spacesKey),
+           let saved = try? JSONDecoder().decode([Space].self, from: data) {
+            spaces = saved
+        } else if let url = defaults.string(forKey: Self.urlKey), !url.isEmpty {
+            // De antes de la 0.55: la única comunidad pasa a ser la primera de la lista.
+            spaces = [Space(id: Self.legacyID, name: "Mi comunidad", url: url, key: defaults.string(forKey: Self.anonKey) ?? "")]
+            saveSpaces()
         }
-        if let data = UserDefaults.standard.data(forKey: Self.profileKey) {
-            me = try? JSONDecoder().decode(CommunityProfile.self, from: data)
-        }
+        let active = defaults.string(forKey: Self.activeKey) ?? ""
+        activeID = spaces.contains { $0.id == active } ? active : (spaces.first?.id ?? Self.legacyID)
+        loadActive()
+    }
+
+    /// Carga la dirección, la clave, la sesión y el perfil de la comunidad elegida.
+    private func loadActive() {
+        let defaults = UserDefaults.standard
+        projectURL = activeSpace?.url ?? ""
+        apiKey = activeSpace?.key ?? ""
+        session = SecretBox.data(service: Self.secretService, account: Self.sessionAccount(activeID))
+            .flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
+        me = defaults.data(forKey: scoped(Self.profileKey)).flatMap { try? JSONDecoder().decode(CommunityProfile.self, from: $0) }
+        hasProfileV2 = defaults.bool(forKey: scoped("community.v2"))
+        hasV3 = defaults.bool(forKey: scoped("community.v3"))
+        checkedV2 = false
+        checkedV3 = false
+        friends = []
+        requests = []
+        pending = []
+        SocialStore.shared.reset()
+    }
+
+    private func saveSpaces() {
+        if let data = try? JSONEncoder().encode(spaces) { UserDefaults.standard.set(data, forKey: Self.spacesKey) }
+        UserDefaults.standard.set(activeID, forKey: Self.activeKey)
     }
 
     // MARK: Configuración e invitaciones
 
-    func configure(url: String, key: String) {
-        projectURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        UserDefaults.standard.set(projectURL, forKey: Self.urlKey)
-        UserDefaults.standard.set(apiKey, forKey: Self.anonKey)
+    /// Suma una comunidad (o vuelve a una que ya estaba con la misma dirección) y la deja elegida.
+    func addSpace(name: String, url: String, key: String) {
+        let cleanURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let index = spaces.firstIndex(where: { Self.sameURL($0.url, cleanURL) }) {
+            spaces[index].key = cleanKey
+            if !cleanName.isEmpty { spaces[index].name = cleanName }
+            activeID = spaces[index].id
+        } else {
+            let id = spaces.contains { $0.id == Self.legacyID } ? String(UUID().uuidString.prefix(8)).lowercased() : Self.legacyID
+            // Por las dudas, nada viejo de otra comunidad con el mismo nombre de guardado.
+            SecretBox.set(nil, service: Self.secretService, account: Self.sessionAccount(id))
+            UserDefaults.standard.removeObject(forKey: Self.scoped(Self.profileKey, id))
+            spaces.append(Space(id: id, name: cleanName.isEmpty ? "Comunidad \(spaces.count + 1)" : cleanName,
+                                url: cleanURL, key: cleanKey))
+            activeID = id
+        }
+        saveSpaces()
+        loadActive()
+    }
+
+    private static func sameURL(_ a: String, _ b: String) -> Bool {
+        func clean(_ s: String) -> String { s.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/ \n")) }
+        return clean(a) == clean(b)
+    }
+
+    /// Ver otra de tus comunidades.
+    func switchTo(_ id: String) {
+        guard id != activeID, spaces.contains(where: { $0.id == id }) else { return }
+        activeID = id
+        addingSpace = false
+        saveSpaces()
+        loadActive()
+        Task { await syncAfterLogin() }
+    }
+
+    func rename(_ id: String, to name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let index = spaces.firstIndex(where: { $0.id == id }) else { return }
+        spaces[index].name = String(clean.prefix(40))
+        saveSpaces()
+    }
+
+    /// Saca la comunidad elegida de este iPhone (cierra la sesión; no borra nada de la base de datos).
+    func removeActiveSpace() {
         signOut()
+        spaces.removeAll { $0.id == activeID }
+        activeID = spaces.first?.id ?? Self.legacyID
+        saveSpaces()
+        loadActive()
     }
 
-    /// Código para invitar amigos: lleva la dirección del proyecto y su clave pública (no tu contraseña).
+    /// Código para invitar amigos: lleva la dirección del proyecto, su clave pública y el nombre (no tu contraseña).
     var inviteCode: String {
-        "CU1-" + Data("\(projectURL)\n\(apiKey)".utf8).base64EncodedString()
+        "CU1-" + Data("\(projectURL)\n\(apiKey)\n\(activeName)".utf8).base64EncodedString()
     }
 
-    /// Unirse con un código de invitación. Devuelve false si el código no es válido.
-    func join(code: String) -> Bool {
+    /// Lee un código de invitación (dirección, clave y, desde la 0.55, el nombre). nil si no es válido.
+    nonisolated static func parseInvite(_ code: String) -> (url: String, key: String, name: String)? {
         let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let start = text.range(of: "CU1-") else { return false }
+        guard let start = text.range(of: "CU1-") else { return nil }
         let encoded = String(text[start.upperBound...]).components(separatedBy: .whitespacesAndNewlines).first ?? ""
-        guard let data = Data(base64Encoded: encoded), let decoded = String(data: data, encoding: .utf8) else { return false }
+        guard let data = Data(base64Encoded: encoded), let decoded = String(data: data, encoding: .utf8) else { return nil }
         let parts = decoded.components(separatedBy: "\n")
-        guard parts.count == 2, URL(string: parts[0])?.host != nil, !parts[1].isEmpty else { return false }
-        configure(url: parts[0], key: parts[1])
-        return true
+        guard parts.count >= 2, URL(string: parts[0])?.host != nil, !parts[1].isEmpty else { return nil }
+        return (parts[0], parts[1], parts.count >= 3 ? parts[2] : "")
     }
 
-    /// Prueba la dirección y la clave con un pedido liviano. Devuelve nil si andan (o si no hay internet para saberlo).
-    func checkKey() async -> String? {
-        guard let base else { return "La dirección tiene que empezar con https://" }
+    /// Prueba una dirección y una clave con un pedido liviano, antes de guardarlas.
+    /// Devuelve nil si andan (o si no hay internet para saberlo).
+    nonisolated static func checkKey(url text: String, key: String) async -> String? {
+        var clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        while clean.hasSuffix("/") { clean.removeLast() }
+        guard let base = URL(string: clean), base.scheme == "https", base.host != nil else {
+            return "La dirección tiene que empezar con https://"
+        }
         guard let url = URL(string: base.absoluteString + "/auth/v1/settings") else { return nil }
         var request = URLRequest(url: url)
-        request.setValue(apiKey, forHTTPHeaderField: "apikey")
+        request.setValue(key.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "apikey")
         request.timeoutInterval = 20
         guard let (data, response) = try? await URLSession.shared.data(for: request) else { return nil }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -238,8 +340,8 @@ final class Community {
         requests = []
         pending = []
         SocialStore.shared.reset()
-        SecretBox.set(nil, service: Self.secretService, account: "session")
-        UserDefaults.standard.removeObject(forKey: Self.profileKey)
+        SecretBox.set(nil, service: Self.secretService, account: Self.sessionAccount(activeID))
+        UserDefaults.standard.removeObject(forKey: scoped(Self.profileKey))
     }
 
     /// Si entraste pero todavía no elegiste nombre de usuario.
@@ -284,7 +386,7 @@ final class Community {
     private func setV3(_ value: Bool) {
         hasV3 = value
         checkedV3 = true
-        UserDefaults.standard.set(value, forKey: "community.v3")
+        UserDefaults.standard.set(value, forKey: scoped("community.v3"))
     }
 
     /// Fecha de la base de datos ("2026-12-20T10:00:00.123+00:00").
@@ -298,7 +400,7 @@ final class Community {
     private func setV2(_ value: Bool) {
         hasProfileV2 = value
         checkedV2 = true
-        UserDefaults.standard.set(value, forKey: "community.v2")
+        UserDefaults.standard.set(value, forKey: scoped("community.v2"))
     }
 
     /// Cambiar tu nombre, bio, emoji o si compartís tus listas.
@@ -328,7 +430,7 @@ final class Community {
 
     private func setMe(_ profile: CommunityProfile) {
         me = profile
-        if let data = try? JSONEncoder().encode(profile) { UserDefaults.standard.set(data, forKey: Self.profileKey) }
+        if let data = try? JSONEncoder().encode(profile) { UserDefaults.standard.set(data, forKey: scoped(Self.profileKey)) }
     }
 
     private func makeSession(_ r: AuthResponse, email: String) -> Session? {
@@ -340,7 +442,7 @@ final class Community {
 
     private func store(_ s: Session) {
         session = s
-        if let data = try? JSONEncoder().encode(s) { SecretBox.set(data, service: Self.secretService, account: "session") }
+        if let data = try? JSONEncoder().encode(s) { SecretBox.set(data, service: Self.secretService, account: Self.sessionAccount(activeID)) }
     }
 
     /// La "llave" de la sesión dura una hora: antes de que venza se pide otra.
@@ -439,6 +541,7 @@ final class Community {
 
     /// Sube (o borra) tu comentario y puntaje de un cómic.
     func push(_ entry: RealLibrary.Entry?, key: String) async {
+        await pushElsewhere(entry, key: key)
         guard let session, me != nil else { return }
         if let entry, shouldShare(entry) {
             _ = try? await rest("POST", "reviews?on_conflict=user_id,comic_key", body: [row(entry, user: session.userID)],
@@ -480,6 +583,79 @@ final class Community {
     }
 
     private func row(_ e: RealLibrary.Entry, user: String) -> [String: Any] {
+        Self.row(e, user: user, v2: hasProfileV2, v3: hasV3, shares: sharesLists)
+    }
+
+    /// Lo mismo que `push`, en tus otras comunidades (en las que tenés la sesión abierta).
+    /// Así tus amigos de cada una ven tu comentario sin que tengas que abrirla.
+    private func pushElsewhere(_ entry: RealLibrary.Entry?, key: String) async {
+        let defaults = UserDefaults.standard
+        for space in spaces where space.id != activeID {
+            guard let profileData = defaults.data(forKey: Self.scoped(Self.profileKey, space.id)),
+                  let profile = try? JSONDecoder().decode(CommunityProfile.self, from: profileData),
+                  let remote = await otherSession(space) else { continue }
+            let v2 = defaults.bool(forKey: Self.scoped("community.v2", space.id))
+            let v3 = defaults.bool(forKey: Self.scoped("community.v3", space.id))
+            let shares = v2 && (profile.shareLists ?? true)
+            let share = entry.map { e in e.review != nil || e.rating != nil || e.thumbs != nil || (shares && e.status != nil) } ?? false
+            if let entry, share {
+                let body = [Self.row(entry, user: remote.session.userID, v2: v2, v3: v3, shares: shares)]
+                _ = try? await Self.request(remote.base, space.key, remote.session.accessToken, "POST",
+                                            "reviews?on_conflict=user_id,comic_key", body: body,
+                                            prefer: "resolution=merge-duplicates,return=minimal")
+            } else {
+                let k = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? key
+                _ = try? await Self.request(remote.base, space.key, remote.session.accessToken, "DELETE",
+                                            "reviews?user_id=eq.\(remote.session.userID)&comic_key=eq.\(k)", prefer: "return=minimal")
+            }
+        }
+    }
+
+    /// La sesión guardada de otra comunidad (renovada si hace falta), o nil si no entraste ahí.
+    private func otherSession(_ space: Space) async -> (base: URL, session: Session)? {
+        var text = space.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.hasSuffix("/") { text.removeLast() }
+        guard let base = URL(string: text), base.scheme == "https",
+              let data = SecretBox.data(service: Self.secretService, account: Self.sessionAccount(space.id)),
+              var s = try? JSONDecoder().decode(Session.self, from: data) else { return nil }
+        if Date().timeIntervalSince1970 > s.expiresAt - 120 {
+            guard let url = URL(string: base.absoluteString + "/auth/v1/token?grant_type=refresh_token") else { return nil }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["refresh_token": s.refreshToken])
+            request.setValue(space.key, forHTTPHeaderField: "apikey")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.timeoutInterval = 30
+            guard let (body, response) = try? await URLSession.shared.data(for: request),
+                  (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0),
+                  let r = try? Self.decoder.decode(AuthResponse.self, from: body),
+                  let token = r.accessToken, let refresh = r.refreshToken else { return nil }
+            s.accessToken = token
+            s.refreshToken = refresh
+            s.expiresAt = Date().timeIntervalSince1970 + (r.expiresIn ?? 3600)
+            if let saved = try? JSONEncoder().encode(s) {
+                SecretBox.set(saved, service: Self.secretService, account: Self.sessionAccount(space.id))
+            }
+        }
+        return (base, s)
+    }
+
+    private static func request(_ base: URL, _ key: String, _ token: String, _ method: String, _ path: String,
+                                body: Any? = nil, prefer: String? = nil) async throws {
+        guard let url = URL(string: base.absoluteString + "/rest/v1/" + path) else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue(key, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let prefer { request.setValue(prefer, forHTTPHeaderField: "Prefer") }
+        if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        request.timeoutInterval = 30
+        _ = try await URLSession.shared.data(for: request)
+    }
+
+    private static func row(_ e: RealLibrary.Entry, user: String, v2 hasProfileV2: Bool, v3 hasV3: Bool,
+                            shares sharesLists: Bool) -> [String: Any] {
         var row: [String: Any] = [
             "user_id": user,
             "comic_key": e.key,

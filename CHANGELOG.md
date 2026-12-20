@@ -5,6 +5,13 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.55 y Android 0.9 · Varias comunidades y contraseña más fácil
+- **Ver la contraseña**: el ojito al costado muestra u oculta lo que escribiste.
+- **Repetir la contraseña** al crear la cuenta: si las dos no son iguales, avisa y no deja seguir.
+- **Varias comunidades**: arriba en Comunidad aparece el nombre de la que estás viendo; tocándolo cambiás a otra o tocás **"Sumar otra comunidad"** (sin perder la anterior ni tener que volver a entrar). Tus comentarios y puntajes se suben a todas en las que entraste.
+- Cada comunidad tiene **nombre** (se cambia en la ruedita ⚙︎ → "Esta comunidad"); el código de invitación lleva el nombre, así tus amigos la ven igual.
+- "Usar otra comunidad" pasa a ser **"Quitar esta comunidad"** (solo saca esa del teléfono).
+
 ## 0.54 y Android 0.8 · Comunidad con más vida
 - **Respuestas y reacciones**: debajo de cada comentario de un amigo podés reaccionar (🔥 😂 😢 😮 ❤️) y **Responder**. Arriba de Comunidad aparece "Te respondieron".
 - **Aviso de spoiler**: al escribir tu comentario, "Tiene spoilers". Tus amigos lo ven tapado hasta que tocan "Ver spoiler".

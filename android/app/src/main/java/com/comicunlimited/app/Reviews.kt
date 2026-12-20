@@ -1,5 +1,6 @@
 package com.comicunlimited.app
 
+import androidx.compose.runtime.DisposableEffect
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -64,6 +65,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -334,7 +343,8 @@ private object CommunityFeed {
 fun CommunityTab() {
     BrowsingAs(null)
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Community.me?.id, Community.isLoggedIn) {
+    LaunchedEffect(Community.activeID, Community.me?.id, Community.isLoggedIn) {
+        CommunityFeed.items = emptyList()
         Community.loadMe()
         RealLibrary.fillMissingCovers()
         CommunityFeed.load()
@@ -350,8 +360,9 @@ fun CommunityTab() {
         }
         Spacer(Modifier.size(12.dp))
         SettingsRow(Icons.Filled.CalendarMonth, "Próximos", "Qué cómics salen esta semana y las que vienen") { Nav.push(Route.Upcoming) }
+        if (Community.isConfigured && !Community.addingSpace) CommunitySwitcher()
         when {
-            !Community.isConfigured -> CommunitySetupCard()
+            !Community.isConfigured || Community.addingSpace -> CommunitySetupCard()
             !Community.isLoggedIn -> CommunityLoginCard()
             Community.needsUsername -> UsernameCard()
             else -> {
@@ -417,7 +428,51 @@ private fun FeedItem(review: RemoteReview) {
 // MARK: - Configurar (primera vez)
 
 @Composable
+private fun CommunitySwitcher() {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.padding(top = 12.dp)) {
+        Row(Modifier.clip(RoundedCornerShape(50)).background(AppColors.chip).clickable { open = true }
+                .heightIn(min = 40.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Filled.Groups, null, tint = AppColors.ink, modifier = Modifier.size(18.dp))
+            Text(Community.activeName, color = AppColors.ink, fontWeight = FontWeight.Bold, maxLines = 1,
+                 style = MaterialTheme.typography.bodyMedium)
+            Icon(Icons.Filled.KeyboardArrowDown, "Cambiar de comunidad", tint = AppColors.ink, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(open, { open = false }, containerColor = AppColors.card) {
+            Community.spaces.forEach { space ->
+                DropdownMenuItem(
+                    text = { Text(space.name, color = AppColors.ink) },
+                    leadingIcon = { if (space.id == Community.activeID) Icon(Icons.Filled.Check, null, tint = AppColors.accent) },
+                    onClick = { open = false; Community.switchTo(space.id) })
+            }
+            DropdownMenuItem(
+                text = { Text("Sumar otra comunidad", color = AppColors.ink) },
+                leadingIcon = { Icon(Icons.Filled.Add, null, tint = AppColors.ink2) },
+                onClick = { open = false; Community.addingSpace = true })
+        }
+    }
+}
+
+/** Campo de contraseña con el ojito para verla mientras la escribís. */
+@Composable
+fun PasswordInput(value: String, placeholder: String, onChange: (String) -> Unit) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(value, onChange, placeholder = { Text(placeholder) }, singleLine = true,
+                      visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), colors = fieldColors(),
+                      trailingIcon = {
+                          IconButton(onClick = { visible = !visible }) {
+                              Icon(if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                   if (visible) "Ocultar la contraseña" else "Mostrar la contraseña", tint = AppColors.ink2)
+                          }
+                      },
+                      shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+}
+
+@Composable
 private fun CommunitySetupCard() {
+    var name by rememberSaveable { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
     var key by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
@@ -426,26 +481,40 @@ private fun CommunitySetupCard() {
     var checking by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    // Prueba la clave antes de pasar a "Crear cuenta": si está mal, la borra y se queda acá.
-    suspend fun verify() {
+    // Prueba la clave antes de guardarla: si está mal, avisa y no la guarda.
+    suspend fun verifyAndAdd(chosen: String, u: String, k: String) {
         checking = true
-        val problem = Community.checkKey()
+        error = null
+        val problem = Community.checkKey(u, k)
         checking = false
-        error = problem
-        if (problem != null) Community.configure("", "")
+        if (problem != null) { error = problem; return }
+        Community.addSpace(chosen, u, k)
+        Community.addingSpace = false
     }
     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Para ver lo que comentan tus amigos, la comunidad usa una base de datos gratuita (Supabase) que crea una sola persona. Los demás se suman con un código de invitación.",
-             color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+        if (Community.addingSpace && Community.isConfigured) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Sumar otra comunidad", color = AppColors.ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                AccentLink("Cancelar") { Community.addingSpace = false }
+            }
+            Text("Podés estar en varias comunidades. Se ve una por vez y cambiás arriba, tocando su nombre. Tus comentarios y puntajes se suben a todas.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            Text("Para ver lo que comentan tus amigos, la comunidad usa una base de datos gratuita (Supabase) que crea una sola persona. Los demás se suman con un código de invitación.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+        }
+        OutlinedTextField(name, { name = it }, placeholder = { Text("Nombre de la comunidad (opcional)") }, singleLine = true,
+                          colors = fieldColors(), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
         Card {
             Text("¿Te invitaron? Pegá el código", color = AppColors.ink, fontWeight = FontWeight.Bold)
             OutlinedTextField(code, { code = it }, placeholder = { Text("CU1-…") }, colors = fieldColors(), shape = RoundedCornerShape(12.dp),
                               textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                               modifier = Modifier.fillMaxWidth())
             PrimaryButton(if (checking) "Probando…" else "Unirme", enabled = code.isNotBlank() && !checking) {
-                if (!Community.join(code)) {
+                val invite = Community.parseInvite(code)
+                if (invite == null) {
                     error = "Ese código no es válido. Copialo entero (empieza con CU1-)."
-                } else scope.launch { verify() }
+                } else scope.launch { verifyAndAdd(name.trim().ifEmpty { invite.name }, invite.url, invite.key) }
             }
         }
         Card {
@@ -464,11 +533,7 @@ private fun CommunitySetupCard() {
             OutlinedTextField(key, { key = it.trim() }, placeholder = { Text("Clave pública") }, singleLine = true, colors = fieldColors(),
                               shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
             PrimaryButton(if (checking) "Probando…" else "Guardar", enabled = url.isNotBlank() && key.isNotBlank() && !checking) {
-                Community.configure(url, key)
-                if (!Community.isConfigured) {
-                    error = "La dirección tiene que empezar con https://"
-                    Community.configure("", "")
-                } else scope.launch { verify() }
+                scope.launch { verifyAndAdd(name, url, key) }
             }
             Text("Nunca pegues acá la clave \"service_role\" ni la \"secret\": esas no se comparten.", color = AppColors.accent,
                  style = MaterialTheme.typography.bodySmall)
@@ -486,6 +551,7 @@ private fun CommunityLoginCard() {
     var creating by rememberSaveable { mutableStateOf(true) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var repeated by remember { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -495,17 +561,20 @@ private fun CommunityLoginCard() {
         OutlinedTextField(email, { email = it.trim() }, placeholder = { Text("Mail") }, singleLine = true,
                           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), colors = fieldColors(),
                           shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(password, { password = it }, placeholder = { Text("Contraseña (6 o más letras y números)") }, singleLine = true,
-                          visualTransformation = PasswordVisualTransformation(),
-                          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), colors = fieldColors(),
-                          shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+        PasswordInput(password, "Contraseña (6 o más letras y números)") { password = it }
         if (creating) {
+            // Se escribe dos veces, para no equivocarse.
+            PasswordInput(repeated, "Repetí la contraseña") { repeated = it }
+            if (repeated.isNotEmpty() && repeated != password) {
+                Text("Las dos contraseñas no son iguales.", color = AppColors.accent, fontWeight = FontWeight.SemiBold,
+                     style = MaterialTheme.typography.bodySmall)
+            }
             OutlinedTextField(username, { username = it.lowercase().trim() }, placeholder = { Text("Nombre de usuario (minúsculas, números o _)") },
                               singleLine = true, colors = fieldColors(), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
             Text("Tus amigos te encuentran por este nombre. De 3 a 24: letras minúsculas, números o _.", color = AppColors.ink2,
                  style = MaterialTheme.typography.bodySmall)
         }
-        val ok = !working && email.isNotBlank() && password.length >= 6 && (!creating || USERNAME.matches(username))
+        val ok = !working && email.isNotBlank() && password.length >= 6 && (!creating || (USERNAME.matches(username) && repeated == password))
         PrimaryButton(if (working) "Un momento…" else if (creating) "Crear cuenta" else "Entrar", enabled = ok) {
             scope.launch {
                 working = true
@@ -521,7 +590,11 @@ private fun CommunityLoginCard() {
         error?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.bodyMedium) }
         Text("Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).", color = AppColors.ink2,
              style = MaterialTheme.typography.bodySmall)
-        AccentLink("Cambiar el código de invitación") { Community.configure("", "") }
+        AccentLink("Cambiar el código de invitación") {
+            // Saca esta comunidad (todavía sin cuenta) y vuelve a la pantalla del código.
+            Community.removeActiveSpace()
+            Community.addingSpace = Community.isConfigured
+        }
     }
 }
 
@@ -690,30 +763,61 @@ fun CommunitySettingsScreen() {
     var copied by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    Page("Comunidad") {
+    // La comunidad que se está editando (si después cambiás o la quitás, el nombre no pasa a otra).
+    val editingID = remember { Community.activeID }
+    var name by remember { mutableStateOf(Community.activeName) }
+    DisposableEffect(Unit) { onDispose { Community.rename(editingID, name) } }
+    Page(Community.activeName) {
         item {
+            SectionTitle("Esta comunidad")
+            OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true, colors = fieldColors(),
+                              shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.size(8.dp))
+            SecondaryButton(if (copied) "¡Copiado!" else "Copiar código de invitación") {
+                Community.rename(editingID, name)
+                clipboard.setText(AnnotatedString(Community.inviteCode)); copied = true
+            }
+            Text("El nombre es solo para vos (y viaja en el código de invitación). Con el código, tus amigos se suman a esta misma comunidad.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             SectionTitle("Tu cuenta")
             Card {
                 Text("@${Community.me?.username ?: ""}", color = AppColors.ink, fontWeight = FontWeight.Bold)
                 Text(Community.email, color = AppColors.ink2)
-                SecondaryButton("Salir de la comunidad") { Community.signOut(); Nav.pop() }
+                SecondaryButton("Salir de tu cuenta") { Community.signOut(); Nav.pop() }
             }
-            SectionTitle("Invitar")
-            SecondaryButton(if (copied) "¡Copiado!" else "Copiar código de invitación") {
-                clipboard.setText(AnnotatedString(Community.inviteCode)); copied = true
+            SectionTitle("Tus comunidades")
+            Card {
+                Community.spaces.forEach { space ->
+                    Row(Modifier.fillMaxWidth().clickable {
+                        Community.rename(editingID, name)
+                        Community.switchTo(space.id)
+                        Nav.pop()
+                    }.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(space.name, color = AppColors.ink, modifier = Modifier.weight(1f))
+                        if (space.id == Community.activeID) Icon(Icons.Filled.Check, null, tint = AppColors.accent)
+                    }
+                }
+                AccentLink("Sumar otra comunidad", Icons.Filled.Add) {
+                    Community.rename(editingID, name)
+                    Community.addingSpace = true
+                    Nav.pop()
+                }
             }
-            Text("Con este código, tus amigos se suman a esta misma comunidad.", color = AppColors.ink2,
+            Text("Se ve una por vez; tus comentarios y puntajes se suben a todas en las que entraste.", color = AppColors.ink2,
                  style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-            SectionTitle("Otra comunidad")
-            SecondaryButton("Usar otra comunidad") { confirmReset = true }
-            Text("Borra de este teléfono la dirección y la clave de la comunidad (no borra nada de la base de datos).", color = AppColors.ink2,
-                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            SectionTitle("Quitar")
+            SecondaryButton("Quitar esta comunidad del teléfono") { confirmReset = true }
+            Text("Cierra tu sesión y borra del teléfono la dirección y la clave de esta comunidad. No borra nada de la base de datos.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
     }
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false }, containerColor = AppColors.card,
-        title = { Text("¿Usar otra comunidad?", color = AppColors.ink) },
-        confirmButton = { TextButton(onClick = { Community.configure("", ""); confirmReset = false; Nav.pop() }) { Text("Sí, cambiar", color = AppColors.danger) } },
+        title = { Text("¿Quitar ${Community.activeName} del teléfono?", color = AppColors.ink) },
+        confirmButton = { TextButton(onClick = {
+            name = ""   // para que no se le ponga este nombre a otra comunidad al salir
+            Community.removeActiveSpace(); confirmReset = false; Nav.pop()
+        }) { Text("Sí, quitar", color = AppColors.danger) } },
         dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancelar", color = AppColors.ink2) } },
     )
 }

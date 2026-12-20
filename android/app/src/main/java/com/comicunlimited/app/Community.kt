@@ -80,13 +80,38 @@ data class RemoteReview(
 
 class CommunityException(message: String, val server: Boolean = false, val code: Int = 0) : Exception(message)
 
+/** Una comunidad guardada en el teléfono (0.9: se puede estar en varias; se ve una por vez). */
+data class CommunitySpace(val id: String, val name: String, val url: String, val key: String) {
+    fun toJson() = JSONObject().put("id", id).put("name", name).put("url", url).put("key", key)
+    companion object {
+        fun fromJson(o: JSONObject) = CommunitySpace(o.optString("id"), o.optString("name"), o.optString("url"), o.optString("key"))
+    }
+}
+
 object Community {
     private const val URL_KEY = "community.url"
     private const val ANON_KEY = "community.key"
+    private const val SPACES_KEY = "community.spaces"
+    private const val ACTIVE_KEY = "community.active"
+    /** La primera comunidad usa los nombres de guardado de siempre (así no hay que mudar nada). */
+    const val LEGACY_ID = "principal"
     private const val SESSION_KEY = "community.session"
     private const val PROFILE_KEY = "community.profile"
     private const val V2_KEY = "community.v2"
     private const val V3_KEY = "community.v3"
+
+    var spaces by mutableStateOf<List<CommunitySpace>>(emptyList())
+        private set
+    var activeID by mutableStateOf(LEGACY_ID)
+        private set
+    /** Se está sumando otra comunidad (se muestra la tarjeta del código aunque ya haya una). */
+    var addingSpace by mutableStateOf(false)
+    val activeSpace get() = spaces.firstOrNull { it.id == activeID }
+    val activeName get() = activeSpace?.name ?: "Comunidad"
+
+    /** Nombre de guardado de esta comunidad (la primera usa el de siempre). */
+    fun scoped(base: String) = scoped(base, activeID)
+    fun scoped(base: String, id: String) = if (id == LEGACY_ID) base else "$base.$id"
     const val BAD_KEY = "La clave de la comunidad no es válida. Tocá \"Cambiar el código de invitación\" y pegá el código de nuevo, entero (copialo con el botón desde el teléfono de quien te invitó)."
 
     private data class Session(var accessToken: String, var refreshToken: String, var expiresAt: Long, val userID: String, val email: String) {
@@ -143,49 +168,124 @@ object Community {
 
     fun init() {
         val p = Settings.prefs
-        projectURL = p.getString(URL_KEY, "") ?: ""
-        apiKey = p.getString(ANON_KEY, "") ?: ""
-        hasProfileV2 = p.getBoolean(V2_KEY, false)
-        hasV3 = p.getBoolean(V3_KEY, false)
-        // La sesión va cifrada (es como una llave de tu cuenta).
-        session = p.getString(SESSION_KEY, null)?.let { SecretStore.decrypt(it) }?.let { text ->
+        val saved = runCatching { JSONArray(p.getString(SPACES_KEY, null) ?: "").objectList().map { CommunitySpace.fromJson(it) } }.getOrNull()
+        val oldURL = p.getString(URL_KEY, "") ?: ""
+        spaces = when {
+            saved != null -> saved
+            // De antes de la 0.9: la única comunidad pasa a ser la primera de la lista.
+            oldURL.isNotEmpty() -> listOf(CommunitySpace(LEGACY_ID, "Mi comunidad", oldURL, p.getString(ANON_KEY, "") ?: ""))
+            else -> emptyList()
+        }
+        val active = p.getString(ACTIVE_KEY, "") ?: ""
+        activeID = if (spaces.any { it.id == active }) active else spaces.firstOrNull()?.id ?: LEGACY_ID
+        saveSpaces()
+        loadActive()
+    }
+
+    private fun readSession(id: String): Session? =
+        Settings.prefs.getString(scoped(SESSION_KEY, id), null)?.let { SecretStore.decrypt(it) }?.let { text ->
             runCatching {
                 val o = JSONObject(text)
                 Session(o.getString("accessToken"), o.getString("refreshToken"), o.getLong("expiresAt"), o.getString("userID"), o.optString("email"))
             }.getOrNull()
         }
-        me = p.getString(PROFILE_KEY, null)?.let { runCatching { CommunityProfile.fromJson(JSONObject(it)) }.getOrNull() }
+
+    private fun readProfile(id: String): CommunityProfile? =
+        Settings.prefs.getString(scoped(PROFILE_KEY, id), null)?.let { runCatching { CommunityProfile.fromJson(JSONObject(it)) }.getOrNull() }
+
+    /** Carga la dirección, la clave, la sesión y el perfil de la comunidad elegida. */
+    private fun loadActive() {
+        val p = Settings.prefs
+        projectURL = activeSpace?.url ?: ""
+        apiKey = activeSpace?.key ?: ""
+        hasProfileV2 = p.getBoolean(scoped(V2_KEY), false)
+        hasV3 = p.getBoolean(scoped(V3_KEY), false)
+        checkedV2 = false
+        checkedV3 = false
+        // La sesión va cifrada (es como una llave de tu cuenta).
+        session = readSession(activeID)
+        me = readProfile(activeID)
+        friends = emptyList(); requests = emptyList(); pending = emptyList()
+        Social.reset()
+    }
+
+    private fun saveSpaces() {
+        Settings.prefs.edit().putString(SPACES_KEY, JSONArray(spaces.map { it.toJson() }).toString())
+            .putString(ACTIVE_KEY, activeID).apply()
     }
 
     // MARK: Configuración e invitaciones
 
-    fun configure(url: String, key: String) {
-        projectURL = url.trim()
-        apiKey = key.trim()
-        Settings.prefs.edit().putString(URL_KEY, projectURL).putString(ANON_KEY, apiKey).apply()
+    private fun sameURL(a: String, b: String) = a.trim().trimEnd('/').lowercase() == b.trim().trimEnd('/').lowercase()
+
+    /** Suma una comunidad (o vuelve a una que ya estaba con la misma dirección) y la deja elegida. */
+    fun addSpace(name: String, url: String, key: String) {
+        val cleanName = name.trim()
+        val existing = spaces.indexOfFirst { sameURL(it.url, url) }
+        if (existing >= 0) {
+            val old = spaces[existing]
+            spaces = spaces.toMutableList().also { it[existing] = old.copy(key = key.trim(), name = cleanName.ifEmpty { old.name }) }
+            activeID = old.id
+        } else {
+            val id = if (spaces.any { it.id == LEGACY_ID }) java.util.UUID.randomUUID().toString().take(8) else LEGACY_ID
+            // Por las dudas, nada viejo de otra comunidad con el mismo nombre de guardado.
+            Settings.prefs.edit().remove(scoped(SESSION_KEY, id)).remove(scoped(PROFILE_KEY, id)).apply()
+            spaces = spaces + CommunitySpace(id, cleanName.ifEmpty { "Comunidad ${spaces.size + 1}" }, url.trim(), key.trim())
+            activeID = id
+        }
+        saveSpaces()
+        loadActive()
+    }
+
+    /** Ver otra de tus comunidades. */
+    fun switchTo(id: String) {
+        if (id == activeID || spaces.none { it.id == id }) return
+        activeID = id
+        addingSpace = false
+        saveSpaces()
+        loadActive()
+        AppFiles.scope.launch { syncAfterLogin() }
+    }
+
+    fun rename(id: String, name: String) {
+        val clean = name.trim().take(40)
+        if (clean.isEmpty()) return
+        spaces = spaces.map { if (it.id == id) it.copy(name = clean) else it }
+        saveSpaces()
+    }
+
+    /** Saca la comunidad elegida del teléfono (cierra la sesión; no borra nada de la base de datos). */
+    fun removeActiveSpace() {
         signOut()
+        spaces = spaces.filter { it.id != activeID }
+        activeID = spaces.firstOrNull()?.id ?: LEGACY_ID
+        saveSpaces()
+        loadActive()
     }
 
-    /** Código para invitar amigos: lleva la dirección del proyecto y su clave pública (no tu contraseña). */
-    val inviteCode get() = "CU1-" + Base64.encodeToString("$projectURL\n$apiKey".toByteArray(), Base64.NO_WRAP)
+    /** Código para invitar amigos: lleva la dirección del proyecto, su clave pública y el nombre (no tu contraseña). */
+    val inviteCode get() = "CU1-" + Base64.encodeToString("$projectURL\n$apiKey\n$activeName".toByteArray(), Base64.NO_WRAP)
 
-    /** Unirse con un código de invitación (el mismo del iPhone). Devuelve false si no es válido. */
-    fun join(code: String): Boolean {
+    data class Invite(val url: String, val key: String, val name: String)
+
+    /** Lee un código de invitación (el mismo del iPhone; desde la 0.9 trae el nombre). null si no es válido. */
+    fun parseInvite(code: String): Invite? {
         val text = code.trim()
-        val start = text.indexOf("CU1-").takeIf { it >= 0 } ?: return false
+        val start = text.indexOf("CU1-").takeIf { it >= 0 } ?: return null
         val encoded = text.substring(start + 4).split(Regex("\\s+")).firstOrNull().orEmpty()
-        val decoded = runCatching { String(Base64.decode(encoded, Base64.DEFAULT)) }.getOrNull() ?: return false
+        val decoded = runCatching { String(Base64.decode(encoded, Base64.DEFAULT)) }.getOrNull() ?: return null
         val parts = decoded.split("\n")
-        if (parts.size != 2 || runCatching { URI(parts[0]).host }.getOrNull().isNullOrEmpty() || parts[1].isEmpty()) return false
-        configure(parts[0], parts[1])
-        return true
+        if (parts.size < 2 || runCatching { URI(parts[0]).host }.getOrNull().isNullOrEmpty() || parts[1].isEmpty()) return null
+        return Invite(parts[0], parts[1], parts.getOrElse(2) { "" })
     }
 
-    /** Prueba la dirección y la clave con un pedido liviano. Devuelve null si andan (o si no hay internet para saberlo). */
-    suspend fun checkKey(): String? {
-        val b = base ?: return "La dirección tiene que empezar con https://"
+    /** Prueba una dirección y una clave con un pedido liviano, antes de guardarlas. null si andan (o si no hay internet para saberlo). */
+    suspend fun checkKey(url: String, key: String): String? {
+        val b = url.trim().trimEnd('/')
+        val uri = runCatching { URI(b) }.getOrNull()
+        if (uri?.scheme != "https" || uri.host.isNullOrEmpty()) return "La dirección tiene que empezar con https://"
         val (code, text) = try {
-            withContext(Dispatchers.IO) { Api.send("GET", "$b/auth/v1/settings", mapOf("apikey" to apiKey), null) }
+            withContext(Dispatchers.IO) { Api.send("GET", "$b/auth/v1/settings", mapOf("apikey" to key.trim()), null) }
         } catch (e: Exception) {
             return null
         }
@@ -232,7 +332,7 @@ object Community {
         me = null
         friends = emptyList(); requests = emptyList(); pending = emptyList()
         Social.reset()
-        Settings.prefs.edit().remove(SESSION_KEY).remove(PROFILE_KEY).apply()
+        Settings.prefs.edit().remove(scoped(SESSION_KEY)).remove(scoped(PROFILE_KEY)).apply()
     }
 
     suspend fun createProfile(username: String) {
@@ -275,13 +375,13 @@ object Community {
     private fun setV3(value: Boolean) {
         hasV3 = value
         checkedV3 = true
-        Settings.prefs.edit().putBoolean(V3_KEY, value).apply()
+        Settings.prefs.edit().putBoolean(scoped(V3_KEY), value).apply()
     }
 
     private fun setV2(value: Boolean) {
         hasProfileV2 = value
         checkedV2 = true
-        Settings.prefs.edit().putBoolean(V2_KEY, value).apply()
+        Settings.prefs.edit().putBoolean(scoped(V2_KEY), value).apply()
     }
 
     /** Cambiar tu nombre, bio, emoji o si compartís tus listas. */
@@ -306,7 +406,7 @@ object Community {
 
     private fun saveMe(profile: CommunityProfile) {
         me = profile
-        Settings.prefs.edit().putString(PROFILE_KEY, profile.toJson().toString()).apply()
+        Settings.prefs.edit().putString(scoped(PROFILE_KEY), profile.toJson().toString()).apply()
     }
 
     private fun makeSession(r: JSONObject, email: String): Session? {
@@ -319,7 +419,7 @@ object Community {
 
     private fun store(s: Session) {
         session = s
-        Settings.prefs.edit().putString(SESSION_KEY, SecretStore.encrypt(s.toJson().toString())).apply()
+        Settings.prefs.edit().putString(scoped(SESSION_KEY), SecretStore.encrypt(s.toJson().toString())).apply()
     }
 
     /** La "llave" de la sesión dura una hora: antes de que venza se pide otra. */
@@ -412,6 +512,7 @@ object Community {
 
     /** Sube (o borra) tu comentario y puntaje de un cómic. */
     suspend fun push(entry: RealEntry?, key: String) {
+        pushElsewhere(entry, key)
         val s = session ?: return
         if (me == null) return
         runCatching {
@@ -451,7 +552,43 @@ object Community {
     /** Qué se sube: lo que tiene comentario o puntaje y, si compartís tus listas, también lo que está en una lista. */
     private fun shouldShare(e: RealEntry) = e.review != null || e.rating != null || e.thumbs != null || (sharesLists && e.status != null)
 
-    private fun row(e: RealEntry, user: String) = JSONObject().apply {
+    private fun row(e: RealEntry, user: String) = row(e, user, hasProfileV2, hasV3, sharesLists)
+
+    /** Lo mismo que `push`, en tus otras comunidades (en las que tenés la sesión abierta). */
+    private suspend fun pushElsewhere(entry: RealEntry?, key: String) {
+        val p = Settings.prefs
+        for (space in spaces.filter { it.id != activeID }) {
+            val profile = readProfile(space.id) ?: continue
+            val b = space.url.trim().trimEnd('/')
+            if (!b.startsWith("https://")) continue
+            var s = readSession(space.id) ?: continue
+            runCatching {
+                if (System.currentTimeMillis() / 1000 > s.expiresAt - 120) {
+                    val text = send("POST", "$b/auth/v1/token?grant_type=refresh_token", mapOf("apikey" to space.key),
+                                    JSONObject().put("refresh_token", s.refreshToken).toString())
+                    val r = JSONObject(text)
+                    s = s.copy(accessToken = r.getString("access_token"), refreshToken = r.getString("refresh_token"),
+                               expiresAt = System.currentTimeMillis() / 1000 + r.optDouble("expires_in", 3600.0).toLong())
+                    p.edit().putString(scoped(SESSION_KEY, space.id), SecretStore.encrypt(s.toJson().toString())).apply()
+                }
+                val v2 = p.getBoolean(scoped(V2_KEY, space.id), false)
+                val v3 = p.getBoolean(scoped(V3_KEY, space.id), false)
+                val shares = v2 && (profile.shareLists ?: true)
+                val headers = mapOf("apikey" to space.key, "Authorization" to "Bearer ${s.accessToken}")
+                val share = entry != null && (entry.review != null || entry.rating != null || entry.thumbs != null || (shares && entry.status != null))
+                if (entry != null && share) {
+                    send("POST", "$b/rest/v1/reviews?on_conflict=user_id,comic_key",
+                         headers + ("Prefer" to "resolution=merge-duplicates,return=minimal"),
+                         JSONArray().put(row(entry, s.userID, v2, v3, shares)).toString())
+                } else {
+                    send("DELETE", "$b/rest/v1/reviews?user_id=eq.${s.userID}&comic_key=eq.${enc(key)}",
+                         headers + ("Prefer" to "return=minimal"), null)
+                }
+            }
+        }
+    }
+
+    private fun row(e: RealEntry, user: String, hasProfileV2: Boolean, hasV3: Boolean, sharesLists: Boolean) = JSONObject().apply {
         put("user_id", user)
         put("comic_key", e.key)
         put("kind", e.kind.raw)

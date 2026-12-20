@@ -294,7 +294,11 @@ struct CommunityView: View {
                     .buttonStyle(CardPressStyle())
                     .padding(.top, 14)
 
-                    if !community.isConfigured {
+                    if community.isConfigured && !community.addingSpace {
+                        CommunitySwitcher()
+                    }
+
+                    if !community.isConfigured || community.addingSpace {
                         CommunitySetupCard()
                     } else if !community.isLoggedIn {
                         CommunityLoginCard()
@@ -346,7 +350,8 @@ struct CommunityView: View {
             .appDestinations()
             .toolbar(.hidden, for: .navigationBar)
             .onAppear { BrowsingContext.current = nil }
-            .task(id: community.me?.id) {
+            .task(id: "\(community.activeID)|\(community.me?.id ?? "")") {
+                feed = []
                 await community.loadMe()
                 await library.fillMissingCovers()
                 await loadFeed()
@@ -417,9 +422,53 @@ enum CommunityRoute: Hashable {
     case club(String)
 }
 
-// MARK: - Configurar (primera vez)
+// MARK: - Tus comunidades
+
+/// Arriba de Comunidad: el nombre de la comunidad que estás viendo, para cambiar a otra o sumar una.
+private struct CommunitySwitcher: View {
+    private var community: Community { Community.shared }
+
+    var body: some View {
+        Menu {
+            ForEach(community.spaces) { space in
+                Button {
+                    community.switchTo(space.id)
+                } label: {
+                    if space.id == community.activeID {
+                        Label(space.name, systemImage: "checkmark")
+                    } else {
+                        Text(space.name)
+                    }
+                }
+            }
+            Divider()
+            Button {
+                community.addingSpace = true
+            } label: {
+                Label("Sumar otra comunidad", systemImage: "plus")
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "person.3.fill")
+                Text(community.activeName).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+            }
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(Theme.chip, in: Capsule())
+        }
+        .accessibilityLabel("Comunidad: \(community.activeName). Cambiar o sumar otra")
+        .padding(.top, 12)
+    }
+}
+
+// MARK: - Configurar (primera vez o sumar otra comunidad)
 
 private struct CommunitySetupCard: View {
+    private var community: Community { Community.shared }
+    @State private var name = ""
     @State private var url = ""
     @State private var key = ""
     @State private var code = ""
@@ -427,20 +476,43 @@ private struct CommunitySetupCard: View {
     @State private var copied = false
     @State private var checking = false
 
-    /// Prueba la clave antes de pasar a "Crear cuenta": si está mal, la borra y se queda acá.
-    private func verify() async {
+    /// Prueba la clave antes de guardarla: si está mal, avisa y no la guarda.
+    private func verifyAndAdd(name: String, url: String, key: String) async {
         checking = true
-        let problem = await Community.shared.checkKey()
+        errorText = nil
+        let problem = await Community.checkKey(url: url, key: key)
         checking = false
-        errorText = problem
-        if problem != nil { Community.shared.configure(url: "", key: "") }
+        if let problem {
+            errorText = problem
+            return
+        }
+        community.addSpace(name: name, url: url, key: key)
+        community.addingSpace = false
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Para ver lo que comentan tus amigos, la comunidad usa una base de datos gratuita (Supabase) que crea una sola persona. Los demás se suman con un código de invitación.")
-                .font(.subheadline)
-                .foregroundStyle(Theme.ink2)
+            if community.addingSpace && community.isConfigured {
+                HStack {
+                    Text("Sumar otra comunidad").font(.headline).foregroundStyle(Theme.ink)
+                    Spacer()
+                    Button("Cancelar") { community.addingSpace = false }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.magenta)
+                        .frame(minHeight: 44)
+                }
+                Text("Podés estar en varias comunidades. Se ve una por vez y cambiás arriba, tocando su nombre. Tus comentarios y puntajes se suben a todas.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink2)
+            } else {
+                Text("Para ver lo que comentan tus amigos, la comunidad usa una base de datos gratuita (Supabase) que crea una sola persona. Los demás se suman con un código de invitación.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink2)
+            }
+
+            TextField("Nombre de la comunidad (opcional)", text: $name)
+                .padding(10)
+                .background(Theme.chip, in: RoundedRectangle(cornerRadius: 10))
 
             GroupBox("¿Te invitaron? Pegá el código") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -449,8 +521,9 @@ private struct CommunitySetupCard: View {
                         .autocorrectionDisabled()
                         .font(.footnote.monospaced())
                     Button(checking ? "Probando…" : "Unirme") {
-                        if Community.shared.join(code: code) {
-                            Task { await verify() }
+                        if let invite = Community.parseInvite(code) {
+                            let chosen = name.trimmingCharacters(in: .whitespaces).isEmpty ? invite.name : name
+                            Task { await verifyAndAdd(name: chosen, url: invite.url, key: invite.key) }
                         } else {
                             errorText = "Ese código no es válido. Copialo entero (empieza con CU1-)."
                         }
@@ -477,13 +550,7 @@ private struct CommunitySetupCard: View {
                     TextField("Clave pública", text: $key)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button(checking ? "Probando…" : "Guardar") {
-                        Community.shared.configure(url: url, key: key)
-                        if Community.shared.isConfigured {
-                            Task { await verify() }
-                        } else {
-                            errorText = "La dirección tiene que empezar con https://"
-                            Community.shared.configure(url: "", key: "")
-                        }
+                        Task { await verifyAndAdd(name: name, url: url, key: key) }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.magenta)
@@ -509,11 +576,14 @@ private struct CommunityLoginCard: View {
     @State private var creating = true
     @State private var email = ""
     @State private var password = ""
+    @State private var repeated = ""
     @State private var username = ""
     @State private var working = false
     @State private var errorText: String?
 
     private var validUsername: Bool { username.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil }
+    /// Al crear la cuenta, la contraseña se escribe dos veces (para no equivocarse).
+    private var passwordsMatch: Bool { !creating || password == repeated }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -525,9 +595,13 @@ private struct CommunityLoginCard: View {
             TextField("Mail", text: $email)
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
                 .padding(10).background(Theme.chip, in: RoundedRectangle(cornerRadius: 10))
-            SecureField("Contraseña (6 o más letras y números)", text: $password)
-                .padding(10).background(Theme.chip, in: RoundedRectangle(cornerRadius: 10))
+            PasswordField(title: "Contraseña (6 o más letras y números)", text: $password)
             if creating {
+                PasswordField(title: "Repetí la contraseña", text: $repeated)
+                if !repeated.isEmpty && password != repeated {
+                    Text("Las dos contraseñas no son iguales.")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Theme.magenta)
+                }
                 TextField("Nombre de usuario (minúsculas, números o _)", text: $username)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .onChange(of: username) { _, value in username = value.lowercased() }
@@ -545,13 +619,17 @@ private struct CommunityLoginCard: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(Theme.magenta)
-            .disabled(working || email.isEmpty || password.count < 6 || (creating && !validUsername))
+            .disabled(working || email.isEmpty || password.count < 6 || !passwordsMatch || (creating && !validUsername))
             if let errorText {
                 Text(errorText).font(.subheadline).foregroundStyle(Theme.magenta)
             }
             Text("Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).")
                 .font(.caption).foregroundStyle(Theme.ink2)
-            Button("Cambiar el código de invitación") { Community.shared.configure(url: "", key: "") }
+            Button("Cambiar el código de invitación") {
+                // Saca esta comunidad (todavía sin cuenta) y vuelve a la pantalla del código.
+                Community.shared.removeActiveSpace()
+                Community.shared.addingSpace = Community.shared.isConfigured
+            }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.magenta)
                 .frame(minHeight: 44)
@@ -572,6 +650,40 @@ private struct CommunityLoginCard: View {
             errorText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         working = false
+    }
+}
+
+/// Campo de contraseña con el ojito para verla mientras la escribís.
+struct PasswordField: View {
+    let title: String
+    @Binding var text: String
+    @State private var visible = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Group {
+                if visible {
+                    TextField(title, text: $text)
+                } else {
+                    SecureField(title, text: $text)
+                }
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .textContentType(.password)
+            Button {
+                visible.toggle()
+            } label: {
+                Image(systemName: visible ? "eye.slash" : "eye")
+                    .foregroundStyle(Theme.ink2)
+                    .frame(width: 44, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(visible ? "Ocultar la contraseña" : "Mostrar la contraseña")
+        }
+        .padding(.leading, 10)
+        .padding(.vertical, 2)
+        .background(Theme.chip, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -728,35 +840,79 @@ struct FriendsView: View {
 
 struct CommunitySettingsView: View {
     private var community: Community { Community.shared }
+    @Environment(\.dismiss) private var dismiss
     @State private var copied = false
-    @State private var confirmingReset = false
+    @State private var confirmingRemove = false
+    @State private var name = ""
+    /// La comunidad que se está editando (si después cambiás o la quitás, el nombre no pasa a otra).
+    @State private var editingID = ""
 
     var body: some View {
         List {
-            Section("Tu cuenta") {
-                Text("@\(community.me?.username ?? "")")
-                Text(community.session?.email ?? "").foregroundStyle(Theme.ink2)
-                Button("Salir de la comunidad", role: .destructive) { community.signOut() }
-            }
             Section {
+                TextField("Nombre", text: $name)
+                    .submitLabel(.done)
+                    .onSubmit { community.rename(editingID, to: name) }
                 Button(copied ? "¡Copiado!" : "Copiar código de invitación") {
                     UIPasteboard.general.string = community.inviteCode
                     copied = true
                 }
+            } header: {
+                Text("Esta comunidad")
             } footer: {
-                Text("Con este código, tus amigos se suman a esta misma comunidad.")
+                Text("El nombre es solo para vos (y viaja en el código de invitación). Con el código, tus amigos se suman a esta misma comunidad.")
+            }
+            Section("Tu cuenta") {
+                Text("@\(community.me?.username ?? "")")
+                Text(community.session?.email ?? "").foregroundStyle(Theme.ink2)
+                Button("Salir de tu cuenta", role: .destructive) { community.signOut() }
             }
             Section {
-                Button("Usar otra comunidad", role: .destructive) { confirmingReset = true }
+                ForEach(community.spaces) { space in
+                    Button {
+                        community.rename(editingID, to: name)
+                        community.switchTo(space.id)
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(space.name).foregroundStyle(Theme.ink)
+                            Spacer()
+                            if space.id == community.activeID {
+                                Image(systemName: "checkmark").foregroundStyle(Theme.magenta)
+                            }
+                        }
+                    }
+                }
+                Button {
+                    community.addingSpace = true
+                    dismiss()
+                } label: {
+                    Label("Sumar otra comunidad", systemImage: "plus")
+                }
+            } header: {
+                Text("Tus comunidades")
             } footer: {
-                Text("Borra de este iPhone la dirección y la clave de la comunidad (no borra nada de la base de datos).")
+                Text("Se ve una por vez; tus comentarios y puntajes se suben a todas en las que entraste.")
+            }
+            Section {
+                Button("Quitar esta comunidad de este iPhone", role: .destructive) { confirmingRemove = true }
+            } footer: {
+                Text("Cierra tu sesión y borra de este iPhone la dirección y la clave de esta comunidad. No borra nada de la base de datos.")
             }
         }
-        .navigationTitle("Comunidad")
+        .navigationTitle(community.activeName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .confirmationDialog("¿Usar otra comunidad?", isPresented: $confirmingReset, titleVisibility: .visible) {
-            Button("Sí, cambiar", role: .destructive) { community.configure(url: "", key: "") }
+        .onAppear {
+            editingID = community.activeID
+            name = community.activeName
+        }
+        .onDisappear { community.rename(editingID, to: name) }
+        .confirmationDialog("¿Quitar \(community.activeName) de este iPhone?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button("Sí, quitar", role: .destructive) {
+                community.removeActiveSpace()
+                dismiss()
+            }
         }
     }
 }

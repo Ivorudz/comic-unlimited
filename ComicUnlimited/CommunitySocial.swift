@@ -358,11 +358,11 @@ final class SocialStore {
 
     /// Anota lo que ya se publicó (para no repetirlo). Devuelve false si ya estaba.
     private func remember(_ mark: String) -> Bool {
-        var posted = UserDefaults.standard.stringArray(forKey: Self.postedKey) ?? []
+        var posted = UserDefaults.standard.stringArray(forKey: Community.shared.scoped(Self.postedKey)) ?? []
         guard !posted.contains(mark) else { return false }
         posted.append(mark)
         if posted.count > 800 { posted.removeFirst(posted.count - 800) }
-        UserDefaults.standard.set(posted, forKey: Self.postedKey)
+        UserDefaults.standard.set(posted, forKey: Community.shared.scoped(Self.postedKey))
         return true
     }
 
@@ -374,12 +374,12 @@ final class SocialStore {
     /// Sube tus puntos de cada ruta (solo si cambiaron). Si ganaste una medalla o terminaste una ruta, lo cuenta.
     func syncMyProgress() async {
         guard community.social, let me = myID else { return }
-        var sent = UserDefaults.standard.dictionary(forKey: Self.routeSentKey) as? [String: String] ?? [:]
+        var sent = UserDefaults.standard.dictionary(forKey: Community.shared.scoped(Self.routeSentKey)) as? [String: String] ?? [:]
         guard community.sharesLists else {
             // No compartís tus listas: se borra tu avance de las rutas (una vez).
             if !sent.isEmpty {
                 _ = try? await community.rest("DELETE", "route_progress?user_id=eq.\(me)", prefer: "return=minimal")
-                UserDefaults.standard.removeObject(forKey: Self.routeSentKey)
+                UserDefaults.standard.removeObject(forKey: Community.shared.scoped(Self.routeSentKey))
             }
             return
         }
@@ -411,7 +411,7 @@ final class SocialStore {
         do {
             _ = try await community.rest("POST", "route_progress?on_conflict=user_id,route", body: rows,
                                          prefer: "resolution=merge-duplicates,return=minimal")
-            UserDefaults.standard.set(sent, forKey: Self.routeSentKey)
+            UserDefaults.standard.set(sent, forKey: Community.shared.scoped(Self.routeSentKey))
             for (verb, title, detail) in milestones { await postMilestone(verb, title: title, detail: detail) }
         } catch {}
     }
@@ -507,7 +507,7 @@ final class SocialStore {
     func syncProgress(_ club: Club) async {
         guard community.social, let me = myID, !club.items.isEmpty else { return }
         let ids = myReadIDs(club.items)
-        var sent = UserDefaults.standard.dictionary(forKey: Self.clubSentKey) as? [String: String] ?? [:]
+        var sent = UserDefaults.standard.dictionary(forKey: Community.shared.scoped(Self.clubSentKey)) as? [String: String] ?? [:]
         let signature = ids.map(String.init).joined(separator: ",")
         guard sent[club.id] != signature else { return }
         do {
@@ -515,7 +515,7 @@ final class SocialStore {
                 "read_ids": ids, "updated_at": ISO8601DateFormatter().string(from: Date()),
             ] as [String: Any], prefer: "return=minimal")
             sent[club.id] = signature
-            UserDefaults.standard.set(sent, forKey: Self.clubSentKey)
+            UserDefaults.standard.set(sent, forKey: Community.shared.scoped(Self.clubSentKey))
         } catch {}
     }
 
