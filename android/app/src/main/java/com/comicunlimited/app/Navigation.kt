@@ -49,6 +49,12 @@ sealed interface Route {
     data object WordPress : Route
     data class WordPressPost(val post: WPPost) : Route
     data class FriendProfile(val userID: String) : Route
+    data class TPBEditor(val comicID: String) : Route
+    data class PublisherFolder(val name: String) : Route
+    data object ReadingHistory : Route
+    data object ReadingProfiles : Route
+    data object Diagnostics : Route
+    data object HomeOrder : Route
 }
 
 /** Hacia dónde ir: pestaña elegida, pantallas abiertas en cada pestaña, lector e importación. */
@@ -157,6 +163,12 @@ fun RouteScreen(route: Route) {
             Route.CommunitySettings -> CommunitySettingsScreen()
             Route.EditProfile -> EditProfileScreen()
             is Route.FriendProfile -> FriendProfileScreen(route.userID)
+            is Route.TPBEditor -> TPBEditorScreen(route.comicID)
+            is Route.PublisherFolder -> PublisherFolderScreen(route.name)
+            Route.ReadingHistory -> ReadingHistoryScreen()
+            Route.ReadingProfiles -> ReadingProfilesScreen()
+            Route.Diagnostics -> DiagnosticsScreen()
+            Route.HomeOrder -> HomeOrderScreen()
         }
     }
 }

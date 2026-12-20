@@ -25,6 +25,8 @@ object ReaderPrefs {
     var clock by mutableStateOf(true); private set
     var brightnessOn by mutableStateOf(false); private set
     var brightness by mutableStateOf(0.5f); private set
+    var cropBorders by mutableStateOf(false); private set
+    var thumbnails by mutableStateOf(true); private set
 
     private var loaded = false
 
@@ -45,6 +47,8 @@ object ReaderPrefs {
         clock = prefs.getBoolean("reader.clock", true)
         brightnessOn = prefs.getBoolean("reader.brightnessOn", false)
         brightness = prefs.getFloat("reader.brightness", 0.5f)
+        cropBorders = prefs.getBoolean("reader.cropBorders", false)
+        thumbnails = prefs.getBoolean("reader.thumbnails", true)
     }
 
     fun changeDirection(v: ReadDirection) { direction = v; prefs.edit().putString("reader.direction", v.name).apply() }
@@ -58,6 +62,8 @@ object ReaderPrefs {
     fun changeNight(v: Boolean) { night = v; prefs.edit().putBoolean("reader.night", v).apply() }
     fun changeWarmth(v: Float) { warmth = v; prefs.edit().putFloat("reader.warmth", v).apply() }
     fun changeDarkness(v: Float) { darkness = v; prefs.edit().putFloat("reader.darkness", v).apply() }
+    fun changeCropBorders(v: Boolean) { cropBorders = v; prefs.edit().putBoolean("reader.cropBorders", v).apply() }
+    fun changeThumbnails(v: Boolean) { thumbnails = v; prefs.edit().putBoolean("reader.thumbnails", v).apply() }
     fun changeClock(v: Boolean) { clock = v; prefs.edit().putBoolean("reader.clock", v).apply() }
     fun setBrightness(on: Boolean, value: Float = brightness) {
         brightnessOn = on

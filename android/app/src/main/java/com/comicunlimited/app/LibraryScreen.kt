@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,8 +83,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-private enum class LibraryMode(val label: String) { TODOS("Todos"), SERIES("Series"), ESTADO("Estado") }
-private enum class LibrarySort(val label: String) { RECIENTES("Recientes"), AZ("A–Z"), LEIDOS("Último leído") }
+private enum class LibraryMode(val label: String) { TODOS("Todos"), SERIES("Series"), ARCOS("Arcos"), EDITORIALES("Editoriales"), ESTADO("Estado") }
+private enum class LibrarySort(val label: String) {
+    RECIENTES("Recientes"), AZ("A–Z"), NUEVOS("Más nuevos"), VIEJOS("Más viejos"), LEIDOS("Último leído")
+}
+
+/** Fecha de publicación de Comic Vine ("2016-08-01"); los que no tienen van al final. */
+private fun LocalComic.dateKey() = cvCoverDate?.takeIf { it.isNotBlank() }
 private enum class StatusFolder(val label: String) { SIN_EMPEZAR("Sin empezar"), LEYENDO("Leyendo"), LEIDOS("Leídos") }
 
 private fun StatusFolder.comics() = Library.comics.filter {
@@ -128,8 +134,15 @@ fun LibraryScreen() {
                 LibrarySort.RECIENTES -> list.sortedByDescending { it.added }
                 LibrarySort.AZ -> list.sortedWith(compareBy(ComicFiles.naturalOrder) { it.displayTitle })
                 LibrarySort.LEIDOS -> list.sortedByDescending { it.lastOpened ?: 0 }
+                LibrarySort.NUEVOS -> list.sortedWith(compareBy<LocalComic> { it.dateKey() == null }.thenByDescending { it.dateKey() })
+                LibrarySort.VIEJOS -> list.sortedWith(compareBy<LocalComic> { it.dateKey() == null }.thenBy { it.dateKey() })
             }
         }
+
+    // Arcos: los números unidos que todavía no saben sus arcos se completan de a poco.
+    androidx.compose.runtime.LaunchedEffect(mode) {
+        if (mode == LibraryMode.ARCOS) AppFiles.scope.launch { Library.completeArcs() }
+    }
 
     ComicGrid(if (mode == LibraryMode.TODOS) shown else emptyList()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -214,6 +227,22 @@ fun LibraryScreen() {
                 val loose = all.filter { it.cvSeriesID == null }
                 if (loose.isNotEmpty()) FolderRow("Sin ficha de Comic Vine", loose) { Nav.push(Route.SeriesFolder(null)) }
             }
+        } else if (mode == LibraryMode.ARCOS) {
+            ArcFolders(all)
+        } else if (mode == LibraryMode.EDITORIALES) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
+                val groups = all.filter { it.cvIssueID != null }.groupBy { it.cvPublisher?.takeIf { p -> p.isNotBlank() } ?: NO_PUBLISHER }
+                    .toList().sortedWith(compareBy<Pair<String, List<LocalComic>>> { it.first == NO_PUBLISHER }
+                                             .thenComparator { a, b -> ComicFiles.naturalOrder.compare(a.first, b.first) })
+                if (groups.isEmpty()) Text(if (Settings.hasComicVine) "Ningún cómic tiene ficha de Comic Vine todavía."
+                                           else "Para ver tus editoriales hace falta la clave de Comic Vine.", color = AppColors.ink2)
+                groups.forEach { (name, list) ->
+                    FolderRow(name, list.sortedByDescending { it.lastOpened ?: it.added }) { Nav.push(Route.PublisherFolder(name)) }
+                }
+                val loose = all.count { it.cvIssueID == null }
+                if (loose > 0) Text(if (loose == 1) "1 cómic sin ficha no aparece acá." else "$loose cómics sin ficha no aparecen acá.",
+                                    color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
                 StatusFolder.entries.forEach { f ->
@@ -221,6 +250,49 @@ fun LibraryScreen() {
                     FolderRow(f.label, list) { folder = f }
                 }
             }
+        }
+    }
+}
+
+private const val NO_PUBLISHER = "Sin editorial"
+
+/** Biblioteca → Arcos: una carpeta por arco de Comic Vine (A–Z); adentro, todos sus números por fecha. */
+@Composable
+private fun ArcFolders(all: List<LocalComic>) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
+        val byArc = LinkedHashMap<Int, Pair<String, MutableList<LocalComic>>>()
+        all.forEach { c -> c.cvArcs?.forEach { arc -> byArc.getOrPut(arc.id) { (arc.name ?: "Arco") to mutableListOf() }.second += c } }
+        val arcs = byArc.toList().sortedWith(compareBy(ComicFiles.naturalOrder) { it.second.first })
+        if (Library.arcsPending > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = AppColors.accent, strokeWidth = 2.dp)
+                Text("  Buscando los arcos de tus cómics… faltan ${Library.arcsPending}", color = AppColors.ink2,
+                     style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (arcs.isEmpty() && Library.arcsPending == 0) {
+            Text(if (!Settings.hasComicVine) "Para ver tus arcos hace falta la clave de Comic Vine."
+                 else "Ninguno de tus cómics con ficha forma parte de un arco.", color = AppColors.ink2)
+        }
+        arcs.forEach { (id, pair) ->
+            FolderRow(pair.first, pair.second.sortedBy { it.dateKey() ?: "9999" }) { Nav.push(Route.Arc(id, pair.first)) }
+        }
+        val loose = all.count { it.cvIssueID == null }
+        if (loose > 0) Text(if (loose == 1) "1 cómic sin ficha no aparece acá." else "$loose cómics sin ficha no aparecen acá.",
+                            color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Carpeta de una editorial: tus cómics por serie y número. */
+@Composable
+fun PublisherFolderScreen(name: String) {
+    val comics = Library.comics.filter { it.cvIssueID != null && (it.cvPublisher?.takeIf { p -> p.isNotBlank() } ?: NO_PUBLISHER) == name }
+        .sortedWith(compareBy<LocalComic, String>(ComicFiles.naturalOrder) { it.seriesLabel }
+                        .thenComparator { a, b -> ComicFiles.naturalOrder.compare(a.cvIssueNumber ?: "", b.cvIssueNumber ?: "") })
+    Column(Modifier.fillMaxSize()) {
+        BackBar(name) { Nav.pop() }
+        ComicGrid(comics) {
+            Text(if (comics.size == 1) "1 cómic" else "${comics.size} cómics", color = AppColors.accent, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -243,8 +315,8 @@ fun ComicGrid(comics: List<LocalComic>, header: @Composable () -> Unit) {
 /** Carpeta (Sin empezar, Leyendo, Leídos) con hasta 3 tapas apiladas. */
 @Composable
 fun FolderRow(title: String, comics: List<LocalComic>, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = AppColors.card, shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, AppColors.line), modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onClick, color = cardColor(), shape = RoundedCornerShape(16.dp),
+            border = cardBorder(), modifier = Modifier.fillMaxWidth().pressScale()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)) {
             Box(Modifier.width(84.dp).height(76.dp)) {
                 val covers = comics.take(3)
@@ -286,7 +358,7 @@ fun LocalCover(comic: LocalComic, modifier: Modifier = Modifier, showProgress: B
 fun LocalComicCard(comic: LocalComic, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
-        Column(Modifier.combinedClickable(onClick = { Nav.showDetail(comic) }, onLongClick = { menu = true })) {
+        Column(Modifier.pressScale().combinedClickable(onClick = { Nav.showDetail(comic) }, onLongClick = { menu = true })) {
             LocalCover(comic, Modifier.fillMaxWidth())
             Text(comic.displayTitle, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                  maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
@@ -314,6 +386,9 @@ fun ComicMenu(comic: LocalComic, expanded: Boolean, onDismiss: () -> Unit, extra
         DropdownMenuItem(text = { Text(if (comic.cvIssueID == null) "Elegir ficha de Comic Vine" else "Cambiar ficha de Comic Vine") },
                          leadingIcon = { Icon(Icons.Filled.Link, null) },
                          onClick = { onDismiss(); Nav.push(Route.LinkPicker(comic.id)) })
+        DropdownMenuItem(text = { Text(if (comic.isCollection) "Números de este TPB" else "¿Es un TPB? Elegí qué números trae") },
+                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.LibraryBooks, null) },
+                         onClick = { onDismiss(); Nav.push(Route.TPBEditor(comic.id)) })
         DropdownMenuItem(text = { Text(if (comic.finished) "Marcar como no leído" else "Marcar como leído") },
                          leadingIcon = { Icon(if (comic.finished) Icons.Filled.RemoveDone else Icons.Filled.DoneAll, null) },
                          onClick = { onDismiss(); Library.setFinished(comic.id, !comic.finished) })
@@ -388,6 +463,10 @@ fun LocalComicDetailScreen(comic: LocalComic, onBack: () -> Unit) {
                 Nav.push(Route.LinkPicker(comic.id))
             }
             AddToListButton(ListItem.from(comic))
+            TPBContentsButton(comic)
+            comic.contents?.takeIf { it.isNotEmpty() }?.let { list ->
+                Text("Trae: " + list.joinToString(", ") { it.title }, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            }
             SecondaryButton("Cambiar nombre", Icons.Filled.Edit) { renaming = true }
             SecondaryButton("Borrar", Icons.Filled.Delete) { deleting = true }
             Text("Archivo: ${comic.title}", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall,
@@ -437,7 +516,7 @@ fun SeriesFolderScreen(seriesID: Int?) {
     Page(title) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-                Text(if (issues.isNotEmpty()) "Tenés ${issues.count { i -> mine.any { it.cvIssueID == i.id } }} de ${issues.size}"
+                Text(if (issues.isNotEmpty()) "Tenés ${issues.count { i -> mine.any { it.cvIssueID == i.id } || Library.collectedIssues.containsKey(i.id) }} de ${issues.size}"
                      else "${mine.size} ${if (mine.size == 1) "cómic" else "cómics"}",
                      color = AppColors.accent, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 AccentLink("Ficha de la serie") { Nav.push(Route.Series(seriesID, mine.firstOrNull()?.cvSeriesName ?: title)) }
@@ -453,7 +532,7 @@ fun SeriesFolderScreen(seriesID: Int?) {
         } else {
             items(issues, key = { it.id }) { issue ->
                 val owned = mine.firstOrNull { it.cvIssueID == issue.id }
-                IssueRow(issue, gray = owned == null) {
+                IssueRow(issue, gray = owned == null && !Library.collectedIssues.containsKey(issue.id), seriesName = mine.firstOrNull()?.cvSeriesName) {
                     if (owned != null) Nav.showDetail(owned) else Nav.push(Route.Issue(issue.id, CVText.issueTitle(title, issue.issueNumber)))
                 }
             }

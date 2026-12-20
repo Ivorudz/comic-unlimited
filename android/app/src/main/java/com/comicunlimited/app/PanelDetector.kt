@@ -198,8 +198,8 @@ object PanelStore {
     private fun file(comicID: String) = File(folder, "v$VERSION-" + comicID.map { if (it.isLetterOrDigit() || it == '-') it else '_' }.joinToString("") + ".json")
 
     @Synchronized
-    fun panels(comicID: String, index: Int, rightToLeft: Boolean, page: Bitmap): List<RectF> {
-        val key = "$index-0-${if (rightToLeft) 1 else 0}"
+    fun panels(comicID: String, index: Int, rightToLeft: Boolean, page: Bitmap, cropped: Boolean = false): List<RectF> {
+        val key = "$index-${if (cropped) 1 else 0}-${if (rightToLeft) 1 else 0}"
         val saved = memory.getOrPut(comicID) {
             runCatching { JSONObject(file(comicID).readText()) }.getOrDefault(JSONObject())
         }

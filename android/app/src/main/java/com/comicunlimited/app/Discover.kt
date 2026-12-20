@@ -524,7 +524,7 @@ fun HomeRowHeader(title: String, gridID: String?) {
 /** Tarjeta con tapa, título y una línea gris. */
 @Composable
 fun CoverCard(cover: String?, title: String, subtitle: String?, width: androidx.compose.ui.unit.Dp?, onClick: () -> Unit) {
-    Column((if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
+    Column((if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).pressScale().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
         RemoteCover(cover, Modifier.fillMaxWidth())
         Text(title, color = AppColors.ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
              maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))

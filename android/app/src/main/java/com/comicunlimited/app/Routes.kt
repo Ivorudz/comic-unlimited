@@ -128,8 +128,9 @@ fun RoutesTab() {
             LevelCard(total)
             SectionTitle("Rutas de lectura")
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                routes.forEach { (info, route) ->
-                    RouteCard(info, route, GuideProgress.score(route, read), read, owned) { Nav.push(Route.GuideRoute(info.id)) }
+                routes.forEachIndexed { index, (info, route) ->
+                    if (Appearance.modern) ModernRouteCard(info, route, GuideProgress.score(route, read), read, index) { Nav.push(Route.GuideRoute(info.id)) }
+                    else RouteCard(info, route, GuideProgress.score(route, read), read, owned) { Nav.push(Route.GuideRoute(info.id)) }
                 }
             }
             SectionTitle("Si no sabés qué te gusta")
@@ -478,7 +479,9 @@ fun GuideRouteScreen(routeID: String) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 90.dp)) {
                 items(rows, key = { it.key }) { row ->
                     when (row) {
-                        WayRow.Header -> RouteHeader(route, info, read, eras, path, start)
+                        WayRow.Header -> if (Appearance.modern) ModernRouteHeader(route, info, eras, GuideProgress.score(route, read),
+                                                                                   "${path.label} · ${GuideLayout.startName(route, start)}")
+                                         else RouteHeader(route, info, read, eras, path, start)
                         is WayRow.Next -> NextUpCard(route, info, row.block, read, owned) { toggle(row.block) }
                         WayRow.Done -> DoneCard()
                         is WayRow.Era -> {
@@ -590,7 +593,7 @@ private fun NextUpCard(route: RouteData, info: RouteInfo, block: RouteBlock, rea
                 if (unread.size < block.count) Text("Te faltan ${unread.size} de ${block.count}", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                     Pill(if (mine != null) "Leer #${item.number}" else "Descargar", info.color, Color.White) {
-                        if (mine != null) Nav.read(mine) else Nav.push(Route.FindInSources(route.series[item.series].name, item.number))
+                        if (mine != null) Nav.readIssue(item.cvID) else Nav.push(Route.FindInSources(route.series[item.series].name, item.number))
                     }
                     Pill("Ya lo leí", AppColors.chip, AppColors.ink, onClick = onToggle)
                 }
@@ -1004,10 +1007,10 @@ private fun GuideIssueRow(route: RouteData, index: Int, read: Set<Int>, color: C
                 Text("${route.series[item.series].label} #${item.number}", color = AppColors.ink, fontWeight = FontWeight.SemiBold,
                      style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (item.isEvent) Text("⚡ Evento", color = EventOrange, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                Text(if (mine == null) "No lo tenés" else "En tu Biblioteca", color = if (mine == null) AppColors.ink2 else AppColors.accent,
+                Text(if (mine == null) "No lo tenés" else if (mine.cvIssueID != item.cvID) "En TPB: ${mine.displayTitle}" else "En tu Biblioteca", color = if (mine == null) AppColors.ink2 else AppColors.accent,
                      style = MaterialTheme.typography.labelSmall)
             }
         }
-        if (mine != null) Pill("Leer", color, Color.White) { Nav.read(mine) }
+        if (mine != null) Pill("Leer", color, Color.White) { Nav.readIssue(item.cvID) }
     }
 }

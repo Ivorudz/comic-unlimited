@@ -50,8 +50,7 @@ import androidx.compose.ui.graphics.Color
 fun BigTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        style = MaterialTheme.typography.headlineLarge,
-        fontWeight = FontWeight.Black,
+        style = titleStyle(MaterialTheme.typography.headlineLarge),
         color = AppColors.ink,
         modifier = modifier,
     )
@@ -72,9 +71,9 @@ fun SectionTitle(text: String) {
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
-        color = AppColors.card,
+        color = cardColor(),
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, AppColors.line),
+        border = cardBorder(),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
@@ -116,8 +115,8 @@ fun SecondaryButton(text: String, icon: ImageVector? = null, modifier: Modifier 
 /** Fila tocable de una lista de opciones (Configuración). */
 @Composable
 fun SettingsRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = AppColors.card, shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, AppColors.line), modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onClick, color = cardColor(), shape = RoundedCornerShape(14.dp),
+            border = cardBorder(), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp).heightIn(min = 28.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = AppColors.accent, modifier = Modifier.size(24.dp))

@@ -210,7 +210,12 @@ object GuideProgress {
         load()
         version
         val set = HashSet(marked)
-        Library.comics.forEach { if (it.finished) it.cvIssueID?.let(set::add) }
+        Library.comics.forEach { c ->
+            if (!c.finished) return@forEach
+            c.cvIssueID?.let(set::add)
+            // Un TPB terminado cuenta todos los números que trae.
+            c.contents?.forEach { set.add(it.cvID) }
+        }
         return set
     }
 
@@ -324,9 +329,9 @@ object GuideLayout {
     }
 }
 
-/** Tus cómics por código de Comic Vine (solo esos se ven a color). */
+/** Tus cómics por código de Comic Vine, sueltos o dentro de un TPB (solo esos se ven a color). */
 val Library.comicsByIssue: Map<Int, LocalComic>
-    get() = comics.mapNotNull { c -> c.cvIssueID?.let { it to c } }.toMap()
+    get() = collectedIssues + comics.mapNotNull { c -> c.cvIssueID?.let { it to c } }.toMap()
 
 /** Links de las tapas de las rutas: se piden a Comic Vine de a 100, solo las que se ven (`cache/guia-tapas.json`). */
 object GuideCovers {

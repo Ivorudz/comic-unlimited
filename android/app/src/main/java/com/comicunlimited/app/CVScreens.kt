@@ -1,5 +1,21 @@
 package com.comicunlimited.app
 
+import androidx.compose.foundation.background
+
+import androidx.compose.foundation.layout.height
+
+import androidx.compose.foundation.layout.wrapContentHeight
+
+import androidx.compose.ui.graphics.Color
+
+import androidx.compose.ui.graphics.Brush
+
+import androidx.compose.ui.draw.clipToBounds
+
+import androidx.compose.ui.draw.alpha
+
+import androidx.compose.ui.draw.blur
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -207,6 +223,8 @@ fun IssueScreen(id: Int, title: String) {
 
 private fun LazyListScope.issueContent(d: CVIssueDetail) {
     item {
+        Box {
+        DetailBackdrop(d.image?.medium)
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             RemoteCover(d.image?.medium, Modifier.padding(top = 12.dp).width(210.dp), corner = 10.dp)
             Text(d.title, color = AppColors.ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.headlineSmall,
@@ -219,6 +237,7 @@ private fun LazyListScope.issueContent(d: CVIssueDetail) {
                 CVText.monthYear(d.coverDate)?.let { Text("Fecha de tapa: $it", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
             }
             d.volume?.let { v -> AccentLink("Ver toda la serie", Icons.AutoMirrored.Filled.LibraryBooks) { Nav.push(Route.Series(v.id, v.name ?: "Serie")) } }
+        }
         }
     }
     item { LibraryAvailability(d) }
@@ -251,10 +270,13 @@ private fun LazyListScope.issueContent(d: CVIssueDetail) {
     item { AttributionFooter(d.siteUrl) }
 }
 
-/** "Leer" si ya lo tenés; si no, "¿Ya lo tenés? Elegí el archivo". */
+/**
+ * "Leer" si ya lo tenés (suelto o dentro de un TPB); si no, "Descargar" y "¿Ya lo tenés? Elegí el archivo".
+ */
 @Composable
 private fun LibraryAvailability(d: CVIssueDetail) {
     val mine = Library.byIssue(d.id)
+    val inside = Library.collections(d.id)
     var choosing by remember { mutableStateOf(false) }
     Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (mine != null) {
@@ -266,7 +288,26 @@ private fun LibraryAvailability(d: CVIssueDetail) {
                 Icon(Icons.Filled.Verified, contentDescription = null, tint = AppColors.accent, modifier = Modifier.size(16.dp))
                 Text(" En biblioteca", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             }
+            if (inside.isNotEmpty()) {
+                Text("También lo tenés en: " + inside.joinToString(", ") { it.displayTitle }, color = AppColors.ink2,
+                     style = MaterialTheme.typography.bodySmall)
+            }
+            TPBContentsButton(mine)
             AccentLink("Opciones del archivo") { Nav.push(Route.LocalDetail(mine.id)) }
+        } else if (inside.isNotEmpty()) {
+            val tpb = inside.first()
+            val start = tpb.contents?.firstOrNull { it.cvID == d.id }?.startPage
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(if (start != null) "Leer este número" else "Leer el TPB", modifier = Modifier.weight(1f)) { Nav.readIssue(d.id) }
+                SecondaryButton("Ver el TPB", modifier = Modifier.weight(1f)) { Nav.showDetail(tpb) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Verified, contentDescription = null, tint = AppColors.accent, modifier = Modifier.size(16.dp))
+                Text(" En biblioteca, dentro de: " + inside.joinToString(", ") { it.displayTitle }, color = AppColors.accent,
+                     fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            }
+            if (start == null) Text("Para ir directo a este número, abrí el TPB y en ⚙︎ → \"Números de este TPB\" tocá \"Empieza acá\" en su primera página.",
+                                    color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
         } else {
             DownloadFromSourcesButton(d.volume?.name ?: d.name ?: "", d.issueNumber)
             if (Library.comics.any { it.cvIssueID == null }) SecondaryButton("¿Ya lo tenés? Elegí el archivo") { choosing = true }
@@ -342,7 +383,7 @@ fun ArcScreen(id: Int, name: String) {
         val extra = if (inOrder != null) byDate.filter { i -> inOrder.none { it.id == i.id } } else emptyList()
         val issues = inOrder ?: byDate
         // "Tenés X de Y" cuenta también los del arco que la lista no trae.
-        val owned = (issues + extra).count { Library.byIssue(it.id) != null }
+        val owned = (issues + extra).count { it.id > 0 && Library.owns(it.id) }
         item {
             Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 8.dp)) {
                 RemoteCover(arc.image?.medium, Modifier.width(110.dp))
@@ -638,9 +679,19 @@ fun MetronIssueScreen(metronID: Int) {
 /** Números de un arco: los que tenés a color; los que no, en gris (si está prendido en Perfil). */
 private fun LazyListScope.arcRows(issues: List<CVIssue>, prefix: String) {
     itemsIndexed(issues, key = { i, it -> "$prefix-${if (it.id < 0) "n$i" else it.id}" }) { _, issue ->
-        val gray = Settings.showMissing && Library.byIssue(issue.id) == null
+        val gray = Settings.showMissing && !Library.owns(issue.id)
         IssueRow(issue, gray = gray, showSeries = true) {
             if (issue.id > 0) Nav.push(Route.Issue(issue.id, CVText.issueTitle(issue.volume?.name ?: "Cómic", issue.issueNumber)))
         }
+    }
+}
+
+/** Estilo moderno: la tapa difuminada arriba de la ficha, que se funde con el fondo (Android 12 o más nuevo). */
+@Composable
+fun DetailBackdrop(url: String?) {
+    if (!Appearance.modern || android.os.Build.VERSION.SDK_INT < 31 || url == null) return
+    Box(Modifier.bleed(18.dp).fillMaxWidth().height(360.dp).clipToBounds()) {
+        RemoteCover(url, Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).blur(36.dp).alpha(0.5f), corner = 0.dp)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, AppColors.paper))))
     }
 }

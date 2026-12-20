@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -130,17 +131,47 @@ fun SearchField(value: String, placeholder: String, onChange: (String) -> Unit, 
     )
 }
 
-/** "De qué se trata": resumen corto arriba y, abajo, solo la parte de la historia, con "Leer más". */
+/**
+ * "De qué se trata": resumen corto arriba y, abajo, solo la parte de la historia, con "Leer más".
+ * Si está prendido (Perfil → Configuración), se traduce solo en el teléfono (Translate.kt).
+ */
 @Composable
 fun ComicVineSummary(deck: String?, description: String?) {
     val lead = CVText.plain(deck)
     var story = CVText.story(description)
     if (lead != null && story != null && story.startsWith(lead)) story = story.removePrefix(lead).trim()
     if (story.isNullOrBlank()) story = null
+    val translate = TranslationSettings.wantsTranslation
+    val language = TranslationSettings.language
+    var original by rememberSaveable(lead, story) { mutableStateOf(false) }
+    var failed by remember(lead, story, language) { mutableStateOf(false) }
+    val translated by androidx.compose.runtime.produceState<Pair<String?, String?>?>(null, lead, story, translate, language) {
+        value = null
+        if (!translate) return@produceState
+        val l = lead?.let { AutoTranslator.translate(it, language) }
+        val s = story?.let { AutoTranslator.translate(it, language) }
+        if ((lead == null || l != null) && (story == null || s != null)) value = l to s else failed = true
+    }
+    val show = translated?.takeIf { translate && !original }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        lead?.let { Text(it, color = AppColors.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium) }
-        story?.let { LongText(it) }
-        Text("El texto viene de Comic Vine (en inglés).", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+        (show?.first ?: lead)?.let { Text(it, color = AppColors.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium) }
+        (show?.second ?: story)?.let { LongText(it) }
+        when {
+            show != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Traducido automáticamente del inglés (Comic Vine). ", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall,
+                     modifier = Modifier.weight(1f, fill = false))
+                AccentLink("Ver original") { original = true }
+            }
+            translate && original -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("El texto viene de Comic Vine (en inglés). ", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall,
+                     modifier = Modifier.weight(1f, fill = false))
+                AccentLink("Traducir") { original = false }
+            }
+            translate && translated == null && !failed -> Text(if (AutoTranslator.downloading) "Bajando el traductor (solo la primera vez)…" else "Traduciendo…",
+                                                    color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            else -> Text(if (failed) "El texto viene de Comic Vine (en inglés). No se pudo traducir: hace falta internet la primera vez."
+                         else "El texto viene de Comic Vine (en inglés).", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -176,10 +207,14 @@ fun SeriesRow(series: CVVolume, onClick: () -> Unit) {
 @Composable
 fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(AppColors.line))
 
-/** Fila de un número: tapa, #, nombre y fecha. `gray` = no lo tenés (carpetas de la Biblioteca). */
+/**
+ * Fila de un número: tapa, #, nombre y fecha. `gray` = no lo tenés (carpetas de la Biblioteca, arcos):
+ * dice "Te falta · Descargar" (busca serie y número en tus fuentes). Si lo tenés dentro de un TPB, "En TPB".
+ */
 @Composable
-fun IssueRow(issue: CVIssue, gray: Boolean = false, showSeries: Boolean = false, onClick: () -> Unit) {
-    val owned = Library.byIssue(issue.id) != null
+fun IssueRow(issue: CVIssue, gray: Boolean = false, showSeries: Boolean = false, seriesName: String? = null, onClick: () -> Unit) {
+    val loose = issue.id > 0 && Library.byIssue(issue.id) != null
+    val tpb = if (loose || issue.id <= 0) null else Library.collectedIssues[issue.id]
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RemoteCover(issue.image?.small, Modifier.width(44.dp), gray = gray)
         Spacer(Modifier.width(12.dp))
@@ -189,18 +224,24 @@ fun IssueRow(issue: CVIssue, gray: Boolean = false, showSeries: Boolean = false,
                 Text(if (showSeries && issue.volume?.name != null) "${issue.volume.name} $number" else number,
                      color = if (gray) AppColors.ink2 else AppColors.ink, fontWeight = FontWeight.Bold,
                      maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (owned) {
+                if (loose) {
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Filled.Verified, contentDescription = null, tint = AppColors.accent, modifier = Modifier.size(14.dp))
                     Text(" En biblioteca", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                } else if (gray) {
-                    Text("  Te falta", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall)
                 }
             }
+            if (tpb != null) InTPBLabel(tpb)
             issue.name?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             CVText.monthYear(issue.coverDate)?.let { Text(it, color = AppColors.ink2, style = MaterialTheme.typography.labelSmall) }
+            if (gray && tpb == null) {
+                val series = seriesName ?: issue.volume?.name
+                Text("Te falta · Descargar", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall,
+                     modifier = Modifier.clip(RoundedCornerShape(50)).clickable(enabled = series != null) {
+                         Nav.push(Route.FindInSources(series ?: "", issue.issueNumber))
+                     }.padding(vertical = 4.dp))
+            }
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = AppColors.ink2)
     }

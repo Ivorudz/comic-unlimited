@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.LruCache
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +49,15 @@ data class LocalComic(
     val cvReviewed: Boolean = false,
     /** Desde qué arco, serie, lista o ruta lo abriste (para "Siguiente número"). */
     val lastContext: ReadContext? = null,
+    /** Arcos de Comic Vine de este número (null = todavía no se buscaron). */
+    val cvArcs: List<CVRef>? = null,
+    /** Si es un TPB: los números que trae (TPB.kt). */
+    val contents: List<ContainedIssue>? = null,
+    /** Páginas marcadas en el lector. */
+    val bookmarks: List<Int> = emptyList(),
 ) {
+    /** Es un TPB con números elegidos. */
+    val isCollection get() = !contents.isNullOrEmpty()
     val displayTitle get() = customTitle?.takeIf { it.isNotBlank() } ?: cvTitle ?: title
     val needsReview get() = cvIssueID != null && !cvReviewed
     val started get() = lastPage != null || finished
@@ -79,6 +89,9 @@ data class LocalComic(
         cvPublisher?.let { put("cvPublisher", it) }; cvCoverURL?.let { put("cvCoverURL", it) }
         put("cvReviewed", cvReviewed)
         lastContext?.let { put("lastContext", it.toJson()) }
+        cvArcs?.let { arcs -> put("cvArcs", JSONArray().apply { arcs.forEach { put(JSONObject().put("id", it.id).put("name", it.name ?: "")) } }) }
+        contents?.let { list -> put("contents", JSONArray().apply { list.forEach { put(it.toJson()) } }) }
+        if (bookmarks.isNotEmpty()) put("bookmarks", JSONArray(bookmarks))
     }
 
     companion object {
@@ -95,6 +108,11 @@ data class LocalComic(
             cvIssueNumber = o.str("cvIssueNumber"), cvCoverDate = o.str("cvCoverDate"), cvPublisher = o.str("cvPublisher"),
             cvCoverURL = o.str("cvCoverURL"), cvReviewed = o.optBoolean("cvReviewed"),
             lastContext = ReadContext.fromJson(o.optJSONObject("lastContext")),
+            cvArcs = o.optJSONArray("cvArcs")?.let { a ->
+                (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { r -> CVRef(r.optInt("id"), r.optString("name").ifBlank { null }) } }
+            },
+            contents = o.optJSONArray("contents")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(ContainedIssue::fromJson) } },
+            bookmarks = o.optJSONArray("bookmarks")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList(),
         )
     }
 }
@@ -184,7 +202,7 @@ object Library {
             cvTitle = CVText.issueTitle(series.name ?: c.title, issue.issueNumber), cvSeriesName = series.name,
             cvSeriesYear = series.startYear, cvIssueNumber = issue.issueNumber,
             cvCoverDate = issue.coverDate ?: issue.storeDate ?: "", cvPublisher = series.publisher?.name,
-            cvIssueName = issue.name?.trim()?.ifEmpty { null },
+            cvIssueName = issue.name?.trim()?.ifEmpty { null }, cvArcs = null,
         )
     }
 
@@ -192,7 +210,7 @@ object Library {
 
     fun unlink(id: String) = update(id) { c ->
         c.copy(cvReviewed = false, cvIssueID = null, cvSeriesID = null, cvTitle = null, cvIssueName = null, cvSeriesName = null,
-               cvSeriesYear = null, cvIssueNumber = null, cvCoverDate = null, cvPublisher = null, cvCoverURL = null)
+               cvSeriesYear = null, cvIssueNumber = null, cvCoverDate = null, cvPublisher = null, cvCoverURL = null, cvArcs = null)
     }
 
     /** Otro archivo tuyo unido a ese número de Comic Vine. */
@@ -203,6 +221,59 @@ object Library {
     fun setContext(id: String, context: ReadContext) = update(id) { it.copy(lastContext = context) }
 
     fun hideFromRecent(id: String) = update(id) { it.copy(hiddenFromRecent = true) }
+
+    // MARK: Marcadores
+
+    fun toggleBookmark(id: String, page: Int) = update(id) { c ->
+        c.copy(bookmarks = if (page in c.bookmarks) c.bookmarks - page else (c.bookmarks + page).sorted())
+    }
+
+    // MARK: TPB (TPB.kt)
+
+    fun setContents(id: String, list: List<ContainedIssue>) = update(id) { it.copy(contents = list.ifEmpty { null }) }
+
+    /** Marca en qué página del TPB empieza un número (null = la borra). */
+    fun setStartPage(id: String, cvID: Int, page: Int?) = update(id) { c ->
+        c.copy(contents = c.contents?.map { if (it.cvID == cvID) it.copy(startPage = page) else it })
+    }
+
+    /** Tus TPB que traen ese número. */
+    fun collections(containing: Int) = comics.filter { c -> c.contents?.any { it.cvID == containing } == true }
+
+    /** Número de Comic Vine → TPB tuyo que lo trae. */
+    val collectedIssues: Map<Int, LocalComic>
+        get() {
+            val map = HashMap<Int, LocalComic>()
+            comics.forEach { c -> c.contents?.forEach { if (it.cvID !in map) map[it.cvID] = c } }
+            return map
+        }
+
+    // MARK: Arcos (se completan de a poco)
+
+    /** Cuántos cómics faltan revisar para saber sus arcos (Biblioteca → Arcos). */
+    var arcsPending by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    private var completingArcs = false
+
+    /** Busca los arcos de cada número unido (una consulta por cómic, de a una, para cuidar el límite de Comic Vine). */
+    suspend fun completeArcs() {
+        if (completingArcs || !Settings.hasComicVine) return
+        completingArcs = true
+        try {
+            val pending = comics.filter { it.cvIssueID != null && it.cvArcs == null }
+            arcsPending = pending.size
+            for (comic in pending) {
+                val issueID = comic.cvIssueID ?: continue
+                val detail = runCatching { ComicVine.issue(issueID) }.getOrNull() ?: break
+                update(comic.id) { if (it.cvIssueID == issueID) it.copy(cvArcs = detail.storyArcCredits) else it }
+                arcsPending = (arcsPending - 1).coerceAtLeast(0)
+                kotlinx.coroutines.delay(1200)
+            }
+        } finally {
+            arcsPending = 0
+            completingArcs = false
+        }
+    }
 
     fun rename(id: String, name: String) = update(id) { it.copy(customTitle = name.trim().ifBlank { null }) }
 

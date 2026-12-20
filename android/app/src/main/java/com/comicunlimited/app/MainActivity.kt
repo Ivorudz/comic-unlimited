@@ -11,6 +11,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -143,9 +154,11 @@ fun Root() {
     }
 
     val holder = rememberSaveableStateHolder()
+    Appearance.load()
     Scaffold(
         containerColor = AppColors.paper,
         bottomBar = {
+            if (Appearance.modern) { FloatingTabBar(); return@Scaffold }
             // Mismo tamaño de letra para todas las pestañas (que entren en un renglón con letra grande).
             val screenPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
             val itemPx = (screenPx / Tab.entries.size - with(LocalDensity.current) { 22.dp.toPx() }).toInt()
@@ -173,6 +186,7 @@ fun Root() {
         val tab = Nav.tab
         val stack = Nav.stack(tab)
         BackHandler(enabled = stack.isNotEmpty()) { Nav.pop() }
+        ModernBackground {
         Box(Modifier.fillMaxSize().padding(padding)) {
             // Cada pantalla recuerda lo suyo (lo escrito, hasta dónde bajaste) mientras siga abierta.
             val top = stack.lastOrNull()
@@ -186,44 +200,95 @@ fun Root() {
                 }
             }
         }
+        }
     }
 }
 
-/** Inicio: buscador, Seguir leyendo (tus archivos) y Descubrir. */
+/** Barra de pestañas flotante de vidrio (Estilo moderno), como `FloatingTabBar` del iPhone. */
 @Composable
-private fun HomeScreen() {
-    BrowsingAs(null)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
-        Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            BigTitle("Inicio")
-            HomeSearchBar()
-        }
-        val recent = continueItems()
-        if (recent.isNotEmpty()) {
-            Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Seguir leyendo") }
-            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(recent, key = { it.key }) { item ->
-                    when (item) {
-                        is RecentItem.File -> ContinueCard(item.comic)
-                        is RecentItem.Marvel -> MarvelContinueCard(item.entry)
+private fun FloatingTabBar() {
+    val screenPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val itemPx = ((screenPx - with(LocalDensity.current) { 40.dp.toPx() }) / Tab.entries.size - with(LocalDensity.current) { 12.dp.toPx() }).toInt()
+    val labelStyle = rememberTabLabelStyle(Tab.entries.map { it.label }, MaterialTheme.typography.labelSmall, itemPx)
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Surface(shape = RoundedCornerShape(30.dp), color = AppColors.card.copy(alpha = if (AppColors.current.dark) 0.82f else 0.9f),
+                border = cardBorder(), shadowElevation = 10.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Tab.entries.forEach { item ->
+                    val selected = Nav.tab == item
+                    val bg by androidx.compose.animation.animateColorAsState(if (selected) AppColors.accent.copy(alpha = 0.16f) else Color.Transparent, label = "tab")
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                           modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(bg)
+                               .clickable {
+                                   if (!selected) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                   Nav.selectTab(item)
+                               }.padding(vertical = 7.dp)) {
+                        Icon(item.icon, contentDescription = null, tint = if (selected) AppColors.accent else AppColors.ink2, modifier = Modifier.size(24.dp))
+                        Text(item.label, style = labelStyle, color = if (selected) AppColors.accent else AppColors.ink2,
+                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
                     }
                 }
             }
-        } else if (Library.comics.isEmpty()) {
-            Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Seguir leyendo") }
-            Card(Modifier.padding(horizontal = 18.dp)) {
-                Text("Cuando empieces a leer uno de tus cómics, va a aparecer acá.", color = AppColors.ink2)
-                SecondaryButton("Ir a la Biblioteca") { Nav.selectTab(Tab.BIBLIOTECA) }
+        }
+    }
+}
+
+/** Inicio: buscador, Seguir leyendo (tus archivos) y Descubrir, en el orden de Personalizar → Inicio. */
+@Composable
+private fun HomeScreen() {
+    BrowsingAs(null)
+    val sections = Appearance.visibleHome
+    val discoverParts = setOf(HomeSection.RECENT, HomeSection.MY_SERIES, HomeSection.NEW_SERIES, HomeSection.PUBLISHERS)
+    // Recién salidos, De tus series, Series nuevas y Editoriales salen de la misma consulta de la semana.
+    if (sections.any { it in discoverParts } && HomeSection.RECENT !in sections) {
+        LaunchedEffect(Settings.accountsVersion) { DiscoverModel.load() }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+        Column(Modifier.padding(horizontal = 18.dp).appearIn(0), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BigTitle("Inicio")
+            HomeSearchBar()
+        }
+        // "Descubrir" va antes de la primera fila que no sea Seguir leyendo.
+        val firstDiscover = sections.firstOrNull { it != HomeSection.CONTINUE }
+        sections.forEachIndexed { index, section ->
+            Column(Modifier.appearIn(index + 1)) {
+                if (section == firstDiscover) Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Descubrir") }
+                when (section) {
+                    HomeSection.CONTINUE -> ContinueSection()
+                    HomeSection.RECENT -> RecentReleasesSection()
+                    HomeSection.FOR_YOU -> ForYouSection()
+                    HomeSection.MY_SERIES -> DiscoverModel.topCategories.filter { it.id == "mias" }.forEach { CategorySection(it) }
+                    HomeSection.NEW_SERIES -> DiscoverModel.topCategories.filter { it.id == "nuevas" }.forEach { CategorySection(it) }
+                    HomeSection.GENRES -> GenreSections()
+                    HomeSection.PUBLISHERS -> DiscoverModel.publisherCategories.forEach { CategorySection(it) }
+                }
             }
         }
-        Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Descubrir") }
-        RecentReleasesSection()
-        ForYouSection()
-        DiscoverModel.topCategories.forEach { CategorySection(it) }
-        GenreSections()
-        DiscoverModel.publisherCategories.forEach { CategorySection(it) }
         Text("Datos y portadas: Comic Vine y Metron. Las portadas pertenecen a sus editoriales.", color = AppColors.ink2,
              style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 24.dp))
+    }
+}
+
+@Composable
+private fun ContinueSection() {
+    val recent = continueItems()
+    if (recent.isNotEmpty()) {
+        Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Seguir leyendo") }
+        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(recent, key = { it.key }) { item ->
+                when (item) {
+                    is RecentItem.File -> ContinueCard(item.comic)
+                    is RecentItem.Marvel -> MarvelContinueCard(item.entry)
+                }
+            }
+        }
+    } else if (Library.comics.isEmpty()) {
+        Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Seguir leyendo") }
+        Card(Modifier.padding(horizontal = 18.dp)) {
+            Text("Cuando empieces a leer uno de tus cómics, va a aparecer acá.", color = AppColors.ink2)
+            SecondaryButton("Ir a la Biblioteca") { Nav.selectTab(Tab.BIBLIOTECA) }
+        }
     }
 }
 
@@ -261,7 +326,7 @@ private fun continueItems(): List<RecentItem> {
 private fun ContinueCard(comic: LocalComic) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        Column(Modifier.width(Settings.coverSize.cardWidth.dp)
+        Column(Modifier.width(Settings.coverSize.cardWidth.dp).pressScale()
                    .combinedClickable(onClick = { Nav.read(comic) }, onLongClick = { menu = true })) {
             LocalCover(comic, Modifier.fillMaxWidth())
             Text(comic.displayTitle, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,

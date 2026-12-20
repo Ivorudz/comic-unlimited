@@ -28,10 +28,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WavingHand
 import androidx.compose.material3.AlertDialog
@@ -120,8 +124,14 @@ fun ProfileScreen() {
         Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionTitle("Configuración")
             SettingsRow(Icons.Filled.Key, "Cuentas", "Comic Vine, Metron y Marvel Comics") { Nav.push(Route.Accounts) }
-            SettingsRow(Icons.Filled.Palette, "Personalizar", "Color, modo, portadas y avance") { Nav.push(Route.Appearance) }
+            SettingsRow(Icons.Filled.Palette, "Personalizar", "Color, estilo, letra, portadas e Inicio") { Nav.push(Route.Appearance) }
             SettingsRow(Icons.Filled.Computer, "Ver en la compu", "Leé tus cómics en el navegador de la compu") { Nav.push(Route.WebShare) }
+            ReadingHistory.load()
+            SettingsRow(Icons.Filled.History, "Historial de lectura",
+                        ReadingHistory.lastWeek().let { w -> if (w.seconds > 0) "Últimos 7 días: ${ReadingHistory.duration(w.seconds)}" else "Cuándo leíste, qué páginas y cuánto tiempo" }) {
+                Nav.push(Route.ReadingHistory)
+            }
+            SettingsRow(Icons.Filled.Tune, "Ajustes del lector por serie", ReadingProfilesRowSubtitle()) { Nav.push(Route.ReadingProfiles) }
             Card {
                 SwitchLine("Buscar la ficha de Comic Vine al importar", Settings.autoLink) { Settings.changeAutoLink(it) }
                 Text("Si lo apagás, tus archivos se agregan sin ficha (la podés elegir después).", color = AppColors.ink2,
@@ -132,6 +142,18 @@ fun ProfileScreen() {
                 Text("Al terminar un cómic con ficha, se marca como leído en tu colección de Metron, con tus estrellas (necesita tu usuario de Metron).",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
+            Card {
+                TranslationSettings.load()
+                SwitchLine("Traducir los textos de Comic Vine", TranslationSettings.enabled) { TranslationSettings.changeEnabled(it) }
+                Text("\"De qué se trata\" se traduce en el teléfono (traductor de Google). La primera vez baja el idioma: unos 30 MB.",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                if (TranslationSettings.enabled) {
+                    Text("Idioma", color = AppColors.ink, fontWeight = FontWeight.SemiBold)
+                    ChoiceChips(TranslationSettings.languages, TranslationSettings.languages.firstOrNull { it.first == TranslationSettings.language }
+                                    ?: TranslationSettings.languages.first(), { it.second }) { TranslationSettings.changeLanguage(it.first) }
+                }
+            }
+            SettingsRow(Icons.Filled.NetworkCheck, "Revisar conexión", "Prueba Metron y Comic Vine y arma un texto para copiar") { Nav.push(Route.Diagnostics) }
             SettingsRow(Icons.Filled.WavingHand, "Ver la bienvenida otra vez") { Settings.setWelcome(false) }
             Text("Cómic Unlimited para Android · versión $version", color = AppColors.ink2,
                  style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 18.dp))
@@ -386,6 +408,21 @@ fun AppearanceScreen() {
             ChoiceChips(ColorMode.entries, Settings.colorMode, { it.label }) { Settings.chooseColorMode(it) }
             Text("Automático sigue el modo del teléfono.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
         }
+        Appearance.load()
+        SectionTitle("Letra de los títulos")
+        Card {
+            ChoiceChips(TitleFont.entries, Appearance.titleFont, { it.label }) { Appearance.changeTitleFont(it) }
+            Text("Cómic Unlimited", style = titleStyle(MaterialTheme.typography.headlineMedium), color = AppColors.ink,
+                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        SectionTitle("Estilo")
+        Card {
+            SwitchLine("Estilo moderno", Appearance.modern) { Appearance.changeModern(it) }
+            Text("Rutas, Inicio y Biblioteca con fondo de colores en movimiento, vidrio, sombras y animaciones. Apagalo para volver al estilo anterior.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+        }
+        SectionTitle("Inicio")
+        SettingsRow(Icons.Filled.Reorder, "Filas de Inicio", "Elegí qué filas ver en Inicio y en qué orden.") { Nav.push(Route.HomeOrder) }
         SectionTitle("Tamaño de portadas")
         Card {
             ChoiceChips(CoverSize.entries, Settings.coverSize, { it.label }) { Settings.chooseCoverSize(it) }

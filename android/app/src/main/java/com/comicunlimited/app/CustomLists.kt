@@ -206,7 +206,7 @@ object CustomListStore {
     fun owned(item: ListItem): LocalComic? {
         item.localID?.let { return Library.comic(it) }
         val cv = item.cvID ?: return null
-        return Library.byIssue(cv)
+        return Library.byIssue(cv) ?: Library.collectedIssues[cv]
     }
 
     fun isIn(comic: LocalComic, item: ListItem) = item.localID == comic.id || (item.cvID != null && comic.cvIssueID == item.cvID)
@@ -496,6 +496,7 @@ private fun ListRow(item: ListItem, position: Int, editing: Boolean, onUp: () ->
             when {
                 comic == null -> Text(if (item.localID != null) "Ya no está en tu Biblioteca" else "Te falta · Descargar",
                                       color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                item.cvID != null && comic.cvIssueID != item.cvID -> InTPBLabel(comic)
                 comic.finished -> Text("Leído ✓", color = AppColors.accent, style = MaterialTheme.typography.bodySmall)
                 comic.started -> Text("Página ${(comic.lastPage ?: 0) + 1} de ${comic.pageCount}", color = AppColors.ink2,
                                       style = MaterialTheme.typography.bodySmall)

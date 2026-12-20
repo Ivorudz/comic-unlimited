@@ -54,6 +54,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ScreenLockRotation
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -130,8 +132,40 @@ fun Context.findActivity(): Activity? {
     return null
 }
 
+/**
+ * Saca los márgenes blancos de una página escaneada ("Recortar bordes blancos"): como mucho un 12 % de cada lado.
+ * Una fila o columna es margen si casi todos sus puntos son blancos (≥ 235).
+ */
+fun cropWhiteBorders(src: Bitmap): Bitmap {
+    val w = src.width
+    val h = src.height
+    if (w < 50 || h < 50) return src
+    val sw = 200
+    val sh = (h * sw / w).coerceAtLeast(20)
+    val small = Bitmap.createScaledBitmap(src, sw, sh, true)
+    val px = IntArray(sw * sh)
+    small.getPixels(px, 0, sw, 0, 0, sw, sh)
+    if (small !== src) small.recycle()
+    fun white(c: Int) = (c shr 16 and 0xFF) >= 235 && (c shr 8 and 0xFF) >= 235 && (c and 0xFF) >= 235
+    fun rowWhite(y: Int): Boolean { var n = 0; for (x in 0 until sw) if (!white(px[y * sw + x])) n++; return n <= sw / 100 + 1 }
+    fun colWhite(x: Int): Boolean { var n = 0; for (y in 0 until sh) if (!white(px[y * sw + x])) n++; return n <= sh / 100 + 1 }
+    val maxX = (sw * 0.12f).toInt()
+    val maxY = (sh * 0.12f).toInt()
+    var top = 0; while (top < maxY && rowWhite(top)) top++
+    var bottom = 0; while (bottom < maxY && rowWhite(sh - 1 - bottom)) bottom++
+    var left = 0; while (left < maxX && colWhite(left)) left++
+    var right = 0; while (right < maxX && colWhite(sw - 1 - right)) right++
+    if (top + bottom + left + right <= 2) return src
+    val x0 = left * w / sw
+    val y0 = top * h / sh
+    val x1 = w - right * w / sw
+    val y1 = h - bottom * h / sh
+    if (x1 - x0 < w / 2 || y1 - y0 < h / 2) return src
+    return runCatching { Bitmap.createBitmap(src, x0, y0, x1 - x0, y1 - y0) }.getOrDefault(src)
+}
+
 /** Carga las páginas en segundo plano y guarda las últimas en memoria. */
-private class PageLoader(val book: ComicBook, private val maxSide: Int) {
+private class PageLoader(val book: ComicBook, private val maxSide: Int, val crop: Boolean = false) {
     private val big = object : LruCache<Int, Bitmap>(96 * 1024 * 1024) {
         override fun sizeOf(key: Int, value: Bitmap) = value.byteCount
     }
@@ -143,11 +177,11 @@ private class PageLoader(val book: ComicBook, private val maxSide: Int) {
     fun cachedThumb(i: Int): ImageBitmap? = small.get(i)
 
     suspend fun page(i: Int): Bitmap? = withContext(Dispatchers.IO) {
-        big.get(i) ?: runCatching { book.page(i, maxSide) }.getOrNull()?.also { big.put(i, it) }
+        big.get(i) ?: runCatching { book.page(i, maxSide) }.getOrNull()?.let { if (crop) cropWhiteBorders(it) else it }?.also { big.put(i, it) }
     }
 
     suspend fun thumb(i: Int): ImageBitmap? = withContext(Dispatchers.IO) {
-        small.get(i) ?: runCatching { book.page(i, 260) }.getOrNull()?.asImageBitmap()?.also { small.put(i, it) }
+        small.get(i) ?: runCatching { book.page(i, 260) }.getOrNull()?.let { if (crop) cropWhiteBorders(it) else it }?.asImageBitmap()?.also { small.put(i, it) }
     }
 }
 
@@ -173,11 +207,18 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
         val m = context.resources.displayMetrics
         (max(m.widthPixels, m.heightPixels) * 1.4f).toInt().coerceIn(1200, 2600)
     }
-    val loader by produceState<PageLoader?>(null, comicID) {
+    val crop = ReaderPrefs.cropBorders
+    val loader by produceState<PageLoader?>(null, comicID, crop) {
+        value = null
         val book = withContext(Dispatchers.IO) { runCatching { ComicBook.open(Library.file(comic)) }.getOrNull() }
-        value = book?.let { PageLoader(it, maxSide) }
+        value = book?.let { PageLoader(it, maxSide, crop) }
         awaitDispose { runCatching { book?.close() } }
     }
+
+    // Para el historial: desde cuándo y entre qué páginas.
+    val sessionStart = remember { System.currentTimeMillis() }
+    val sessionFrom = remember { (comic.lastPage ?: 0).let { if (comic.finished) 0 else it } }
+    var sessionTo by remember { mutableIntStateOf(sessionFrom) }
 
     // Pantalla completa, pantalla encendida, giro y brillo; todo vuelve como estaba al cerrar.
     var rotationLocked by remember { mutableStateOf(false) }
@@ -190,6 +231,11 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         onDispose {
+            // Historial de lectura: cuándo, qué páginas y cuánto tiempo.
+            Library.comic(comicID)?.let { c ->
+                val end = System.currentTimeMillis()
+                ReadingHistory.record(c, sessionStart, end, ((end - sessionStart) / 1000).toInt(), sessionFrom, sessionTo)
+            }
             val cv = Library.comic(comicID)?.cvIssueID
             if (finishedHere && cv != null) AppFiles.scope.launch { MetronSync.markRead(cv) }
             controller?.show(WindowInsetsCompat.Type.systemBars())
@@ -229,6 +275,7 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
     // Guarda la página y el tiempo por página.
     LaunchedEffect(currentPage) {
         Library.setPage(comicID, currentPage)
+        sessionTo = maxOf(sessionTo, currentPage)
         if (currentPage >= comic.pageCount - 1) finishedHere = true
         val start = System.currentTimeMillis()
         try {
@@ -239,8 +286,12 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
     }
 
     val landscape = config.screenWidthDp > config.screenHeightDp
-    val vertical = ReaderPrefs.direction == ReadDirection.VERTICAL
-    val rtl = ReaderPrefs.direction == ReadDirection.RTL
+    // Dirección y tamaño: los de la serie (ajustes propios o manga automático) o los de siempre.
+    val live = Library.comic(comicID) ?: comic
+    val direction = ReadingProfiles.direction(live)
+    val fit = ReadingProfiles.fit(live)
+    val vertical = direction == ReadDirection.VERTICAL
+    val rtl = direction == ReadDirection.RTL
     val double = landscape && ReaderPrefs.twoPages && !vertical
     val spreads = remember(comic.pageCount, double) {
         val list = mutableListOf<Spread>()
@@ -315,7 +366,7 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
                     } else {
                         ZoomablePage(
                             comicID = comicID, loader = l, pages = if (rtl) spread.pages.reversed() else spread.pages,
-                            rtl = rtl, active = pager.settledPage == s,
+                            rtl = rtl, fit = fit, cropped = crop, active = pager.settledPage == s,
                             onToggleControls = { controls = !controls },
                             onTurn = { step -> turn(step) },
                             onPull = { pull = it },
@@ -342,15 +393,16 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
         if (!controls && ReaderPrefs.clock) ReaderClock(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(10.dp))
 
         AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
-            TopControls(comic.displayTitle, rotationLocked, onClose = onClose,
-                        onRotation = { rotationLocked = !rotationLocked }, onSettings = { settingsOpen = true })
+            TopControls(comic.displayTitle, rotationLocked, bookmarked = currentPage in live.bookmarks, onClose = onClose,
+                        onRotation = { rotationLocked = !rotationLocked }, onSettings = { settingsOpen = true },
+                        onBookmark = { Library.toggleBookmark(comicID, currentPage) })
         }
         AnimatedVisibility(controls && l != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
             if (l != null) BottomControls(l, comic.pageCount, currentPage, rtl, onGo = { goTo(it) })
         }
     }
 
-    if (settingsOpen) ReaderSettingsSheet { settingsOpen = false }
+    if (settingsOpen) ReaderSettingsSheet(live, currentPage, onGo = { goTo(it) }) { settingsOpen = false }
 }
 
 /**
@@ -359,7 +411,7 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
  */
 @Composable
 private fun ZoomablePage(
-    comicID: String, loader: PageLoader, pages: List<Int>, rtl: Boolean, active: Boolean,
+    comicID: String, loader: PageLoader, pages: List<Int>, rtl: Boolean, fit: PageFit, cropped: Boolean, active: Boolean,
     onToggleControls: () -> Unit, onTurn: (Int) -> Unit,
     onPull: (Float) -> Unit, onPullEnd: (Boolean) -> Unit, pullLimit: Float,
     onBrightness: (Float, Boolean) -> Unit,
@@ -371,7 +423,7 @@ private fun ZoomablePage(
     val panels by produceState<List<RectF>>(emptyList(), bitmaps.firstOrNull(), single, rtl) {
         val bmp = bitmaps.firstOrNull()
         value = if (single && bmp != null && (ReaderPrefs.smartZoom || ReaderPrefs.panelMode || ReaderPrefs.showPanels))
-            withContext(Dispatchers.Default) { runCatching { PanelStore.panels(comicID, pages[0], rtl, bmp) }.getOrDefault(emptyList()) }
+            withContext(Dispatchers.Default) { runCatching { PanelStore.panels(comicID, pages[0], rtl, bmp, cropped) }.getOrDefault(emptyList()) }
         else emptyList()
     }
 
@@ -387,7 +439,7 @@ private fun ZoomablePage(
         val h0 = bmps.maxOf { it.height }.toFloat()
         val cw = bmps.sumOf { (it.width * h0 / it.height).toDouble() }.toFloat()
         val ch = h0
-        val fitScale = when (ReaderPrefs.fit) {
+        val fitScale = when (fit) {
             PageFit.WHOLE -> min(vw / cw, vh / ch)
             PageFit.WIDTH -> vw / cw
             PageFit.HEIGHT -> vh / ch
@@ -395,8 +447,8 @@ private fun ZoomablePage(
         val bw = cw * fitScale
         val bh = ch * fitScale
 
-        var scale by remember(pages, ReaderPrefs.fit) { mutableFloatStateOf(1f) }
-        var offset by remember(pages, ReaderPrefs.fit) { mutableStateOf(Offset(0f, max(0f, (bh - vh) / 2))) }
+        var scale by remember(pages, fit) { mutableFloatStateOf(1f) }
+        var offset by remember(pages, fit) { mutableStateOf(Offset(0f, max(0f, (bh - vh) / 2))) }
         var panelIndex by remember(pages) { mutableIntStateOf(-1) }
         val scope = rememberCoroutineScope()
 
@@ -663,7 +715,8 @@ private fun VerticalReader(loader: PageLoader, count: Int, list: androidx.compos
 }
 
 @Composable
-private fun TopControls(title: String, rotationLocked: Boolean, onClose: () -> Unit, onRotation: () -> Unit, onSettings: () -> Unit) {
+private fun TopControls(title: String, rotationLocked: Boolean, bookmarked: Boolean, onClose: () -> Unit, onRotation: () -> Unit,
+                        onSettings: () -> Unit, onBookmark: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
@@ -673,6 +726,9 @@ private fun TopControls(title: String, rotationLocked: Boolean, onClose: () -> U
         RoundButton(Icons.Filled.Close, "Cerrar", onClose)
         Text(title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
              modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+        RoundButton(if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                    if (bookmarked) "Sacar el marcador" else "Marcar esta página", onBookmark)
+        Spacer(Modifier.width(6.dp))
         RoundButton(if (rotationLocked) Icons.Filled.ScreenLockRotation else Icons.Filled.ScreenRotation,
                     if (rotationLocked) "Destrabar el giro" else "Trabar el giro", onRotation)
         Spacer(Modifier.width(6.dp))
@@ -722,7 +778,7 @@ private fun BottomControls(loader: PageLoader, count: Int, page: Int, rtl: Boole
                 colors = SliderDefaults.colors(thumbColor = AppColors.accent, activeTrackColor = AppColors.accent, inactiveTrackColor = Color.White.copy(alpha = 0.25f)),
                 modifier = Modifier.graphicsLayer { if (rtl) scaleX = -1f },
             )
-            LazyRow(state = thumbs, reverseLayout = rtl, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (ReaderPrefs.thumbnails) LazyRow(state = thumbs, reverseLayout = rtl, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(List(count) { it }) { _, i ->
                     val image by produceState(loader.cachedThumb(i), i) { value = loader.thumb(i) }
                     val selected = i == page
@@ -809,22 +865,70 @@ fun ReaderClock(modifier: Modifier) {
 /** Engranaje ⚙︎: opciones del lector. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReaderSettingsSheet(onDismiss: () -> Unit) {
+private fun ReaderSettingsSheet(comic: LocalComic, page: Int, onGo: (Int) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                      containerColor = AppColors.card) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp),
                verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Opciones del lector", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = AppColors.ink)
+            // Marcadores de este cómic.
+            SheetLabel("Marcadores")
+            if (comic.bookmarks.isEmpty()) {
+                Text("Tocá el marcador de arriba para guardar una página.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            } else comic.bookmarks.forEach { p ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onGo(p); onDismiss() }.padding(vertical = 6.dp)) {
+                    Icon(Icons.Filled.Bookmark, null, tint = AppColors.accent, modifier = Modifier.size(18.dp))
+                    Text("Página ${p + 1}", color = AppColors.ink, fontWeight = if (p == page) FontWeight.Bold else FontWeight.Normal,
+                         modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    IconButton(onClick = { Library.toggleBookmark(comic.id, p) }) { Icon(Icons.Filled.Close, "Sacar el marcador", tint = AppColors.ink2) }
+                }
+            }
+            // TPB: dónde empieza cada número.
+            comic.contents?.takeIf { it.isNotEmpty() }?.let { contents ->
+                SheetLabel("Números de este TPB")
+                Text("En la primera página de cada número, tocá \"Empieza acá\". Después, desde su ficha, \"Leer este número\" abre directo ahí.",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                contents.forEach { issue ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.weight(1f).let { m -> issue.startPage?.let { sp -> m.clickable { onGo(sp); onDismiss() } } ?: m }) {
+                            Text(issue.title, color = AppColors.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(issue.startPage?.let { "Empieza en la página ${it + 1} · tocá para ir" } ?: "Sin marcar",
+                                 color = AppColors.ink2, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(if (issue.startPage == page) "Quitar" else "Empieza acá", color = AppColors.accent, fontWeight = FontWeight.Bold,
+                             style = MaterialTheme.typography.labelLarge,
+                             modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                                 Library.setStartPage(comic.id, issue.cvID, if (issue.startPage == page) null else page)
+                             }.padding(horizontal = 10.dp, vertical = 8.dp))
+                    }
+                }
+            }
+            val profile = ReadingProfiles.profile(comic)
+            val series = ReadingProfiles.seriesName(comic)
             SheetLabel("Dirección")
-            ChoiceChips(ReadDirection.entries, ReaderPrefs.direction, { it.label }) { ReaderPrefs.changeDirection(it) }
+            ChoiceChips(ReadDirection.entries, ReadingProfiles.direction(comic), { it.label }) { ReadingProfiles.changeDirection(comic, it) }
+            if (ReadingProfiles.mangaApplies(comic)) {
+                Text("De derecha a izquierda porque es de una editorial de manga.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            }
             SheetLabel("Tamaño de página")
-            ChoiceChips(PageFit.entries, ReaderPrefs.fit, { it.label }) { ReaderPrefs.changeFit(it) }
+            ChoiceChips(PageFit.entries, ReadingProfiles.fit(comic), { it.label }) { ReadingProfiles.changeFit(comic, it) }
+            SheetSwitch("Recordar para «$series»", profile != null) { on ->
+                if (on) ReadingProfiles.remember(comic) else ReadingProfiles.forget(comic)
+            }
+            Text(if (profile != null) "La dirección y el tamaño que elijas quedan para todos los números de esta serie."
+                 else "Si lo prendés, esta serie se lee siempre así (las demás no cambian).",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            if (ReadingProfiles.isManga(comic)) {
+                SheetSwitch("Manga de derecha a izquierda automático", ReadingProfiles.autoManga) { ReadingProfiles.changeAutoManga(it) }
+            }
             SheetLabel("Viñetas")
             SheetSwitch("Doble toque: zoom a la viñeta", ReaderPrefs.smartZoom) { ReaderPrefs.changeSmartZoom(it) }
             SheetSwitch("Viñeta por viñeta (tocá los bordes)", ReaderPrefs.panelMode) { ReaderPrefs.changePanelMode(it) }
             SheetSwitch("Mostrar las viñetas encontradas", ReaderPrefs.showPanels) { ReaderPrefs.changeShowPanels(it) }
             SheetLabel("Lectura")
             SheetSwitch("Tocar los bordes para pasar", ReaderPrefs.tapEdges) { ReaderPrefs.changeTapEdges(it) }
+            SheetSwitch("Miniaturas abajo", ReaderPrefs.thumbnails) { ReaderPrefs.changeThumbnails(it) }
+            SheetSwitch("Recortar bordes blancos", ReaderPrefs.cropBorders) { ReaderPrefs.changeCropBorders(it) }
             SheetSwitch("Dos páginas con el teléfono de costado", ReaderPrefs.twoPages) { ReaderPrefs.changeTwoPages(it) }
             SheetSwitch("Pantalla siempre encendida", ReaderPrefs.keepScreenOn) { ReaderPrefs.changeKeepScreenOn(it) }
             SheetSwitch("Hora y batería", ReaderPrefs.clock) { ReaderPrefs.changeClock(it) }
