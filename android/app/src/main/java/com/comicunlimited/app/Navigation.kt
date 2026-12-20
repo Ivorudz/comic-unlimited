@@ -37,6 +37,10 @@ sealed interface Route {
     data class GuideBlock(val routeID: String, val blockID: Int, val path: String) : Route
     data class GuideSeries(val query: String, val year: Int, val title: String) : Route
     data object Appearance : Route
+    data object Friends : Route
+    data object CommunitySettings : Route
+    data object EditProfile : Route
+    data class FriendProfile(val userID: String) : Route
 }
 
 /** Hacia dónde ir: pestaña elegida, pantallas abiertas en cada pestaña, lector e importación. */
@@ -132,6 +136,10 @@ fun RouteScreen(route: Route) {
             is Route.GuideSeries -> GuideSeriesScreen(route.query, route.year, route.title)
             Route.Accounts -> { BackBar("Cuentas") { Nav.pop() }; AccountsScreen() }
             Route.Appearance -> { BackBar("Personalizar") { Nav.pop() }; AppearanceScreen() }
+            Route.Friends -> FriendsScreen()
+            Route.CommunitySettings -> CommunitySettingsScreen()
+            Route.EditProfile -> EditProfileScreen()
+            is Route.FriendProfile -> FriendProfileScreen(route.userID)
         }
     }
 }

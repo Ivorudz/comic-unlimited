@@ -168,6 +168,7 @@ fun SeriesScreen(id: Int, name: String) {
             }
         }
         item { RealLibraryControls(RealEntry.of(d)) }
+        item { ReviewSection(RealEntry.of(d)) }
         if (hasSummary(d.deck, d.description)) item { Box(Modifier.padding(top = 16.dp)) { ComicVineSummary(d.deck, d.description) } }
         section("Números")
         if (issues.isEmpty()) item { Text("Comic Vine no tiene números cargados para esta serie.", color = AppColors.ink2) }
@@ -227,6 +228,8 @@ private fun LazyListScope.issueContent(d: CVIssueDetail) {
     }
     item { RealLibraryControls(RealEntry.of(d)) }
     item { Box(Modifier.padding(top = 12.dp)) { AddToListButton(ListItem.from(d)) } }
+    item { MetronCommunityRating(d.id) }
+    item { ReviewSection(RealEntry.of(d)) }
     val credits = CVText.groupCredits(d.personCredits)
     if (credits.isNotEmpty()) {
         section("Autores")
@@ -595,6 +598,7 @@ fun MetronIssueScreen(metronID: Int) {
             }
         }
         item { RealLibraryControls(template) }
+        item { ReviewSection(template) }
         d.desc?.trim()?.takeIf { it.isNotEmpty() }?.let { desc ->
             section("De qué se trata")
             item { LongText(desc) }

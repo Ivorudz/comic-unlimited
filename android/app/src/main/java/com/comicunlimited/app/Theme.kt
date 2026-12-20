@@ -48,6 +48,8 @@ object AppColors {
     val chip @Composable @ReadOnlyComposable get() = current.chip
     val accent @Composable @ReadOnlyComposable get() = current.accent
     val onAccent @Composable @ReadOnlyComposable get() = current.onAccent
+    /** Rojo para "Borrar" y otras acciones que no se deshacen. */
+    val danger @Composable @ReadOnlyComposable get() = if (current.dark) Color(0xFFFF6B6B) else Color(0xFFD32F2F)
 }
 
 @Composable

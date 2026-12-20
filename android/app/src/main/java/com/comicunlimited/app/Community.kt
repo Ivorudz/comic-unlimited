@@ -1,0 +1,540 @@
+package com.comicunlimited.app
+
+import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.OffsetDateTime
+
+// Comunidad con amigos, como CommunityService.swift en el iPhone (la misma base de datos sirve para los dos).
+// - Base de datos gratuita (Supabase) que crea una sola persona. La dirección del proyecto y su clave pública
+//   se escriben en la app (o llegan con un código de invitación) y quedan solo en este teléfono.
+// - Cada persona entra con mail y contraseña y elige un nombre de usuario.
+// - Amigos: si vos agregás a alguien y esa persona te agrega a vos, ven sus comentarios y puntajes.
+// - Las reglas de privacidad están en la base de datos (CommunitySetup.SQL): cada uno escribe solo lo suyo
+//   y ve solo lo de sus amigos. Nunca se usa ni se pide la clave "service_role"/"secret".
+
+data class CommunityProfile(
+    val id: String,
+    val username: String,
+    val displayName: String? = null,
+    val bio: String? = null,
+    /** Un emoji como "foto" (si no hay, se usa la inicial). */
+    val avatar: String? = null,
+    val shareLists: Boolean? = null,
+    val readCount: Int? = null,
+) {
+    /** Nombre para mostrar: el elegido, o el @usuario. */
+    val name get() = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "@$username"
+    val initial get() = avatar?.takeIf { it.isNotEmpty() } ?: ((displayName?.firstOrNull() ?: username.firstOrNull() ?: '?').toString().uppercase())
+
+    fun toJson() = JSONObject().apply {
+        put("id", id); put("username", username)
+        displayName?.let { put("display_name", it) }; bio?.let { put("bio", it) }; avatar?.let { put("avatar", it) }
+        shareLists?.let { put("share_lists", it) }; readCount?.let { put("read_count", it) }
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject) = CommunityProfile(
+            id = o.optString("id"), username = o.optString("username"),
+            displayName = o.str("display_name"), bio = o.str("bio"), avatar = o.str("avatar"),
+            shareLists = if (o.has("share_lists") && !o.isNull("share_lists")) o.optBoolean("share_lists") else null,
+            readCount = o.int("read_count"),
+        )
+    }
+}
+
+/** Un comentario o puntaje (tuyo o de un amigo) guardado en la base de datos. */
+data class RemoteReview(
+    val userID: String, val comicKey: String, val cvID: Int?, val metronID: Int?, val kind: String?,
+    val title: String, val coverURL: String?, val rating: Int?, val thumbs: Int?, val comment: String?,
+    /** Lista ("quiero", "leyendo", "leido"), si comparte sus listas. */
+    val status: String?, val updatedAt: String?, val authorName: String?, val authorAvatar: String?,
+) {
+    val id get() = "$userID|$comicKey"
+    val username get() = authorName ?: "alguien"
+    val date: Long? get() = updatedAt?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+
+    companion object {
+        fun fromJson(o: JSONObject): RemoteReview {
+            val p = o.optJSONObject("profiles")
+            return RemoteReview(o.optString("user_id"), o.optString("comic_key"), o.int("cv_id"), o.int("metron_id"), o.str("kind"),
+                                o.optString("title"), o.str("cover_url"), o.int("rating"), o.int("thumbs"), o.str("comment"),
+                                o.str("status"), o.str("updated_at"), p?.str("username"), p?.str("avatar"))
+        }
+    }
+}
+
+class CommunityException(message: String, val server: Boolean = false, val code: Int = 0) : Exception(message)
+
+object Community {
+    private const val URL_KEY = "community.url"
+    private const val ANON_KEY = "community.key"
+    private const val SESSION_KEY = "community.session"
+    private const val PROFILE_KEY = "community.profile"
+    private const val V2_KEY = "community.v2"
+
+    private data class Session(var accessToken: String, var refreshToken: String, var expiresAt: Long, val userID: String, val email: String) {
+        fun toJson() = JSONObject().put("accessToken", accessToken).put("refreshToken", refreshToken)
+            .put("expiresAt", expiresAt).put("userID", userID).put("email", email)
+    }
+
+    var projectURL by mutableStateOf("")
+        private set
+    var apiKey by mutableStateOf("")
+        private set
+    private var session by mutableStateOf<Session?>(null)
+    var me by mutableStateOf<CommunityProfile?>(null)
+        private set
+    /** La base de datos tiene los datos de perfil y listas (texto de actualización de la 0.30 pegado). */
+    var hasProfileV2 by mutableStateOf(false)
+        private set
+    private var checkedV2 by mutableStateOf(false)
+    val needsDatabaseUpdate get() = isLoggedIn && me != null && checkedV2 && !hasProfileV2
+
+    /** Amigos (se agregaron los dos), pedidos que te llegaron y pedidos que mandaste. */
+    var friends by mutableStateOf<List<CommunityProfile>>(emptyList())
+        private set
+    var requests by mutableStateOf<List<CommunityProfile>>(emptyList())
+        private set
+    var pending by mutableStateOf<List<CommunityProfile>>(emptyList())
+        private set
+
+    val isConfigured get() = base != null && apiKey.isNotEmpty()
+    val isLoggedIn get() = session != null
+    /** Entraste pero todavía no elegiste nombre de usuario. */
+    val needsUsername get() = isLoggedIn && me == null
+    val email get() = session?.email ?: ""
+
+    private val base: String?
+        get() {
+            val text = projectURL.trim().trimEnd('/')
+            val uri = runCatching { URI(text) }.getOrNull() ?: return null
+            return if (uri.scheme == "https" && !uri.host.isNullOrEmpty()) text else null
+        }
+
+    private val refreshLock = Mutex()
+
+    fun init() {
+        val p = Settings.prefs
+        projectURL = p.getString(URL_KEY, "") ?: ""
+        apiKey = p.getString(ANON_KEY, "") ?: ""
+        hasProfileV2 = p.getBoolean(V2_KEY, false)
+        // La sesión va cifrada (es como una llave de tu cuenta).
+        session = p.getString(SESSION_KEY, null)?.let { SecretStore.decrypt(it) }?.let { text ->
+            runCatching {
+                val o = JSONObject(text)
+                Session(o.getString("accessToken"), o.getString("refreshToken"), o.getLong("expiresAt"), o.getString("userID"), o.optString("email"))
+            }.getOrNull()
+        }
+        me = p.getString(PROFILE_KEY, null)?.let { runCatching { CommunityProfile.fromJson(JSONObject(it)) }.getOrNull() }
+    }
+
+    // MARK: Configuración e invitaciones
+
+    fun configure(url: String, key: String) {
+        projectURL = url.trim()
+        apiKey = key.trim()
+        Settings.prefs.edit().putString(URL_KEY, projectURL).putString(ANON_KEY, apiKey).apply()
+        signOut()
+    }
+
+    /** Código para invitar amigos: lleva la dirección del proyecto y su clave pública (no tu contraseña). */
+    val inviteCode get() = "CU1-" + Base64.encodeToString("$projectURL\n$apiKey".toByteArray(), Base64.NO_WRAP)
+
+    /** Unirse con un código de invitación (el mismo del iPhone). Devuelve false si no es válido. */
+    fun join(code: String): Boolean {
+        val text = code.trim()
+        val start = text.indexOf("CU1-").takeIf { it >= 0 } ?: return false
+        val encoded = text.substring(start + 4).split(Regex("\\s+")).firstOrNull().orEmpty()
+        val decoded = runCatching { String(Base64.decode(encoded, Base64.DEFAULT)) }.getOrNull() ?: return false
+        val parts = decoded.split("\n")
+        if (parts.size != 2 || runCatching { URI(parts[0]).host }.getOrNull().isNullOrEmpty() || parts[1].isEmpty()) return false
+        configure(parts[0], parts[1])
+        return true
+    }
+
+    // MARK: Cuenta
+
+    suspend fun signUp(email: String, password: String, username: String) {
+        val name = username.lowercase().trim()
+        val r = auth("signup", JSONObject().put("email", email).put("password", password))
+        val s = makeSession(r, email)
+            ?: throw CommunityException("La cuenta se creó, pero Supabase pide confirmar el mail. En Supabase: Authentication → Sign In / Providers → Email → apagá \"Confirm email\" y volvé a entrar.")
+        store(s)
+        try {
+            createProfile(name)
+            loadMe()
+        } catch (e: Exception) {
+            signOut()
+            throw e
+        }
+        AppFiles.scope.launch { syncAfterLogin() }
+    }
+
+    suspend fun signIn(email: String, password: String) {
+        val r = try {
+            auth("token?grant_type=password", JSONObject().put("email", email).put("password", password))
+        } catch (e: CommunityException) {
+            if (e.server) throw CommunityException("El mail o la contraseña no son correctos.") else throw e
+        }
+        val s = makeSession(r, email) ?: throw CommunityException("El mail o la contraseña no son correctos.")
+        store(s)
+        loadMe()
+        AppFiles.scope.launch { syncAfterLogin() }
+    }
+
+    fun signOut() {
+        session = null
+        me = null
+        friends = emptyList(); requests = emptyList(); pending = emptyList()
+        Settings.prefs.edit().remove(SESSION_KEY).remove(PROFILE_KEY).apply()
+    }
+
+    suspend fun createProfile(username: String) {
+        val s = session ?: throw notLoggedIn()
+        val name = username.lowercase().trim()
+        try {
+            rest("POST", "profiles", JSONObject().put("id", s.userID).put("username", name), prefer = "return=minimal")
+        } catch (e: CommunityException) {
+            if (e.code == 409 || (e.message ?: "").contains("23505")) throw CommunityException("Ese nombre de usuario ya lo usa otra persona. Probá con otro.")
+            throw e
+        }
+        saveMe(CommunityProfile(s.userID, name))
+    }
+
+    private const val PROFILE_COLUMNS_V2 = "id,username,display_name,bio,avatar,share_lists,read_count"
+    private val profileColumns get() = if (hasProfileV2) PROFILE_COLUMNS_V2 else "id,username"
+
+    suspend fun loadMe() {
+        val s = session ?: return
+        // Primero con los datos nuevos del perfil; si la base de datos no los tiene, sin ellos.
+        try {
+            val list = restList("profiles?id=eq.${s.userID}&select=$PROFILE_COLUMNS_V2")
+            setV2(true)
+            list.firstOrNull()?.let { saveMe(CommunityProfile.fromJson(it)) }
+        } catch (e: CommunityException) {
+            if (!e.server) return
+            setV2(false)
+            runCatching { restList("profiles?id=eq.${s.userID}&select=id,username") }.getOrNull()
+                ?.firstOrNull()?.let { saveMe(CommunityProfile.fromJson(it)) }
+        }
+    }
+
+    private fun setV2(value: Boolean) {
+        hasProfileV2 = value
+        checkedV2 = true
+        Settings.prefs.edit().putBoolean(V2_KEY, value).apply()
+    }
+
+    /** Cambiar tu nombre, bio, emoji o si compartís tus listas. */
+    suspend fun updateProfile(displayName: String, bio: String, avatar: String, shareLists: Boolean) {
+        val s = session ?: throw notLoggedIn()
+        if (!hasProfileV2) throw notLoggedIn()
+        val sharingChanged = (me?.shareLists ?: true) != shareLists
+        rest("PATCH", "profiles?id=eq.${s.userID}", JSONObject()
+            .put("display_name", displayName.trim()).put("bio", bio.trim())
+            .put("avatar", avatar.trim().take(2)).put("share_lists", shareLists), prefer = "return=minimal")
+        loadMe()
+        if (sharingChanged) syncAfterLogin()
+    }
+
+    /** El perfil de un amigo. */
+    suspend fun profile(id: String): CommunityProfile? =
+        restList("profiles?id=eq.$id&select=$profileColumns").firstOrNull()?.let { CommunityProfile.fromJson(it) }
+
+    /** Todo lo de un amigo: comentarios, puntajes y (si las comparte) sus listas. */
+    suspend fun activity(userID: String): List<RemoteReview> =
+        restList("reviews?select=$reviewColumns&user_id=eq.$userID&order=updated_at.desc&limit=300").map { RemoteReview.fromJson(it) }
+
+    private fun saveMe(profile: CommunityProfile) {
+        me = profile
+        Settings.prefs.edit().putString(PROFILE_KEY, profile.toJson().toString()).apply()
+    }
+
+    private fun makeSession(r: JSONObject, email: String): Session? {
+        val token = r.str("access_token") ?: return null
+        val refresh = r.str("refresh_token") ?: return null
+        val user = r.optJSONObject("user") ?: return null
+        val expires = r.optDouble("expires_in", 3600.0).toLong()
+        return Session(token, refresh, System.currentTimeMillis() / 1000 + expires, user.optString("id"), user.str("email") ?: email)
+    }
+
+    private fun store(s: Session) {
+        session = s
+        Settings.prefs.edit().putString(SESSION_KEY, SecretStore.encrypt(s.toJson().toString())).apply()
+    }
+
+    /** La "llave" de la sesión dura una hora: antes de que venza se pide otra. */
+    private suspend fun refreshIfNeeded() = refreshLock.withLock {
+        val s = session ?: throw notLoggedIn()
+        if (System.currentTimeMillis() / 1000 <= s.expiresAt - 120) return@withLock
+        val r = auth("token?grant_type=refresh_token", JSONObject().put("refresh_token", s.refreshToken))
+        val token = r.str("access_token")
+        val refresh = r.str("refresh_token")
+        if (token == null || refresh == null) {
+            signOut()
+            throw notLoggedIn()
+        }
+        store(s.copy(accessToken = token, refreshToken = refresh,
+                     expiresAt = System.currentTimeMillis() / 1000 + r.optDouble("expires_in", 3600.0).toLong()))
+    }
+
+    // MARK: Amigos
+
+    suspend fun loadFriends() {
+        val s = session ?: return
+        val mine = s.userID
+        val follows = runCatching { restList("follows?select=follower,followee&or=(follower.eq.$mine,followee.eq.$mine)") }.getOrNull() ?: return
+        val iFollow = follows.filter { it.optString("follower") == mine }.map { it.optString("followee") }.toSet()
+        val followMe = follows.filter { it.optString("followee") == mine }.map { it.optString("follower") }.toSet()
+        val ids = iFollow + followMe
+        if (ids.isEmpty()) {
+            friends = emptyList(); requests = emptyList(); pending = emptyList()
+            return
+        }
+        val list = runCatching { restList("profiles?select=$profileColumns&id=in.(${ids.joinToString(",")})") }.getOrNull()
+            ?.map { CommunityProfile.fromJson(it) }?.sortedBy { it.username } ?: emptyList()
+        friends = list.filter { it.id in iFollow && it.id in followMe }
+        requests = list.filter { it.id in followMe && it.id !in iFollow }
+        pending = list.filter { it.id in iFollow && it.id !in followMe }
+    }
+
+    /** Agregar a alguien por su nombre de usuario. Devuelve su perfil, o null si no existe. */
+    suspend fun add(username: String): CommunityProfile? {
+        val name = username.lowercase().trim().trim('@')
+        val found = restList("profiles?select=id,username&username=eq.${enc(name)}").firstOrNull()?.let { CommunityProfile.fromJson(it) }
+        if (found == null || found.id == session?.userID) return null
+        follow(found)
+        return found
+    }
+
+    suspend fun follow(profile: CommunityProfile) {
+        val s = session ?: throw notLoggedIn()
+        rest("POST", "follows?on_conflict=follower,followee", JSONObject().put("follower", s.userID).put("followee", profile.id),
+             prefer = "resolution=ignore-duplicates,return=minimal")
+        loadFriends()
+    }
+
+    suspend fun remove(profile: CommunityProfile) {
+        val s = session ?: throw notLoggedIn()
+        rest("DELETE", "follows?follower=eq.${s.userID}&followee=eq.${profile.id}", prefer = "return=minimal")
+        loadFriends()
+    }
+
+    // MARK: Comentarios y puntajes
+
+    private val reviewColumns
+        get() = if (hasProfileV2) "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,status,updated_at,profiles(username,avatar)"
+                else "user_id,comic_key,cv_id,metron_id,kind,title,cover_url,rating,thumbs,comment,updated_at,profiles(username)"
+    /** Solo filas con comentario o puntaje (no las que son solo "está en su lista"). */
+    private const val ONLY_OPINIONS = "or=(comment.not.is.null,rating.not.is.null,thumbs.not.is.null)"
+
+    /** Lo último de tus amigos (la base de datos solo devuelve lo de tus amigos y lo tuyo). */
+    suspend fun feed(): List<RemoteReview> {
+        val s = session ?: throw notLoggedIn()
+        return restList("reviews?select=$reviewColumns&user_id=neq.${s.userID}&$ONLY_OPINIONS&order=updated_at.desc&limit=60")
+            .map { RemoteReview.fromJson(it) }
+    }
+
+    /** Lo que dijeron tus amigos de un cómic, serie o arco (por ejemplo "issue-123"). */
+    suspend fun reviews(comicKey: String): List<RemoteReview> {
+        val s = session ?: throw notLoggedIn()
+        return restList("reviews?select=$reviewColumns&comic_key=eq.${enc(comicKey)}&user_id=neq.${s.userID}&$ONLY_OPINIONS&order=updated_at.desc")
+            .map { RemoteReview.fromJson(it) }
+    }
+
+    /** Sube (o borra) tu comentario y puntaje de un cómic. */
+    suspend fun push(entry: RealEntry?, key: String) {
+        val s = session ?: return
+        if (me == null) return
+        runCatching {
+            if (entry != null && shouldShare(entry)) {
+                rest("POST", "reviews?on_conflict=user_id,comic_key", JSONArray().put(row(entry, s.userID)),
+                     prefer = "resolution=merge-duplicates,return=minimal")
+            } else {
+                rest("DELETE", "reviews?user_id=eq.${s.userID}&comic_key=eq.${enc(key)}", prefer = "return=minimal")
+            }
+        }
+    }
+
+    /** Al entrar: sube todos tus comentarios y puntajes, y carga tus amigos. */
+    suspend fun syncAfterLogin() {
+        val s = session ?: return
+        if (me == null) return
+        val entries = RealLibrary.entries.values.toList()
+        val rows = entries.filter { shouldShare(it) }.map { row(it, s.userID) }
+        if (rows.isNotEmpty()) runCatching {
+            rest("POST", "reviews?on_conflict=user_id,comic_key", JSONArray(rows), prefer = "resolution=merge-duplicates,return=minimal")
+        }
+        if (hasProfileV2) {
+            // Si dejaste de compartir tus listas, se borran las filas que eran solo "está en mi lista".
+            if (!sharesLists) runCatching {
+                rest("DELETE", "reviews?user_id=eq.${s.userID}&comment=is.null&rating=is.null&thumbs=is.null", prefer = "return=minimal")
+            }
+            // Cuántos leíste (para tu perfil).
+            val read = entries.count { it.status == ReadStatus.READ && it.isIssue }
+            runCatching { rest("PATCH", "profiles?id=eq.${s.userID}", JSONObject().put("read_count", read), prefer = "return=minimal") }
+        }
+        loadFriends()
+    }
+
+    private val sharesLists get() = hasProfileV2 && (me?.shareLists ?: true)
+
+    /** Qué se sube: lo que tiene comentario o puntaje y, si compartís tus listas, también lo que está en una lista. */
+    private fun shouldShare(e: RealEntry) = e.review != null || e.rating != null || e.thumbs != null || (sharesLists && e.status != null)
+
+    private fun row(e: RealEntry, user: String) = JSONObject().apply {
+        put("user_id", user)
+        put("comic_key", e.key)
+        put("kind", e.kind.raw)
+        put("title", e.title)
+        put("updated_at", Instant.ofEpochMilli(e.reviewDate ?: e.updated).toString())
+        if (e.id > 0) put("cv_id", e.id) else put("metron_id", -e.id)
+        // Lo que no tiene valor va vacío (null), para que también se borre allá.
+        put("cover_url", e.coverURL ?: JSONObject.NULL)
+        put("rating", e.rating ?: JSONObject.NULL)
+        put("thumbs", e.thumbs ?: JSONObject.NULL)
+        put("comment", e.review ?: JSONObject.NULL)
+        if (hasProfileV2) put("status", if (sharesLists) (e.status?.raw ?: JSONObject.NULL) else JSONObject.NULL)
+    }
+
+    // MARK: Pedidos a Supabase
+
+    private fun notLoggedIn() = CommunityException("Entrá con tu cuenta de la comunidad.")
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private suspend fun auth(path: String, body: JSONObject): JSONObject {
+        val b = base
+        if (b == null || !isConfigured) throw CommunityException("Falta configurar la comunidad (la dirección y la clave del proyecto).")
+        val text = send("POST", "$b/auth/v1/$path", mapOf("apikey" to apiKey), body.toString())
+        return runCatching { JSONObject(text) }.getOrNull() ?: JSONObject()
+    }
+
+    /** Pedido a las tablas. `path` es lo que va después de /rest/v1/. Devuelve el texto de la respuesta. */
+    private suspend fun rest(method: String, path: String, body: Any? = null, prefer: String? = null): String {
+        val b = base
+        if (b == null || !isConfigured) throw CommunityException("Falta configurar la comunidad (la dirección y la clave del proyecto).")
+        refreshIfNeeded()
+        val s = session ?: throw notLoggedIn()
+        val headers = mutableMapOf("apikey" to apiKey, "Authorization" to "Bearer ${s.accessToken}")
+        prefer?.let { headers["Prefer"] = it }
+        return send(method, "$b/rest/v1/$path", headers, body?.toString())
+    }
+
+    private suspend fun restList(path: String): List<JSONObject> {
+        val text = rest("GET", path)
+        return runCatching { JSONArray(text).objectList() }.getOrDefault(emptyList())
+    }
+
+    private suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?): String = withContext(Dispatchers.IO) {
+        val (code, text) = try {
+            Api.send(method, url, headers, body)
+        } catch (e: Exception) {
+            throw CommunityException("No se pudo conectar. (${e.message ?: e.javaClass.simpleName})")
+        }
+        if (code !in 200..299) throw CommunityException("La base de datos respondió con un error: código $code ${text.take(300)}", server = true, code = code)
+        text
+    }
+}
+
+/** El texto que arma la base de datos de la comunidad en Supabase (el mismo del iPhone, CommunitySetup.swift). */
+object CommunitySetup {
+    val SQL = """
+-- Cómic Unlimited: comunidad (pegar todo en Supabase → SQL Editor → Run)
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text unique not null check (username ~ '^[a-z0-9_]{3,24}${'$'}'),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.follows (
+  follower uuid not null references public.profiles(id) on delete cascade,
+  followee uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (follower, followee),
+  check (follower <> followee)
+);
+
+create table if not exists public.reviews (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  comic_key text not null,
+  cv_id integer,
+  metron_id integer,
+  kind text,
+  title text not null,
+  cover_url text,
+  rating integer check (rating between 1 and 5),
+  thumbs integer check (thumbs in (-1, 1, 2)),
+  comment text check (char_length(comment) <= 4000),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, comic_key)
+);
+
+create index if not exists reviews_comic_key on public.reviews (comic_key);
+create index if not exists reviews_updated on public.reviews (updated_at desc);
+
+alter table public.profiles enable row level security;
+alter table public.follows enable row level security;
+alter table public.reviews enable row level security;
+
+-- ¿Son amigos? (se agregaron los dos)
+create or replace function public.are_friends(a uuid, b uuid) returns boolean
+language sql stable security definer set search_path = public as ${'$'}${'$'}
+  select exists (select 1 from follows where follower = a and followee = b)
+     and exists (select 1 from follows where follower = b and followee = a);
+${'$'}${'$'};
+
+drop policy if exists "perfiles: ver" on public.profiles;
+drop policy if exists "perfiles: crear el mío" on public.profiles;
+drop policy if exists "perfiles: cambiar el mío" on public.profiles;
+create policy "perfiles: ver" on public.profiles for select to authenticated using (true);
+create policy "perfiles: crear el mío" on public.profiles for insert to authenticated with check (id = auth.uid());
+create policy "perfiles: cambiar el mío" on public.profiles for update to authenticated using (id = auth.uid());
+
+drop policy if exists "amigos: ver los míos" on public.follows;
+drop policy if exists "amigos: agregar" on public.follows;
+drop policy if exists "amigos: sacar" on public.follows;
+create policy "amigos: ver los míos" on public.follows for select to authenticated
+  using (follower = auth.uid() or followee = auth.uid());
+create policy "amigos: agregar" on public.follows for insert to authenticated with check (follower = auth.uid());
+create policy "amigos: sacar" on public.follows for delete to authenticated using (follower = auth.uid());
+
+drop policy if exists "comentarios: ver los míos y de amigos" on public.reviews;
+drop policy if exists "comentarios: escribir los míos" on public.reviews;
+drop policy if exists "comentarios: cambiar los míos" on public.reviews;
+drop policy if exists "comentarios: borrar los míos" on public.reviews;
+create policy "comentarios: ver los míos y de amigos" on public.reviews for select to authenticated
+  using (user_id = auth.uid() or public.are_friends(auth.uid(), user_id));
+create policy "comentarios: escribir los míos" on public.reviews for insert to authenticated with check (user_id = auth.uid());
+create policy "comentarios: cambiar los míos" on public.reviews for update to authenticated using (user_id = auth.uid());
+create policy "comentarios: borrar los míos" on public.reviews for delete to authenticated using (user_id = auth.uid());
+
+$UPDATE_V2_BODY
+""".trimStart()
+
+    /** Actualización de la 0.30 del iPhone, para quien ya armó la base de datos antes (no borra nada). */
+    val UPDATE_V2 = "-- Cómic Unlimited 0.30: pegar en Supabase → SQL Editor → Run (no borra nada)\n\n$UPDATE_V2_BODY"
+
+    private val UPDATE_V2_BODY get() = """
+-- 0.30: perfiles (nombre, bio, emoji, compartir listas, cuántos leíste) y listas compartidas
+alter table public.profiles add column if not exists display_name text check (char_length(display_name) <= 40);
+alter table public.profiles add column if not exists bio text check (char_length(bio) <= 200);
+alter table public.profiles add column if not exists avatar text check (char_length(avatar) <= 8);
+alter table public.profiles add column if not exists share_lists boolean not null default true;
+alter table public.profiles add column if not exists read_count integer not null default 0;
+alter table public.reviews add column if not exists status text check (status in ('quiero', 'leyendo', 'leido'));
+notify pgrst, 'reload schema';
+""".trimStart()
+}

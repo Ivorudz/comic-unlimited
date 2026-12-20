@@ -181,6 +181,8 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
 
     // Pantalla completa, pantalla encendida, giro y brillo; todo vuelve como estaba al cerrar.
     var rotationLocked by remember { mutableStateOf(false) }
+    // Si lo terminaste en esta lectura, al cerrar se marca como leído en tu colección de Metron.
+    var finishedHere by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
@@ -188,6 +190,8 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         onDispose {
+            val cv = Library.comic(comicID)?.cvIssueID
+            if (finishedHere && cv != null) AppFiles.scope.launch { MetronSync.markRead(cv) }
             controller?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -225,6 +229,7 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
     // Guarda la página y el tiempo por página.
     LaunchedEffect(currentPage) {
         Library.setPage(comicID, currentPage)
+        if (currentPage >= comic.pageCount - 1) finishedHere = true
         val start = System.currentTimeMillis()
         try {
             delay(Long.MAX_VALUE)
@@ -265,7 +270,7 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
         if (vertical) return@LaunchedEffect
         snapshotFlow { pager.settledPage }.collect { s ->
             val spread = spreads.getOrNull(s) ?: return@collect
-            if (spread.end) Library.setFinished(comicID, true) else currentPage = spread.pages.first()
+            if (spread.end) { Library.setFinished(comicID, true); finishedHere = true } else currentPage = spread.pages.first()
         }
     }
     LaunchedEffect(list, vertical) {
@@ -752,6 +757,8 @@ private fun EndPage(comic: LocalComic, onAgain: () -> Unit, onClose: () -> Unit,
                  modifier = Modifier.padding(bottom = 16.dp).clip(RoundedCornerShape(50)).background(Color(0xFFFFD400))
                      .padding(horizontal = 14.dp, vertical = 8.dp))
         }
+        // "¿Qué te pareció?": estrellas, manitos y comentario.
+        RateCard(RealEntry.of(comic), Modifier.widthIn(max = 420.dp).padding(bottom = 16.dp))
         if (next != null) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().widthIn(max = 360.dp)
                 .clip(RoundedCornerShape(16.dp)).background(AppColors.accent).clickable { onOpenNext(comic, next.first) }.padding(12.dp)) {

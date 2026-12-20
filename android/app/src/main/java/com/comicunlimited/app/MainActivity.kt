@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
         PanelStore.init(applicationContext)
         AppFiles.init(applicationContext)
         RealLibrary.init()
+        MetronSync.init()
+        Community.init()
         RemoteImages.init(applicationContext)
         PersonRoles.init(applicationContext)
         GuideRoutesStore.init(applicationContext)
@@ -209,19 +211,6 @@ private fun HomeScreen() {
         DiscoverModel.publisherCategories.forEach { CategorySection(it) }
         Text("Datos y portadas: Comic Vine y Metron. Las portadas pertenecen a sus editoriales.", color = AppColors.ink2,
              style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 24.dp))
-    }
-}
-
-/** Comunidad: por ahora, Próximos (lo que sale cada semana). Los amigos y comentarios llegan en la etapa 5. */
-@Composable
-private fun CommunityTab() {
-    BrowsingAs(null)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
-           verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BigTitle("Comunidad")
-        SettingsRow(Icons.Filled.CalendarMonth, "Próximos", "Lo que sale cada semana, para saber qué comprar") { Nav.push(Route.Upcoming) }
-        SectionTitle("Llega en la etapa 5")
-        Card { Text("Comentarios y puntajes con tus amigos.", color = AppColors.ink2) }
     }
 }
 

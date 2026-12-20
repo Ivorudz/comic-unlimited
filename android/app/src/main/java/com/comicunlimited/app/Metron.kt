@@ -1,6 +1,8 @@
 package com.comicunlimited.app
 
 import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -111,5 +113,78 @@ object Metron {
             },
             cvID = o.int("cv_id"), rating = rating, ratingCount = o.int("rating_count"),
         )
+    }
+}
+
+// MARK: - Metron: "leído" con tus estrellas, y promedio de la comunidad (como MetronSync en Reviews.swift)
+
+object MetronSync {
+    private const val KEY = "settings.metronSync"
+    /** Mandar a tu colección de Metron lo que terminás de leer (y tus estrellas). Prendido salvo que lo apagues. */
+    var enabled by androidx.compose.runtime.mutableStateOf(true)
+        private set
+
+    fun init() { enabled = Settings.prefs.getBoolean(KEY, true) }
+    fun changeEnabled(on: Boolean) { enabled = on; Settings.prefs.edit().putBoolean(KEY, on).apply() }
+
+    private val metronIDs = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    private val ratings = java.util.concurrent.ConcurrentHashMap<Int, Pair<Double, Int>>()
+
+    private fun auth(): String {
+        val login = "${Settings.metronUser}:${Settings.metronPassword}"
+        return "Basic " + Base64.encodeToString(login.toByteArray(), Base64.NO_WRAP)
+    }
+
+    /** El número de Metron que corresponde a un número de Comic Vine. */
+    suspend fun metronID(cv: Int): Int? {
+        metronIDs[cv]?.let { return it }
+        if (!Settings.hasMetron) return null
+        val page = runCatching { Metron.get("issue/", mapOf("cv_id" to "$cv")) }.getOrNull() ?: return null
+        val results = page.objects("results")
+        // Por las dudas: si Metron no entendió el filtro, devuelve muchísimos; solo sirve si es uno.
+        if ((page.int("count") ?: results.size) != 1) return null
+        val id = results.firstOrNull()?.int("id") ?: return null
+        metronIDs[cv] = id
+        return id
+    }
+
+    /** Marca como leído en tu colección de Metron (con tus estrellas, si pusiste). */
+    suspend fun markRead(cvID: Int) {
+        if (!enabled || !Settings.hasMetron) return
+        val issue = metronID(cvID) ?: return
+        val key = "issue-$cvID"
+        val body = JSONObject().put("issue_id", issue)
+        RealLibrary.entry(key)?.rating?.let { body.put("rating", it) }
+        val result = withContext(Dispatchers.IO) {
+            runCatching { Api.send("POST", Api.metron + "collection/scrobble/", mapOf("Authorization" to auth()), body.toString()) }.getOrNull()
+        } ?: return
+        if (result.first !in 200..299) return
+        val id = runCatching { JSONObject(result.second).int("id") }.getOrNull() ?: return
+        RealLibrary.setMetronCollectionID(id, key)
+    }
+
+    /** Cambiaste las estrellas de algo que ya está en tu colección de Metron. */
+    suspend fun updateRating(collectionID: Int, stars: Int) {
+        if (!enabled || !Settings.hasMetron) return
+        withContext(Dispatchers.IO) {
+            runCatching { Api.send("PATCH", Api.metron + "collection/$collectionID/", mapOf("Authorization" to auth()),
+                                   JSONObject().put("rating", stars).toString()) }
+        }
+    }
+
+    /** Promedio de la comunidad de Metron para un número de Comic Vine: (promedio, votos). */
+    suspend fun communityRating(cvID: Int): Pair<Double, Int>? {
+        ratings[cvID]?.let { return it }
+        val id = metronID(cvID) ?: return null
+        val detail = runCatching { Metron.issueDetail(id) }.getOrNull() ?: return null
+        val result = rating(detail) ?: return null
+        ratings[cvID] = result
+        return result
+    }
+
+    fun rating(d: MetronIssueDetail): Pair<Double, Int>? {
+        val average = d.rating?.toDoubleOrNull()?.takeIf { it > 0 } ?: return null
+        val count = d.ratingCount?.takeIf { it > 0 } ?: return null
+        return average to count
     }
 }

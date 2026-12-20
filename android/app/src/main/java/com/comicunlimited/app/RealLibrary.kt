@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -65,9 +66,15 @@ data class RealEntry(
     /** Manitos: -1 = 👎, 1 = 👍, 2 = 👍👍. */
     val thumbs: Int? = null,
     val updated: Long = System.currentTimeMillis(),
+    /** Tu comentario (y cuándo lo escribiste). */
+    val review: String? = null,
+    val reviewDate: Long? = null,
+    /** En qué ítem de tu colección de Metron quedó (para actualizar las estrellas allá). */
+    val metronCollectionID: Int? = null,
 ) {
     val key get() = "${kind.raw}-$id"
     val isIssue get() = kind == EntryKind.ISSUE
+    val isEmpty get() = status == null && rating == null && thumbs == null && review == null
 
     /** Cuánto pesa en las sugerencias de "Para vos". Negativo = no te gustó. */
     val weight: Double
@@ -87,6 +94,8 @@ data class RealEntry(
         put("characters", JSONArray(characters.map { JSONObject().put("id", it.id).put("name", it.name) }))
         status?.let { put("status", it.raw) }; rating?.let { put("rating", it) }; thumbs?.let { put("thumbs", it) }
         put("updated", updated)
+        review?.let { put("review", it) }; reviewDate?.let { put("reviewDate", it) }
+        metronCollectionID?.let { put("metronCollectionID", it) }
     }
 
     companion object {
@@ -98,6 +107,8 @@ data class RealEntry(
             series = o.optJSONObject("series")?.let { r -> r.int("id")?.let { NamedRef(it, r.optString("name")) } },
             writers = refs(o, "writers"), characters = refs(o, "characters"), status = ReadStatus.of(o.str("status")),
             rating = o.int("rating"), thumbs = o.int("thumbs"), updated = o.optLong("updated"),
+            review = o.str("review"), reviewDate = if (o.has("reviewDate")) o.optLong("reviewDate") else null,
+            metronCollectionID = o.int("metronCollectionID"),
         )
 
         fun of(d: CVIssueDetail) = RealEntry(
@@ -143,9 +154,15 @@ object RealLibrary {
 
     fun entry(key: String) = entries[key]
 
-    private fun save(entry: RealEntry) {
+    private fun save(entry: RealEntry, share: Boolean = true) {
         val e = entry.copy(updated = System.currentTimeMillis())
-        if (e.status == null && e.rating == null && e.thumbs == null) entries.remove(e.key) else entries[e.key] = e
+        if (e.isEmpty) entries.remove(e.key) else entries[e.key] = e
+        store()
+        // Si entraste a la comunidad, se sube (o se borra) allá.
+        if (share) AppFiles.scope.launch { Community.push(entries[e.key], e.key) }
+    }
+
+    private fun store() {
         Settings.prefs.edit().putString(KEY, JSONArray(entries.values.map { it.toJson() }).toString()).apply()
     }
 
@@ -155,11 +172,52 @@ object RealLibrary {
         save(e.copy(status = if (e.status == status) null else status))
     }
 
+    /** Guarda (o borra, si queda vacío) tu comentario. Comentar pasa a "Leído" si no estaba en ninguna lista. */
+    fun setReview(text: String?, template: RealEntry) {
+        val e = entries[template.key] ?: template
+        val clean = text?.trim().orEmpty()
+        val review = clean.ifEmpty { null }
+        save(e.copy(review = review, reviewDate = review?.let { System.currentTimeMillis() },
+                    status = if (review != null && e.status == null) ReadStatus.READ else e.status))
+    }
+
+    /** Tus comentarios, el más nuevo primero. */
+    val reviews: List<RealEntry>
+        get() = entries.values.filter { it.review != null }.sortedByDescending { it.reviewDate ?: 0 }
+
+    fun setMetronCollectionID(id: Int, key: String) {
+        val e = entries[key] ?: return
+        save(e.copy(metronCollectionID = id), share = false)
+    }
+
+    /** Portadas que faltan (por ejemplo, de comentarios viejos): se piden a Comic Vine de una sola vez. */
+    private var fillingCovers = false
+    suspend fun fillMissingCovers() {
+        if (fillingCovers || !Settings.hasComicVine) return
+        val ids = entries.values.filter { it.coverURL == null && it.id > 0 && it.isIssue }.map { it.id }
+        if (ids.isEmpty()) return
+        fillingCovers = true
+        try {
+            val found = runCatching { ComicVine.issues(ids.take(100)) }.getOrNull() ?: return
+            found.forEach { issue ->
+                val e = entries["issue-${issue.id}"] ?: return@forEach
+                val url = issue.image?.small ?: return@forEach
+                entries[e.key] = e.copy(coverURL = url)
+            }
+            store()
+        } finally {
+            fillingCovers = false
+        }
+    }
+
     /** Estrellas. Tocar la misma lo borra. Puntuar pasa a "Leído" si no estaba en ninguna lista. */
     fun setRating(rating: Int, template: RealEntry) {
         val e = entries[template.key] ?: template
         val r = if (e.rating == rating) null else rating
         save(e.copy(rating = r, status = if (r != null && e.status == null) ReadStatus.READ else e.status))
+        // Si ya está en tu colección de Metron, se actualizan ahí las estrellas.
+        val item = e.metronCollectionID
+        if (item != null && r != null) AppFiles.scope.launch { MetronSync.updateRating(item, r) }
     }
 
     fun setThumbs(value: Int, template: RealEntry) {

@@ -78,6 +78,7 @@ fun ProfileScreen() {
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             BigTitle("Perfil")
+            ProfileCommunityCard()
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val readIssues = entries.count { it.isIssue && it.status == ReadStatus.READ } +
                     Library.comics.count { it.finished && it.cvIssueID == null }
@@ -112,6 +113,9 @@ fun ProfileScreen() {
                 }
             }
         }
+        Column(Modifier.padding(horizontal = 18.dp)) {
+            MyReviews("Todavía no comentaste ningún cómic. Al terminar uno, aparece \"¿Qué te pareció?\".")
+        }
         Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionTitle("Configuración")
             SettingsRow(Icons.Filled.Key, "Cuentas", "Comic Vine, Metron y Marvel Comics") { Nav.push(Route.Accounts) }
@@ -122,6 +126,9 @@ fun ProfileScreen() {
                      style = MaterialTheme.typography.bodySmall)
                 SwitchLine("Mostrar en gris los números que te faltan", Settings.showMissing) { Settings.changeShowMissing(it) }
                 Text("En las carpetas de cada serie y en los arcos.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                SwitchLine("Mandar a Metron lo que leo", MetronSync.enabled) { MetronSync.changeEnabled(it) }
+                Text("Al terminar un cómic con ficha, se marca como leído en tu colección de Metron, con tus estrellas (necesita tu usuario de Metron).",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
             SettingsRow(Icons.Filled.WavingHand, "Ver la bienvenida otra vez") { Settings.setWelcome(false) }
             Text("Cómic Unlimited para Android · versión $version", color = AppColors.ink2,

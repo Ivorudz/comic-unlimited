@@ -129,7 +129,7 @@ object Api {
     /** Colección pública de listas .cbl: el índice (API de GitHub) y los archivos. */
     val cblTree get() = Settings.debugOverride("debug.cblTree") ?: "https://api.github.com/repos/DieselTech/CBL-ReadingLists/git/trees/main?recursive=1"
     val cblRaw get() = Settings.debugOverride("debug.cblRaw") ?: "https://raw.githubusercontent.com/DieselTech/CBL-ReadingLists/main/"
-    const val AGENT = "ComicUnlimited-Android/0.4 (app personal, uso no comercial)"
+    const val AGENT = "ComicUnlimited-Android/0.5 (app personal, uso no comercial)"
 
     fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
 
@@ -142,6 +142,32 @@ object Api {
         connection.setRequestProperty("Accept", "application/json")
         if (auth != null) connection.setRequestProperty("Authorization", auth)
         return try {
+            val code = connection.responseCode
+            val stream = if (code < 400) connection.inputStream else connection.errorStream
+            code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Un pedido con método (POST, PATCH, DELETE…), encabezados y cuerpo en JSON.
+     * Devuelve el código y el texto de la respuesta. (En Android, HttpURLConnection acepta PATCH.)
+     */
+    fun send(method: String, url: String, headers: Map<String, String>, body: String? = null): Pair<Int, String> {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 30_000
+        connection.requestMethod = method
+        connection.setRequestProperty("User-Agent", AGENT)
+        connection.setRequestProperty("Accept", "application/json")
+        headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+        return try {
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
             val code = connection.responseCode
             val stream = if (code < 400) connection.inputStream else connection.errorStream
             code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
