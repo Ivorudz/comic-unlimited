@@ -267,8 +267,9 @@ private fun LibraryAvailability(d: CVIssueDetail) {
                 Text(" En biblioteca", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             }
             AccentLink("Opciones del archivo") { Nav.push(Route.LocalDetail(mine.id)) }
-        } else if (Library.comics.any { it.cvIssueID == null }) {
-            SecondaryButton("¿Ya lo tenés? Elegí el archivo") { choosing = true }
+        } else {
+            DownloadFromSourcesButton(d.volume?.name ?: d.name ?: "", d.issueNumber)
+            if (Library.comics.any { it.cvIssueID == null }) SecondaryButton("¿Ya lo tenés? Elegí el archivo") { choosing = true }
         }
     }
     if (choosing) ChooseFileDialog(d) { choosing = false }

@@ -480,6 +480,7 @@ private fun ListRow(item: ListItem, position: Int, editing: Boolean, onUp: () ->
         editing -> null
         item.cvID != null -> { { Nav.push(Route.Issue(item.cvID, item.title)) } }
         comic != null -> { { Nav.showDetail(comic) } }
+        item.localID == null -> { { Nav.push(Route.FindInSources(item.series ?: item.title, item.number)) } }
         else -> null
     }
     Row(verticalAlignment = Alignment.CenterVertically,
@@ -493,7 +494,7 @@ private fun ListRow(item: ListItem, position: Int, editing: Boolean, onUp: () ->
             Text(item.title, color = if (comic != null) AppColors.ink else AppColors.ink2, fontWeight = FontWeight.SemiBold, maxLines = 2,
                  overflow = TextOverflow.Ellipsis)
             when {
-                comic == null -> Text(if (item.localID != null) "Ya no está en tu Biblioteca" else "Te falta",
+                comic == null -> Text(if (item.localID != null) "Ya no está en tu Biblioteca" else "Te falta · Descargar",
                                       color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 comic.finished -> Text("Leído ✓", color = AppColors.accent, style = MaterialTheme.typography.bodySmall)
                 comic.started -> Text("Página ${(comic.lastPage ?: 0) + 1} de ${comic.pageCount}", color = AppColors.ink2,

@@ -5,6 +5,12 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## Android 0.6 · Fuentes
+- **Fuentes** (Biblioteca → Fuentes), como en el iPhone: agregar catálogos de cómics con el link de un JSON (formato en FUENTES.md), ver sus cómics con buscador y descargarlos a la Biblioteca con avance (siguen bajando aunque cambies de pantalla). Avisa si hay una versión nueva de una fuente (mantener apretada para actualizarla o quitarla). La app no trae fuentes incluidas.
+- **Mi página WordPress** (en Fuentes): escribís la dirección de tu página, ves sus publicaciones (con buscador) y descargás sus archivos: links directos, Pixeldrain, Google Drive y Dropbox. Los demás links se abren en el navegador. Si en vez del cómic llega una página web, lo avisa con "Abrir en el navegador".
+- **Descargar**: en la ficha de un número que no tenés, en "Seguí por acá" de las rutas y en los que te faltan de Mis listas ("Te falta · Descargar"). Busca la serie y el número en tus catálogos y en tu página.
+- Lo descargado pasa por lo mismo que importar: paquetes con varios cómics, .cbr/.cb7/.cbt, repetidos y ficha de Comic Vine.
+
 ## Android 0.5.1 · Eras de las rutas
 - **Tocar una era** (el cartel de color del Camino o el título de la era en Bloques) abre su pantalla: cuánto leíste de lo esencial, su medalla, "Empezar la ruta desde esta era" y todas sus paradas.
 

@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -160,6 +161,7 @@ fun LibraryScreen() {
                      color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
                 PrimaryButton("Importar", onClick = importAction)
             }
+            Box(Modifier.padding(top = 10.dp)) { SourcesRow() }
             return@ComicGrid
         }
         val review = all.count { it.needsReview }
@@ -183,6 +185,7 @@ fun LibraryScreen() {
                 Nav.push(Route.WebShare)
             }
         }
+        Box(Modifier.padding(top = 10.dp)) { SourcesRow() }
         Spacer(Modifier.height(14.dp))
         ChoiceChips(LibraryMode.entries, mode, { it.label }) { mode = it }
         if (mode == LibraryMode.TODOS) {
@@ -456,5 +459,17 @@ fun SeriesFolderScreen(seriesID: Int?) {
             }
         }
         item { AttributionFooter(null) }
+    }
+}
+
+/** "Fuentes" en la Biblioteca: catálogos JSON y tu página WordPress (SourcesScreens.kt). */
+@Composable
+private fun SourcesRow() {
+    SourceStore.load()
+    WordPressSettings.load()
+    val count = SourceStore.sources.size + if (WordPressClient.normalized(WordPressSettings.site) != null) 1 else 0
+    SettingsRow(Icons.Filled.CloudDownload, "Fuentes",
+                when (count) { 0 -> "Catálogos de cómics para descargar"; 1 -> "1 fuente"; else -> "$count fuentes" }) {
+        Nav.push(Route.Sources)
     }
 }

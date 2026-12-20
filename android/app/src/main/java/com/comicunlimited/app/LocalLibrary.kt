@@ -245,6 +245,18 @@ object Library {
         ImportResult(added, duplicates, failed, addedIDs)
     }
 
+    /** Importa un archivo bajado de una fuente (Sources.kt). Mismo camino que importar: paquetes, conversión y repetidos. */
+    suspend fun importDownloaded(file: File): ImportResult = withContext(Dispatchers.IO) {
+        val added = mutableListOf<String>()
+        val duplicates = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        val addedIDs = mutableListOf<Pair<String, Int?>>()
+        val work = File(file.parentFile, "trabajo").apply { mkdirs() }
+        addFile(file, file.name, work, depth = 0, null, added, duplicates, failed, addedIDs)
+        work.deleteRecursively()
+        ImportResult(added, duplicates, failed, addedIDs)
+    }
+
     private suspend fun addFile(file: File, name: String, work: File, depth: Int, packYear: Int?,
                                 added: MutableList<String>, duplicates: MutableList<String>, failed: MutableList<String>,
                                 addedIDs: MutableList<Pair<String, Int?>>) {

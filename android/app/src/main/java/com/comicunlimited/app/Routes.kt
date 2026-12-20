@@ -589,8 +589,8 @@ private fun NextUpCard(route: RouteData, info: RouteInfo, block: RouteBlock, rea
                      style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (unread.size < block.count) Text("Te faltan ${unread.size} de ${block.count}", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    Pill(if (mine != null) "Leer #${item.number}" else "Ver la ficha", info.color, Color.White) {
-                        if (mine != null) Nav.read(mine) else Nav.push(Route.Issue(item.cvID, CVText.issueTitle(route.series[item.series].name, item.number)))
+                    Pill(if (mine != null) "Leer #${item.number}" else "Descargar", info.color, Color.White) {
+                        if (mine != null) Nav.read(mine) else Nav.push(Route.FindInSources(route.series[item.series].name, item.number))
                     }
                     Pill("Ya lo leí", AppColors.chip, AppColors.ink, onClick = onToggle)
                 }

@@ -42,6 +42,12 @@ sealed interface Route {
     data object CommunitySettings : Route
     data object EditProfile : Route
     data object WebShare : Route
+    data object Sources : Route
+    data class Source(val url: String) : Route
+    /** "Descargar" de una ficha: busca serie y número en tus fuentes. */
+    data class FindInSources(val series: String, val number: String?) : Route
+    data object WordPress : Route
+    data class WordPressPost(val post: WPPost) : Route
     data class FriendProfile(val userID: String) : Route
 }
 
@@ -143,6 +149,11 @@ fun RouteScreen(route: Route) {
             Route.Appearance -> { BackBar("Personalizar") { Nav.pop() }; AppearanceScreen() }
             Route.Friends -> FriendsScreen()
             Route.WebShare -> WebShareScreen()
+            Route.Sources -> SourcesScreen()
+            is Route.Source -> SourceDetailScreen(route.url)
+            is Route.FindInSources -> FindInSourcesScreen(route.series, route.number)
+            Route.WordPress -> WordPressScreen()
+            is Route.WordPressPost -> WordPressPostScreen(route.post)
             Route.CommunitySettings -> CommunitySettingsScreen()
             Route.EditProfile -> EditProfileScreen()
             is Route.FriendProfile -> FriendProfileScreen(route.userID)
