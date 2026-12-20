@@ -131,8 +131,12 @@ object GuideRoutesStore {
             result += RouteBlock(cIndices.first(), route.series[cSeries], cIndices, cExtra, cEvent,
                                  route.items[cIndices.first()].number, route.items[cIndices.last()].number)
         }
+        // Una parada no cruza de una era a otra (en Esencial, sin los extras del medio, la misma serie
+        // quedaba pegada a la de la era anterior y sus números aparecían antes del cartel de la era).
+        val eraStarts = route.stages.map { it.i }.toHashSet()
         for (index in maxOf(from, 0) until route.items.size) {
             val item = route.items[index]
+            if (index in eraStarts) close().also { cIndices = ArrayList() }
             if (path == RoutePath.ESSENTIAL && item.isExtra) continue
             val extra = path != RoutePath.ESSENTIAL && item.isExtra
             if (cIndices.isNotEmpty() && cSeries == item.series && cExtra == extra) {

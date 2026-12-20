@@ -5,6 +5,9 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## Android 0.6.1 · Rutas: cada era empieza con sus cómics
+- En el camino Esencial, los primeros números de una era quedaban pegados a la parada anterior (por ejemplo, Avengers #500–503 aparecían antes del cartel "Marvel Disassembled" y la era empezaba en New Avengers). Ahora una parada nunca cruza de una era a otra.
+
 ## Android 0.6 · Fuentes
 - **Fuentes** (Biblioteca → Fuentes), como en el iPhone: agregar catálogos de cómics con el link de un JSON (formato en FUENTES.md), ver sus cómics con buscador y descargarlos a la Biblioteca con avance (siguen bajando aunque cambies de pantalla). Avisa si hay una versión nueva de una fuente (mantener apretada para actualizarla o quitarla). La app no trae fuentes incluidas.
 - **Mi página WordPress** (en Fuentes): escribís la dirección de tu página, ves sus publicaciones (con buscador) y descargás sus archivos: links directos, Pixeldrain, Google Drive y Dropbox. Los demás links se abren en el navegador. Si en vez del cómic llega una página web, lo avisa con "Abrir en el navegador".
