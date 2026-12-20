@@ -172,7 +172,66 @@ final class SocialStore {
 
     private init() {}
 
+    // MARK: Novedades (0.56): aviso al abrir la app y número en la pestaña Comunidad
+
+    /// Texto del aviso de arriba ("@ana te respondió · 1 recomendación nueva"), o nil.
+    var newsBanner: String?
+    private static let repliesSeenKey = "community.repliesSeen"
+    /// Cambia cuando marcás las respuestas como vistas (para que se actualice el número).
+    private var repliesSeenStamp = 0
+
+    /// Respuestas que todavía no viste en la pestaña Comunidad.
+    var newReplies: [ReplyItem] {
+        _ = repliesSeenStamp
+        let seen = UserDefaults.standard.double(forKey: community.scoped(Self.repliesSeenKey))
+        return repliesToMe.filter { ($0.date?.timeIntervalSince1970 ?? 0) > seen }
+    }
+
+    /// El número rojo de la pestaña Comunidad.
+    var badgeCount: Int {
+        guard community.isLoggedIn, community.me != nil else { return 0 }
+        return community.requests.count + (community.social ? unseenRecommendations + newReplies.count : 0)
+    }
+
+    /// Al abrir la app (o volver a ella): ¿hay algo nuevo?
+    func checkNews() async {
+        guard community.isLoggedIn, community.me != nil else { return }
+        await community.loadFriends()
+        if community.social {
+            await loadRecommendations()
+            await loadRepliesToMe()
+        }
+        var parts: [String] = []
+        let replies = newReplies
+        if replies.count == 1, let first = replies.first {
+            parts.append("@\(first.username) te respondió")
+        } else if replies.count > 1 {
+            parts.append("\(replies.count) respuestas nuevas")
+        }
+        let recs = recommendations.filter { $0.seen != true }
+        if recs.count == 1, let first = recs.first {
+            parts.append("@\(first.username) te recomendó \(first.title)")
+        } else if recs.count > 1 {
+            parts.append("\(recs.count) recomendaciones nuevas")
+        }
+        let requests = community.requests
+        if requests.count == 1, let first = requests.first {
+            parts.append("@\(first.username) te quiere agregar")
+        } else if requests.count > 1 {
+            parts.append("\(requests.count) pedidos de amistad")
+        }
+        newsBanner = parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Ya viste la pestaña Comunidad: las respuestas dejan de contar como nuevas.
+    func markRepliesSeen() {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: community.scoped(Self.repliesSeenKey))
+        repliesSeenStamp += 1
+        newsBanner = nil
+    }
+
     func reset() {
+        newsBanner = nil
         reactions = [:]
         replyCounts = [:]
         revealed = []
@@ -262,7 +321,8 @@ final class SocialStore {
     static let replyColumns = "id,review_user,comic_key,author,body,spoiler,created_at,who:profiles!replies_author_fkey(username,avatar)"
 
     func replies(user: String, comicKey: String) async throws -> [ReplyItem] {
-        try await community.rest("GET", "replies?select=\(Self.replyColumns)&review_user=eq.\(user)&comic_key=eq.\(Self.encode(comicKey))&order=created_at.asc&limit=300") ?? []
+        let list: [ReplyItem] = try await community.rest("GET", "replies?select=\(Self.replyColumns)&review_user=eq.\(user)&comic_key=eq.\(Self.encode(comicKey))&order=created_at.asc&limit=300") ?? []
+        return list.filter { !community.isMuted($0.author) }
     }
 
     func reply(_ text: String, spoiler: Bool, user: String, comicKey: String) async throws {
@@ -285,7 +345,8 @@ final class SocialStore {
     /// Lo que te respondieron a tus comentarios.
     func loadRepliesToMe() async {
         guard community.social, let me = myID else { return }
-        repliesToMe = (try? await community.rest("GET", "replies?select=\(Self.replyColumns)&review_user=eq.\(me)&author=neq.\(me)&order=created_at.desc&limit=20")) ?? []
+        let list: [ReplyItem] = (try? await community.rest("GET", "replies?select=\(Self.replyColumns)&review_user=eq.\(me)&author=neq.\(me)&order=created_at.desc&limit=20")) ?? []
+        repliesToMe = list.filter { !community.isMuted($0.author) }
     }
 
     // MARK: Recomendaciones
@@ -296,7 +357,8 @@ final class SocialStore {
 
     func loadRecommendations() async {
         guard community.social, let me = myID else { return }
-        recommendations = (try? await community.rest("GET", "recommendations?select=\(Self.recommendationColumns)&to_user=eq.\(me)&order=created_at.desc&limit=30")) ?? []
+        let list: [Recommendation] = (try? await community.rest("GET", "recommendations?select=\(Self.recommendationColumns)&to_user=eq.\(me)&order=created_at.desc&limit=30")) ?? []
+        recommendations = list.filter { !community.isMuted($0.fromUser) }
     }
 
     func recommend(_ entry: RealLibrary.Entry, to friends: [String], note: String) async throws {
@@ -335,7 +397,8 @@ final class SocialStore {
 
     func loadActivity() async {
         guard community.social, let me = myID else { return }
-        activity = (try? await community.rest("GET", "activity?select=\(Self.activityColumns)&user_id=neq.\(me)&order=created_at.desc&limit=40")) ?? []
+        let list: [ActivityItem] = (try? await community.rest("GET", "activity?select=\(Self.activityColumns)&user_id=neq.\(me)&order=created_at.desc&limit=40")) ?? []
+        activity = list.filter { !community.isMuted($0.userId) }
     }
 
     /// Empezaste o terminaste un número: lo ven tus amigos (si compartís tus listas). Una sola vez por número.

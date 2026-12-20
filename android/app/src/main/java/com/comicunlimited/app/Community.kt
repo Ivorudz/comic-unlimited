@@ -99,6 +99,8 @@ object Community {
     private const val PROFILE_KEY = "community.profile"
     private const val V2_KEY = "community.v2"
     private const val V3_KEY = "community.v3"
+    private const val V4_KEY = "community.v4"
+    private const val MUTED_KEY = "community.muted"
 
     var spaces by mutableStateOf<List<CommunitySpace>>(emptyList())
         private set
@@ -134,7 +136,14 @@ object Community {
     var hasV3 by mutableStateOf(false)
         private set
     private var checkedV3 by mutableStateOf(false)
-    val needsDatabaseUpdate get() = isLoggedIn && me != null && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3))
+    /** La base de datos tiene lo de la 0.10 (borrar tu cuenta desde la app). */
+    var hasV4 by mutableStateOf(false)
+        private set
+    private var checkedV4 by mutableStateOf(false)
+    /** Personas silenciadas en esta comunidad (solo en este teléfono): código → @usuario. */
+    var muted by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    val needsDatabaseUpdate get() = isLoggedIn && me != null && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4))
     /** Se puede usar lo nuevo de la 0.8. */
     val social get() = isLoggedIn && me != null && hasV3
     val myID: String? get() = session?.userID
@@ -200,8 +209,14 @@ object Community {
         apiKey = activeSpace?.key ?: ""
         hasProfileV2 = p.getBoolean(scoped(V2_KEY), false)
         hasV3 = p.getBoolean(scoped(V3_KEY), false)
+        hasV4 = p.getBoolean(scoped(V4_KEY), false)
+        muted = runCatching {
+            val o = JSONObject(p.getString(scoped(MUTED_KEY), "{}") ?: "{}")
+            o.keys().asSequence().associateWith { o.optString(it) }
+        }.getOrDefault(emptyMap())
         checkedV2 = false
         checkedV3 = false
+        checkedV4 = false
         // La sesión va cifrada (es como una llave de tu cuenta).
         session = readSession(activeID)
         me = readProfile(activeID)
@@ -370,6 +385,124 @@ object Community {
         } catch (e: CommunityException) {
             if (e.server) setV3(false)
         }
+        // ¿Y lo de la 0.10?
+        try {
+            rest("POST", "rpc/cu_schema", JSONObject())
+            setV4(true)
+        } catch (e: CommunityException) {
+            if (e.server) setV4(false)
+        }
+    }
+
+    private fun setV4(value: Boolean) {
+        hasV4 = value
+        checkedV4 = true
+        Settings.prefs.edit().putBoolean(scoped(V4_KEY), value).apply()
+    }
+
+    // MARK: Contraseña, nombre de usuario y borrar la cuenta (0.10)
+
+    const val NEEDS_UPDATE = "Para esto, quien creó la comunidad tiene que pegar el texto de actualización en Supabase (el aviso \"Falta actualizar la base de datos\")."
+
+    /** Cambiar la contraseña: primero se prueba la de ahora. */
+    suspend fun changePassword(current: String, new: String) {
+        val s = session ?: throw notLoggedIn()
+        val r = try {
+            auth("token?grant_type=password", JSONObject().put("email", s.email).put("password", current))
+        } catch (e: CommunityException) {
+            if (e.server) throw CommunityException("La contraseña de ahora no es correcta.") else throw e
+        }
+        store(makeSession(r, s.email) ?: throw CommunityException("La contraseña de ahora no es correcta."))
+        setPassword(new)
+    }
+
+    private suspend fun setPassword(password: String) {
+        val b = base ?: throw notLoggedIn()
+        val s = session ?: throw notLoggedIn()
+        try {
+            send("PUT", "$b/auth/v1/user", mapOf("apikey" to apiKey, "Authorization" to "Bearer ${s.accessToken}"),
+                 JSONObject().put("password", password).toString())
+        } catch (e: CommunityException) {
+            val why = e.message ?: ""
+            if (why.contains("same_password") || why.contains("different from the old", ignoreCase = true))
+                throw CommunityException("La contraseña nueva tiene que ser distinta de la de ahora.")
+            if (why.contains("weak_password") || why.contains("at least", ignoreCase = true))
+                throw CommunityException("La contraseña nueva es muy corta o muy fácil. Usá 6 o más letras y números.")
+            throw e
+        }
+    }
+
+    /** "Me olvidé la contraseña": Supabase manda un mail con un código. */
+    suspend fun sendRecovery(email: String) {
+        try {
+            auth("recover", JSONObject().put("email", email.trim()))
+        } catch (e: CommunityException) {
+            val why = e.message ?: ""
+            if (e.code == 429 || why.contains("rate limit", ignoreCase = true))
+                throw CommunityException("Se pidieron muchos mails seguidos. Esperá una hora y probá de nuevo.")
+            if (why.contains("not authorized", ignoreCase = true) || why.contains("not_authorized"))
+                throw CommunityException("Supabase todavía no manda mails a cualquier dirección. Quien creó la comunidad tiene que configurar un servicio de mail (en Supabase: Authentication → Emails → SMTP Settings).")
+            throw e
+        }
+    }
+
+    /** Con el código del mail: entra a la cuenta y pone la contraseña nueva. */
+    suspend fun recover(email: String, code: String, newPassword: String) {
+        val mail = email.trim()
+        val bad = "El código no es correcto o ya venció. Pedí otro mail y usá el código más nuevo."
+        val r = try {
+            auth("verify", JSONObject().put("type", "recovery").put("email", mail).put("token", code.trim()))
+        } catch (e: CommunityException) {
+            if (e.server) throw CommunityException(bad) else throw e
+        }
+        store(makeSession(r, mail) ?: throw CommunityException(bad))
+        setPassword(newPassword)
+        loadMe()
+        AppFiles.scope.launch { syncAfterLogin() }
+    }
+
+    suspend fun changeUsername(username: String) {
+        val s = session ?: throw notLoggedIn()
+        val name = username.lowercase().trim()
+        try {
+            rest("PATCH", "profiles?id=eq.${s.userID}", JSONObject().put("username", name), prefer = "return=minimal")
+        } catch (e: CommunityException) {
+            if (e.code == 409 || (e.message ?: "").contains("23505")) throw CommunityException("Ese nombre de usuario ya lo usa otra persona. Probá con otro.")
+            throw e
+        }
+        me?.let { saveMe(it.copy(username = name)) }
+        loadMe()
+    }
+
+    /** Borra tu cuenta y todo lo tuyo de esta comunidad. No se puede deshacer. */
+    suspend fun deleteAccount() {
+        if (!hasV4) throw CommunityException(NEEDS_UPDATE)
+        rest("POST", "rpc/delete_me", JSONObject())
+        val edit = Settings.prefs.edit()
+        listOf("community.activityPosted", "community.routeProgress", "community.clubProgress", "community.repliesSeen", MUTED_KEY)
+            .forEach { edit.remove(scoped(it)) }
+        edit.apply()
+        muted = emptyMap()
+        signOut()
+    }
+
+    // MARK: Silenciar y bloquear (solo en este teléfono)
+
+    fun isMuted(id: String) = muted.containsKey(id)
+
+    private fun saveMuted() {
+        Settings.prefs.edit().putString(scoped(MUTED_KEY), JSONObject(muted).toString()).apply()
+    }
+
+    /** Dejás de ver sus cosas, pero siguen siendo amigos. */
+    fun mute(profile: CommunityProfile) { muted = muted + (profile.id to profile.username); saveMuted() }
+
+    fun unmute(id: String) { muted = muted - id; saveMuted() }
+
+    /** Bloquear: deja de ser tu amigo (no ve más lo tuyo), lo silenciás y no te aparecen sus pedidos. */
+    suspend fun block(profile: CommunityProfile) {
+        mute(profile)
+        remove(profile)
     }
 
     private fun setV3(value: Boolean) {
@@ -453,7 +586,7 @@ object Community {
         val list = runCatching { restList("profiles?select=$profileColumns&id=in.(${ids.joinToString(",")})") }.getOrNull()
             ?.map { CommunityProfile.fromJson(it) }?.sortedBy { it.username } ?: emptyList()
         friends = list.filter { it.id in iFollow && it.id in followMe }
-        requests = list.filter { it.id in followMe && it.id !in iFollow }
+        requests = list.filter { it.id in followMe && it.id !in iFollow && !isMuted(it.id) }
         pending = list.filter { it.id in iFollow && it.id !in followMe }
     }
 
@@ -492,14 +625,14 @@ object Community {
     suspend fun feed(): List<RemoteReview> {
         val s = session ?: throw notLoggedIn()
         return restList("reviews?select=$reviewColumns&user_id=neq.${s.userID}&$ONLY_OPINIONS&order=updated_at.desc&limit=60")
-            .map { RemoteReview.fromJson(it) }
+            .map { RemoteReview.fromJson(it) }.filter { !isMuted(it.userID) }
     }
 
     /** Lo que dijeron tus amigos de un cómic, serie o arco (por ejemplo "issue-123"). */
     suspend fun reviews(comicKey: String): List<RemoteReview> {
         val s = session ?: throw notLoggedIn()
         return restList("reviews?select=$reviewColumns&comic_key=eq.${enc(comicKey)}&user_id=neq.${s.userID}&$ONLY_OPINIONS&order=updated_at.desc")
-            .map { RemoteReview.fromJson(it) }
+            .map { RemoteReview.fromJson(it) }.filter { !isMuted(it.userID) }
     }
 
     /** Comentarios de varias personas sobre varios cómics (por ejemplo, los miembros de un club). Solo los de tus amigos. */
@@ -507,7 +640,7 @@ object Community {
         val safe = keys.filter { k -> k.isNotEmpty() && k.all { it.isLetterOrDigit() || it == '-' } }.take(150)
         if (users.isEmpty() || safe.isEmpty()) return emptyList()
         return restList("reviews?select=$reviewColumns&user_id=in.(${users.joinToString(",")})&comic_key=in.(${safe.joinToString(",")})&comment=not.is.null&order=updated_at.desc&limit=100")
-            .map { RemoteReview.fromJson(it) }
+            .map { RemoteReview.fromJson(it) }.filter { !isMuted(it.userID) }
     }
 
     /** Sube (o borra) tu comentario y puntaje de un cómic. */
@@ -718,14 +851,32 @@ create policy "comentarios: cambiar los míos" on public.reviews for update to a
 create policy "comentarios: borrar los míos" on public.reviews for delete to authenticated using (user_id = auth.uid());
 
 $UPDATE_V2_BODY
-$V3_BODY""".trimStart()
+$V3_BODY
+$V4_BODY""".trimStart()
 
     /** Actualización de la 0.30 del iPhone, para quien ya armó la base de datos antes (no borra nada). */
     val UPDATE_V2 = "-- Cómic Unlimited 0.30: pegar en Supabase → SQL Editor → Run (no borra nada)\n\n$UPDATE_V2_BODY"
 
     /** Actualización de la 0.8 de Android (0.54 del iPhone), para quien ya armó la base de datos antes (no borra nada).
      *  Trae también la de la 0.30, por si faltaba. */
-    val UPDATE_V3 get() = "-- Cómic Unlimited 0.54 (Android 0.8): pegar en Supabase → SQL Editor → Run (no borra nada)\n\n$UPDATE_V2_BODY\n$V3_BODY"
+    val UPDATE_V3 get() = "-- Cómic Unlimited 0.56 (Android 0.10): pegar en Supabase → SQL Editor → Run (no borra nada)\n\n$UPDATE_V2_BODY\n$V3_BODY\n$V4_BODY"
+
+    /** Lo nuevo de la 0.56 del iPhone (Android 0.10): cada persona puede borrar su propia cuenta (y todo lo suyo, en cascada).
+     *  `cu_schema` solo sirve para que la app sepa que este texto ya se pegó. */
+    private val V4_BODY get() = """
+
+-- 0.56: borrar tu cuenta desde la app (solo la tuya: usa auth.uid())
+create or replace function public.delete_me() returns void
+language sql security definer set search_path = public, auth as ${'$'}${'$'}
+  delete from auth.users where id = auth.uid();
+${'$'}${'$'};
+revoke all on function public.delete_me() from public, anon;
+grant execute on function public.delete_me() to authenticated;
+create or replace function public.cu_schema() returns integer
+language sql stable as ${'$'}${'$'} select 4 ${'$'}${'$'};
+grant execute on function public.cu_schema() to authenticated;
+notify pgrst, 'reload schema';
+""".trimEnd() + "\n"
 
     /** Lo nuevo: respuestas, reacciones, spoilers, recomendaciones, actividad, clubes de lectura y rutas entre amigos.
      *  Todo se ve solo entre amigos mutuos; los clubes, solo sus miembros; cada uno escribe solo lo suyo. */

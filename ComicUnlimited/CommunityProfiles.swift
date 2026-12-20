@@ -42,7 +42,7 @@ struct DatabaseUpdateBanner: View {
             Label("Falta actualizar la base de datos", systemImage: "arrow.triangle.2.circlepath")
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(Theme.ink)
-            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura y rutas entre amigos: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.")
+            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura, rutas entre amigos y poder borrar tu cuenta: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.")
                 .font(.caption)
                 .foregroundStyle(Theme.ink2)
             HStack {
@@ -102,6 +102,8 @@ struct FriendProfileView: View {
     @State private var tab = 0
     @State private var loading = true
     @State private var errorText: String?
+    @State private var confirmingBlock = false
+    @Environment(\.dismiss) private var dismiss
     private var community: Community { Community.shared }
 
     private var opinions: [RemoteReview] {
@@ -124,6 +126,13 @@ struct FriendProfileView: View {
                     }
                 }
                 .padding(.top, 10)
+
+                if community.isMuted(userID) {
+                    Label("Silenciado: no ves sus cosas en Comunidad.", systemImage: "speaker.slash")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.ink2)
+                        .padding(.top, 10)
+                }
 
                 if let bio = profile?.bio, !bio.isEmpty {
                     Text(bio)
@@ -173,6 +182,35 @@ struct FriendProfileView: View {
         .navigationTitle(profile?.name ?? "Perfil")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if let profile, profile.id != community.session?.userID {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if community.isMuted(profile.id) {
+                            Button("Dejar de silenciar", systemImage: "speaker.wave.2") { community.unmute(profile.id) }
+                        } else {
+                            Button("Silenciar", systemImage: "speaker.slash") { community.mute(profile) }
+                        }
+                        Button("Bloquear", systemImage: "hand.raised", role: .destructive) { confirmingBlock = true }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Más opciones")
+                }
+            }
+        }
+        .confirmationDialog("¿Bloquear a @\(profile?.username ?? "")?", isPresented: $confirmingBlock, titleVisibility: .visible) {
+            Button("Bloquear", role: .destructive) {
+                guard let profile else { return }
+                Task {
+                    try? await community.block(profile)
+                    dismiss()
+                }
+            }
+        } message: {
+            Text("Deja de ser tu amigo: no ve más tus comentarios ni listas, y no te aparecen sus cosas ni sus pedidos. Se deshace en ⚙︎ → Silenciados.")
+        }
         .refreshable { await load() }
         .task { if profile == nil { await load() } }
     }

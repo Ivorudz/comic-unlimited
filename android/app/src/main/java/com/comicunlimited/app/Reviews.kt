@@ -71,6 +71,10 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.text.style.TextOverflow
@@ -349,6 +353,7 @@ fun CommunityTab() {
         RealLibrary.fillMissingCovers()
         CommunityFeed.load()
     }
+    LaunchedEffect(Unit) { Social.markRepliesSeen() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 18.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BigTitle("Comunidad", Modifier.weight(1f))
@@ -507,6 +512,7 @@ private fun CommunitySetupCard() {
                           colors = fieldColors(), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
         Card {
             Text("¿Te invitaron? Pegá el código", color = AppColors.ink, fontWeight = FontWeight.Bold)
+            PasteInviteButton { code = it }
             OutlinedTextField(code, { code = it }, placeholder = { Text("CU1-…") }, colors = fieldColors(), shape = RoundedCornerShape(12.dp),
                               textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                               modifier = Modifier.fillMaxWidth())
@@ -590,6 +596,7 @@ private fun CommunityLoginCard() {
         error?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.bodyMedium) }
         Text("Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).", color = AppColors.ink2,
              style = MaterialTheme.typography.bodySmall)
+        if (!creating) AccentLink("Me olvidé la contraseña") { Nav.push(Route.ForgotPassword(email)) }
         AccentLink("Cambiar el código de invitación") {
             // Saca esta comunidad (todavía sin cuenta) y vuelve a la pantalla del código.
             Community.removeActiveSpace()
@@ -641,7 +648,7 @@ fun DatabaseUpdateBanner() {
                 Icon(Icons.Filled.Sync, contentDescription = null, tint = AppColors.ink, modifier = Modifier.size(18.dp))
                 Text("  Falta actualizar la base de datos", color = AppColors.ink, fontWeight = FontWeight.Bold)
             }
-            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura y rutas entre amigos: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.",
+            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura, rutas entre amigos y poder borrar tu cuenta: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.",
                  color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             PrimaryButton(if (copied) "¡Copiado!" else "Copiar el texto") { clipboard.setText(AnnotatedString(CommunitySetup.UPDATE_V3)); copied = true }
             if (!ref.isNullOrEmpty()) AccentLink("Abrir SQL Editor") { runCatching { uri.openUri("https://supabase.com/dashboard/project/$ref/sql/new") } }
@@ -727,6 +734,8 @@ fun FriendsScreen() {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteText())
                 runCatching { context.startActivity(Intent.createChooser(send, "Invitar a un amigo")) }
             }
+            Spacer(Modifier.size(8.dp))
+            SecondaryButton("Mostrar código QR", Icons.Filled.QrCode) { Nav.push(Route.InviteQR) }
             Text("Le manda el código para unirse a tu comunidad y cómo instalar la app. El código no incluye ninguna contraseña.",
                  color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
@@ -736,7 +745,7 @@ fun FriendsScreen() {
 private fun inviteText() = """
 ¡Sumate a mi comunidad de Cómic Unlimited! Mi usuario es @${Community.me?.username ?: ""}.
 1) Instalá la app. En Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk — en iPhone: https://github.com/ivorudz/comic-unlimited/releases/latest (se abre con LiveContainer).
-2) En la pestaña Comunidad, pegá este código y tocá "Unirme":
+2) Copiá este código. En la app, pestaña Comunidad, tocá "Pegar" y "Unirme":
 ${Community.inviteCode}
 3) Creá tu cuenta y agregame.
 """.trim()
@@ -783,6 +792,12 @@ fun CommunitySettingsScreen() {
             Card {
                 Text("@${Community.me?.username ?: ""}", color = AppColors.ink, fontWeight = FontWeight.Bold)
                 Text(Community.email, color = AppColors.ink2)
+                AccentLink("Cambiar el nombre de usuario", Icons.Filled.Edit) { Nav.push(Route.ChangeUsername) }
+                AccentLink("Cambiar la contraseña", Icons.Filled.Key) { Nav.push(Route.ChangePassword) }
+                AccentLink("Silenciados" + if (Community.muted.isNotEmpty()) " (${Community.muted.size})" else "", Icons.AutoMirrored.Filled.VolumeOff) {
+                    Nav.push(Route.MutedPeople)
+                }
+                AccentLink("Mostrar código QR para invitar", Icons.Filled.QrCode) { Nav.push(Route.InviteQR) }
                 SecondaryButton("Salir de tu cuenta") { Community.signOut(); Nav.pop() }
             }
             SectionTitle("Tus comunidades")
@@ -809,6 +824,12 @@ fun CommunitySettingsScreen() {
             SecondaryButton("Quitar esta comunidad del teléfono") { confirmReset = true }
             Text("Cierra tu sesión y borra del teléfono la dirección y la clave de esta comunidad. No borra nada de la base de datos.",
                  color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            if (Community.isLoggedIn) {
+                Spacer(Modifier.size(8.dp))
+                TextButton(onClick = { Nav.push(Route.DeleteAccount) }) {
+                    Text("Borrar mi cuenta", color = AppColors.danger, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
     if (confirmReset) AlertDialog(
@@ -844,13 +865,28 @@ fun FriendProfileScreen(userID: String) {
     }
     val opinions = activity.filter { it.comment != null || it.rating != null || it.thumbs != null }
     fun list(status: String) = activity.filter { it.status == status }
+    var menu by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<String?>(null) }   // "mute" o "block"
+    val scope = rememberCoroutineScope()
+    val isMe = userID == Community.me?.id
     Page(profile?.name ?: "Perfil") {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
                 AvatarView(profile, 64.dp)
-                Column(Modifier.padding(start = 14.dp)) {
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(profile?.name ?: "", color = AppColors.ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
                     if (!profile?.displayName.isNullOrBlank()) Text("@${profile?.username}", color = AppColors.ink2)
+                    if (Community.isMuted(userID)) Text("🔇 Silenciado", color = AppColors.ink2, fontWeight = FontWeight.SemiBold,
+                                                        style = MaterialTheme.typography.bodySmall)
+                }
+                if (profile != null && !isMe) Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Más opciones", tint = AppColors.ink2) }
+                    DropdownMenu(menu, { menu = false }) {
+                        if (Community.isMuted(userID)) DropdownMenuItem(text = { Text("Dejar de silenciar") }, onClick = {
+                            menu = false; Community.unmute(userID)
+                        }) else DropdownMenuItem(text = { Text("Silenciar") }, onClick = { menu = false; confirm = "mute" })
+                        DropdownMenuItem(text = { Text("Bloquear", color = AppColors.danger) }, onClick = { menu = false; confirm = "block" })
+                    }
                 }
             }
             profile?.bio?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.ink, modifier = Modifier.padding(top = 10.dp)) }
@@ -876,6 +912,22 @@ fun FriendProfileScreen(userID: String) {
                 items.forEach { r -> item(key = r.id) { RemoteReviewRow(r) } }
             }
         }
+    }
+    val who = profile
+    if (confirm != null && who != null) {
+        val blocking = confirm == "block"
+        AlertDialog(
+            onDismissRequest = { confirm = null }, containerColor = AppColors.card,
+            title = { Text(if (blocking) "¿Bloquear a @${who.username}?" else "¿Silenciar a @${who.username}?", color = AppColors.ink) },
+            text = { Text(if (blocking) "Deja de ser tu amigo (no ve más lo tuyo), no ves sus cosas y no te aparecen sus pedidos. No se le avisa."
+                          else "Dejás de ver sus comentarios, respuestas, recomendaciones y actividad. Siguen siendo amigos y no se le avisa.",
+                          color = AppColors.ink2) },
+            confirmButton = { TextButton(onClick = {
+                confirm = null
+                if (blocking) scope.launch { runCatching { Community.block(who) }; Nav.pop() } else Community.mute(who)
+            }) { Text(if (blocking) "Bloquear" else "Silenciar", color = AppColors.danger) } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancelar", color = AppColors.ink2) } },
+        )
     }
 }
 

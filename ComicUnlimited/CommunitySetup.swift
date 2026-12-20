@@ -86,7 +86,7 @@ enum CommunitySetup {
     alter table public.profiles add column if not exists read_count integer not null default 0;
     alter table public.reviews add column if not exists status text check (status in ('quiero', 'leyendo', 'leido'));
 
-    """ + v3
+    """ + v3 + v4
 
     /// Actualización de la 0.30, para quien ya armó la base de datos antes (no borra nada).
     static let updateV2 = """
@@ -105,7 +105,7 @@ enum CommunitySetup {
     /// Actualización de la 0.54 para quien ya armó la base de datos antes (no borra nada).
     /// Trae también la de la 0.30, por si faltaba.
     static let updateV3 = """
-    -- Cómic Unlimited 0.54: pegar en Supabase → SQL Editor → Run (no borra nada)
+    -- Cómic Unlimited 0.56: pegar en Supabase → SQL Editor → Run (no borra nada)
 
     -- 0.30: perfiles (nombre, bio, emoji, compartir listas, cuántos leíste) y listas compartidas
     alter table public.profiles add column if not exists display_name text check (char_length(display_name) <= 40);
@@ -115,7 +115,7 @@ enum CommunitySetup {
     alter table public.profiles add column if not exists read_count integer not null default 0;
     alter table public.reviews add column if not exists status text check (status in ('quiero', 'leyendo', 'leido'));
 
-    """ + v3
+    """ + v3 + v4
 
     /// Lo nuevo de la 0.54: respuestas, reacciones, spoilers, recomendaciones, actividad, clubes de lectura y rutas.
     /// Privacidad: todo se ve solo entre amigos mutuos; los clubes, solo sus miembros; las recomendaciones, quien
@@ -296,6 +296,23 @@ enum CommunitySetup {
     create policy "rutas: escribir" on public.route_progress for insert to authenticated with check (user_id = auth.uid());
     create policy "rutas: cambiar" on public.route_progress for update to authenticated
       using (user_id = auth.uid()) with check (user_id = auth.uid());
+    notify pgrst, 'reload schema';
+    """
+
+    /// Lo nuevo de la 0.56: cada persona puede borrar su propia cuenta (y todo lo suyo, en cascada).
+    /// `cu_schema` solo sirve para que la app sepa que este texto ya se pegó.
+    static let v4 = """
+
+    -- 0.56: borrar tu cuenta desde la app (solo la tuya: usa auth.uid())
+    create or replace function public.delete_me() returns void
+    language sql security definer set search_path = public, auth as $$
+      delete from auth.users where id = auth.uid();
+    $$;
+    revoke all on function public.delete_me() from public, anon;
+    grant execute on function public.delete_me() to authenticated;
+    create or replace function public.cu_schema() returns integer
+    language sql stable as $$ select 4 $$;
+    grant execute on function public.cu_schema() to authenticated;
     notify pgrst, 'reload schema';
     """
 }

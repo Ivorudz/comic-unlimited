@@ -211,6 +211,20 @@ struct FloatingTabBar: View {
                         Image(systemName: selected ? item.selectedIcon : item.icon)
                             .font(.system(size: 19, weight: .semibold))
                             .frame(height: 22)
+                            .overlay(alignment: .topTrailing) {
+                                // Novedades de la comunidad.
+                                let count = item.tab == .community ? SocialStore.shared.badgeCount : 0
+                                if count > 0 {
+                                    Text(count > 9 ? "9+" : "\(count)")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 4)
+                                        .frame(minWidth: 16, minHeight: 16)
+                                        .background(Color.red, in: Capsule())
+                                        .offset(x: 10, y: -6)
+                                        .accessibilityLabel("\(count) novedades")
+                                }
+                            }
                         Text(item.title)
                             .font(.system(size: 10, weight: .semibold))
                             .lineLimit(1)

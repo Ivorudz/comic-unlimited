@@ -41,6 +41,12 @@ sealed interface Route {
     data object Friends : Route
     data object CommunitySettings : Route
     data object EditProfile : Route
+    data class ForgotPassword(val email: String) : Route
+    data object ChangePassword : Route
+    data object ChangeUsername : Route
+    data object DeleteAccount : Route
+    data object MutedPeople : Route
+    data object InviteQR : Route
     data object WebShare : Route
     data object Sources : Route
     data class Source(val url: String) : Route
@@ -164,6 +170,12 @@ fun RouteScreen(route: Route) {
             is Route.WordPressPost -> WordPressPostScreen(route.post)
             Route.CommunitySettings -> CommunitySettingsScreen()
             Route.EditProfile -> EditProfileScreen()
+            is Route.ForgotPassword -> ForgotPasswordScreen(route.email)
+            Route.ChangePassword -> ChangePasswordScreen()
+            Route.ChangeUsername -> ChangeUsernameScreen()
+            Route.DeleteAccount -> DeleteAccountScreen()
+            Route.MutedPeople -> MutedPeopleScreen()
+            Route.InviteQR -> InviteQRScreen()
             is Route.FriendProfile -> FriendProfileScreen(route.userID)
             is Route.Club -> ClubScreen(route.id)
             is Route.TPBEditor -> TPBEditorScreen(route.comicID)

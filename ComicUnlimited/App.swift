@@ -56,6 +56,7 @@ struct RootView: View {
     @State private var tab: AppTab = .home
     /// false = se muestra la bienvenida (la primera vez, o desde Perfil → Configuración).
     @AppStorage(WelcomeGuide.doneKey) private var welcomeDone = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $tab) {
@@ -77,6 +78,7 @@ struct RootView: View {
             .toolbar(AppearanceSettings.floatingTabBar ? .hidden : .automatic, for: .tabBar)
             CommunityView()
                 .tabItem { Label("Comunidad", systemImage: "bubble.left") }
+                .badge(SocialStore.shared.badgeCount)
                 .tag(AppTab.community)
                 .toolbar(AppearanceSettings.floatingTabBar ? .hidden : .automatic, for: .tabBar)
             ProfileView()
@@ -91,6 +93,28 @@ struct RootView: View {
                 FloatingTabBar(selection: $tab)
             }
         }
+        // Novedades de la comunidad (aviso arriba al abrir la app).
+        .overlay(alignment: .top) {
+            if let news = SocialStore.shared.newsBanner, tab != .community {
+                CommunityNewsBanner(text: news) {
+                    tab = .community
+                    SocialStore.shared.newsBanner = nil
+                } onClose: {
+                    SocialStore.shared.newsBanner = nil
+                }
+                .padding(.top, 4)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .task(id: news) {
+                    try? await Task.sleep(for: .seconds(8))
+                    withAnimation { SocialStore.shared.newsBanner = nil }
+                }
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: SocialStore.shared.newsBanner)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await SocialStore.shared.checkNews() } }
+        }
+        .task { await SocialStore.shared.checkNews() }
         .tint(Theme.magenta)
         // Modo claro u oscuro elegido en Personalizar (Automático = el del iPhone).
         .preferredColorScheme(AppearanceSettings.shared.scheme.colorScheme)

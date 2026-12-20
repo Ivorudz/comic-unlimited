@@ -67,6 +67,13 @@ enum CommunityError: LocalizedError {
     case usernameTaken
     case badLogin
     case badKey
+    case wrongPassword
+    case samePassword
+    case weakPassword
+    case badCode
+    case tooManyMails
+    case mailNotAllowed
+    case needsUpdate
     case server(String)
     case network(String)
 
@@ -80,6 +87,15 @@ enum CommunityError: LocalizedError {
         case .badLogin: return "El mail o la contraseña no son correctos."
         case .badKey:
             return "La clave de la comunidad no es válida. Tocá \"Cambiar el código de invitación\" y pegá el código de nuevo, entero (copialo con el botón desde el teléfono de quien te invitó)."
+        case .wrongPassword: return "La contraseña de ahora no es correcta."
+        case .samePassword: return "La contraseña nueva tiene que ser distinta de la de ahora."
+        case .weakPassword: return "La contraseña nueva es muy corta o muy fácil. Usá 6 o más letras y números."
+        case .badCode: return "El código no es correcto o ya venció. Pedí otro mail y usá el código más nuevo."
+        case .tooManyMails: return "Se pidieron muchos mails seguidos. Esperá una hora y probá de nuevo."
+        case .mailNotAllowed:
+            return "Supabase todavía no manda mails a cualquier dirección. Quien creó la comunidad tiene que configurar un servicio de mail (en Supabase: Authentication → Emails → SMTP Settings)."
+        case .needsUpdate:
+            return "Para esto, quien creó la comunidad tiene que pegar el texto de actualización en Supabase (el aviso \"Falta actualizar la base de datos\")."
         case .server(let why): return "La base de datos respondió con un error: \(why)"
         case .network(let why): return "No se pudo conectar. (\(why))"
         }
@@ -132,6 +148,11 @@ final class Community {
     /// La base de datos tiene lo de la 0.54 (respuestas, reacciones, recomendaciones, actividad, clubes y rutas).
     private(set) var hasV3 = false
     private(set) var checkedV3 = false
+    /// La base de datos tiene lo de la 0.56 (borrar tu cuenta desde la app).
+    private(set) var hasV4 = false
+    private(set) var checkedV4 = false
+    /// Personas silenciadas en esta comunidad (solo en este iPhone): código → @usuario.
+    private(set) var muted: [String: String] = [:]
 
     var activeSpace: Space? { spaces.first { $0.id == activeID } }
     var activeName: String { activeSpace?.name ?? "Comunidad" }
@@ -141,7 +162,7 @@ final class Community {
     nonisolated static func scoped(_ base: String, _ id: String) -> String { id == legacyID ? base : base + "." + id }
     nonisolated static func sessionAccount(_ id: String) -> String { id == legacyID ? "session" : "session-" + id }
     var needsDatabaseUpdate: Bool {
-        isLoggedIn && me != nil && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3))
+        isLoggedIn && me != nil && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4))
     }
     /// Se puede usar lo nuevo de la 0.54.
     var social: Bool { isLoggedIn && me != nil && hasV3 }
@@ -186,8 +207,11 @@ final class Community {
         me = defaults.data(forKey: scoped(Self.profileKey)).flatMap { try? JSONDecoder().decode(CommunityProfile.self, from: $0) }
         hasProfileV2 = defaults.bool(forKey: scoped("community.v2"))
         hasV3 = defaults.bool(forKey: scoped("community.v3"))
+        hasV4 = defaults.bool(forKey: scoped("community.v4"))
+        muted = defaults.dictionary(forKey: scoped(Self.mutedKey)) as? [String: String] ?? [:]
         checkedV2 = false
         checkedV3 = false
+        checkedV4 = false
         friends = []
         requests = []
         pending = []
@@ -381,6 +405,137 @@ final class Community {
         } catch CommunityError.server {
             setV3(false)
         } catch {}
+        // ¿Y lo de la 0.56?
+        do {
+            try await rest("POST", "rpc/cu_schema", body: [String: String]())
+            setV4(true)
+        } catch CommunityError.server {
+            setV4(false)
+        } catch {}
+    }
+
+    private func setV4(_ value: Bool) {
+        hasV4 = value
+        checkedV4 = true
+        UserDefaults.standard.set(value, forKey: scoped("community.v4"))
+    }
+
+    // MARK: Contraseña, nombre de usuario y borrar la cuenta (0.56)
+
+    /// Cambiar la contraseña: primero se prueba la de ahora.
+    func changePassword(current: String, new: String) async throws {
+        guard let s = session else { throw CommunityError.notLoggedIn }
+        let r: AuthResponse
+        do {
+            r = try await auth("token?grant_type=password", ["email": s.email, "password": current])
+        } catch CommunityError.server {
+            throw CommunityError.wrongPassword
+        }
+        guard let fresh = makeSession(r, email: s.email) else { throw CommunityError.wrongPassword }
+        store(fresh)
+        try await setPassword(new)
+    }
+
+    private func setPassword(_ password: String) async throws {
+        guard let base, let s = session, let url = URL(string: base.absoluteString + "/auth/v1/user") else {
+            throw CommunityError.notLoggedIn
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["password": password])
+        request.setValue(apiKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(s.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        do {
+            _ = try await send(request)
+        } catch CommunityError.server(let why) {
+            if why.contains("same_password") || why.localizedCaseInsensitiveContains("different from the old") {
+                throw CommunityError.samePassword
+            }
+            if why.contains("weak_password") || why.localizedCaseInsensitiveContains("at least") { throw CommunityError.weakPassword }
+            throw CommunityError.server(why)
+        }
+    }
+
+    /// "Me olvidé la contraseña": Supabase manda un mail con un código.
+    func sendRecovery(email: String) async throws {
+        do {
+            let _: EmptyResponse = try await auth("recover", ["email": email.trimmingCharacters(in: .whitespaces)])
+        } catch CommunityError.server(let why) {
+            if why.contains("429") || why.localizedCaseInsensitiveContains("rate limit") { throw CommunityError.tooManyMails }
+            if why.localizedCaseInsensitiveContains("not authorized") || why.contains("not_authorized") {
+                throw CommunityError.mailNotAllowed
+            }
+            throw CommunityError.server(why)
+        }
+    }
+
+    /// Con el código del mail: entra a la cuenta y pone la contraseña nueva.
+    func recover(email: String, code: String, newPassword: String) async throws {
+        let mail = email.trimmingCharacters(in: .whitespaces)
+        let r: AuthResponse
+        do {
+            r = try await auth("verify", ["type": "recovery", "email": mail,
+                                          "token": code.trimmingCharacters(in: .whitespacesAndNewlines)])
+        } catch CommunityError.server {
+            throw CommunityError.badCode
+        }
+        guard let s = makeSession(r, email: mail) else { throw CommunityError.badCode }
+        store(s)
+        try await setPassword(newPassword)
+        await loadMe()
+        Task { await syncAfterLogin() }
+    }
+
+    func changeUsername(_ username: String) async throws {
+        guard let s = session else { throw CommunityError.notLoggedIn }
+        let name = username.lowercased().trimmingCharacters(in: .whitespaces)
+        do {
+            try await rest("PATCH", "profiles?id=eq.\(s.userID)", body: ["username": name], prefer: "return=minimal")
+        } catch CommunityError.server(let why) where why.contains("409") || why.contains("23505") {
+            throw CommunityError.usernameTaken
+        }
+        if var updated = me, updated.id == s.userID {
+            updated = CommunityProfile(id: updated.id, username: name, displayName: updated.displayName, bio: updated.bio,
+                                       avatar: updated.avatar, shareLists: updated.shareLists, readCount: updated.readCount)
+            setMe(updated)
+        }
+        await loadMe()
+    }
+
+    /// Borra tu cuenta y todo lo tuyo de esta comunidad (comentarios, amigos, clubes que creaste…). No se puede deshacer.
+    func deleteAccount() async throws {
+        guard hasV4 else { throw CommunityError.needsUpdate }
+        try await rest("POST", "rpc/delete_me", body: [String: String]())
+        for key in ["community.activityPosted", "community.routeProgress", "community.clubProgress",
+                    "community.repliesSeen", Self.mutedKey] {
+            UserDefaults.standard.removeObject(forKey: scoped(key))
+        }
+        muted = [:]
+        signOut()
+    }
+
+    // MARK: Silenciar y bloquear (solo en este iPhone)
+
+    private static let mutedKey = "community.muted"
+
+    func isMuted(_ id: String) -> Bool { muted[id] != nil }
+
+    /// Dejás de ver sus cosas, pero siguen siendo amigos.
+    func mute(_ profile: CommunityProfile) {
+        muted[profile.id] = profile.username
+        UserDefaults.standard.set(muted, forKey: scoped(Self.mutedKey))
+    }
+
+    func unmute(_ id: String) {
+        muted[id] = nil
+        UserDefaults.standard.set(muted, forKey: scoped(Self.mutedKey))
+    }
+
+    /// Bloquear: deja de ser tu amigo (no ve más lo tuyo), lo silenciás y no te aparecen sus pedidos.
+    func block(_ profile: CommunityProfile) async throws {
+        mute(profile)
+        try await remove(profile)
     }
 
     private func setV3(_ value: Bool) {
@@ -478,7 +633,7 @@ final class Community {
         let list: [CommunityProfile] = (try? await rest("GET", "profiles?select=\(profileColumns)&id=in.(\(ids.joined(separator: ",")))")) ?? []
         let sorted = list.sorted { $0.username < $1.username }
         friends = sorted.filter { iFollow.contains($0.id) && followMe.contains($0.id) }
-        requests = sorted.filter { followMe.contains($0.id) && !iFollow.contains($0.id) }
+        requests = sorted.filter { followMe.contains($0.id) && !iFollow.contains($0.id) && !isMuted($0.id) }
         pending = sorted.filter { iFollow.contains($0.id) && !followMe.contains($0.id) }
     }
 
@@ -521,14 +676,16 @@ final class Community {
     /// Lo último de tus amigos (la base de datos solo devuelve lo de tus amigos y lo tuyo).
     func feed() async throws -> [RemoteReview] {
         guard let session else { throw CommunityError.notLoggedIn }
-        return try await rest("GET", "reviews?select=\(reviewColumns)&user_id=neq.\(session.userID)&\(Self.onlyOpinions)&order=updated_at.desc&limit=60") ?? []
+        let list: [RemoteReview] = try await rest("GET", "reviews?select=\(reviewColumns)&user_id=neq.\(session.userID)&\(Self.onlyOpinions)&order=updated_at.desc&limit=60") ?? []
+        return list.filter { !isMuted($0.userId) }
     }
 
     /// Lo que dijeron tus amigos de un cómic o serie (por ejemplo "issue-123").
     func reviews(for comicKey: String) async throws -> [RemoteReview] {
         guard let session else { throw CommunityError.notLoggedIn }
         let key = comicKey.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? comicKey
-        return try await rest("GET", "reviews?select=\(reviewColumns)&comic_key=eq.\(key)&user_id=neq.\(session.userID)&\(Self.onlyOpinions)&order=updated_at.desc") ?? []
+        let list: [RemoteReview] = try await rest("GET", "reviews?select=\(reviewColumns)&comic_key=eq.\(key)&user_id=neq.\(session.userID)&\(Self.onlyOpinions)&order=updated_at.desc") ?? []
+        return list.filter { !isMuted($0.userId) }
     }
 
     /// Comentarios de varias personas sobre varios cómics (por ejemplo, los miembros de un club).
@@ -536,7 +693,8 @@ final class Community {
     func reviews(users: [String], keys: [String]) async throws -> [RemoteReview] {
         let safe = keys.filter { k in !k.isEmpty && k.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" } }.prefix(150)
         guard !users.isEmpty, !safe.isEmpty else { return [] }
-        return try await rest("GET", "reviews?select=\(reviewColumns)&user_id=in.(\(users.joined(separator: ",")))&comic_key=in.(\(safe.joined(separator: ",")))&comment=not.is.null&order=updated_at.desc&limit=100") ?? []
+        let list: [RemoteReview] = try await rest("GET", "reviews?select=\(reviewColumns)&user_id=in.(\(users.joined(separator: ",")))&comic_key=in.(\(safe.joined(separator: ",")))&comment=not.is.null&order=updated_at.desc&limit=100") ?? []
+        return list.filter { !isMuted($0.userId) }
     }
 
     /// Sube (o borra) tu comentario y puntaje de un cómic.

@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.55"
+    MARKETING_VERSION: "0.56"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   ComicUnlimited:
@@ -31,6 +31,8 @@ targets:
         # La app va derecha; solo el lector de tus archivos deja girar el teléfono (ver Orientation.swift).
         # "Ver en la compu" (WebShare.swift): permiso para la red local y audio en segundo plano
         # (un silencio que mantiene la app despierta con el teléfono bloqueado).
+        # Escanear el código QR de una invitación a la comunidad (0.56).
+        NSCameraUsageDescription: "Para escanear el código QR de una invitación a la comunidad."
         NSLocalNetworkUsageDescription: "Para que la compu pueda leer tus cómics por tu Wi-Fi (Ver en la compu)."
         UIBackgroundModes:
           - audio

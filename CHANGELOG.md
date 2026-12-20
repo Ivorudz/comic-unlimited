@@ -5,6 +5,15 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.56 y Android 0.10 · Tu cuenta de la comunidad
+- **Cambiar la contraseña** y **cambiar el nombre de usuario** (Comunidad → ruedita ⚙︎ → Tu cuenta).
+- **"Me olvidé la contraseña"** (al entrar con "Ya tengo cuenta"): llega un mail con un código y con ese código ponés una contraseña nueva. Quien creó la comunidad tiene que preparar el mail una vez (la pantalla explica cómo).
+- **Borrar mi cuenta** (⚙︎, abajo): borra tu cuenta de esa comunidad y todo lo tuyo ahí; hay que escribir BORRAR. Lo de tu teléfono no se borra.
+- **Invitar con código QR** (Amigos o ⚙︎) y botón **Pegar** para el código. En el iPhone también **"Escanear código QR"** con la cámara.
+- **Silenciar o bloquear** a alguien desde su perfil (⋯). Silenciar: dejás de ver sus cosas. Bloquear: además deja de ser tu amigo. Lista de silenciados en ⚙︎.
+- **Avisos al abrir la app**: arriba aparece "@ana te respondió", recomendaciones nuevas o pedidos de amistad, y la pestaña Comunidad muestra un número rojo. Sin notificaciones del sistema.
+- Para borrar la cuenta hace falta actualizar la base de datos una vez (el aviso "Falta actualizar la base de datos" → "Copiar el texto").
+
 ## 0.55 y Android 0.9 · Varias comunidades y contraseña más fácil
 - **Ver la contraseña**: el ojito al costado muestra u oculta lo que escribiste.
 - **Repetir la contraseña** al crear la cuenta: si las dos no son iguales, avisa y no deja seguir.

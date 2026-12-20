@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
@@ -96,6 +97,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Al volver a la app después de un rato, Recién salidos se actualiza por detrás.
         lifecycleScope.launch { DiscoverModel.refreshIfStale() }
+        // Novedades de la comunidad (respuestas, recomendaciones, pedidos): aviso arriba y número en la pestaña.
+        lifecycleScope.launch { runCatching { Social.checkNews() } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -169,7 +172,7 @@ fun Root() {
                         selected = Nav.tab == item,
                         // Tocar la pestaña en la que ya estás vuelve a su pantalla principal (como en el iPhone).
                         onClick = { Nav.selectTab(item) },
-                        icon = { Icon(item.icon, contentDescription = null) },
+                        icon = { TabIcon(item) },
                         label = { Text(item.label, style = labelStyle, maxLines = 1, softWrap = false) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = AppColors.onAccent,
@@ -199,8 +202,31 @@ fun Root() {
                     Tab.PERFIL -> ProfileScreen()
                 }
             }
+            // Aviso de novedades de la comunidad (no en la pestaña Comunidad, donde ya se ven).
+            val news = Social.newsBanner
+            if (news != null && tab != Tab.COMUNIDAD) {
+                LaunchedEffect(news) {
+                    kotlinx.coroutines.delay(8000)
+                    if (Social.newsBanner == news) Social.newsBanner = null
+                }
+                Box(Modifier.align(Alignment.TopCenter).statusBarsPadding()) {
+                    CommunityNewsBanner(news, onOpen = { Social.newsBanner = null; Nav.selectTab(Tab.COMUNIDAD) },
+                                        onClose = { Social.newsBanner = null })
+                }
+            }
         }
         }
+    }
+}
+
+/** Ícono de la pestaña; en Comunidad, con el número rojo de novedades. */
+@Composable
+private fun TabIcon(item: Tab, tint: Color = androidx.compose.material3.LocalContentColor.current) {
+    val count = if (item == Tab.COMUNIDAD) Social.badgeCount else 0
+    androidx.compose.material3.BadgedBox(badge = {
+        if (count > 0) androidx.compose.material3.Badge { Text(if (count > 99) "99+" else "$count") }
+    }) {
+        Icon(item.icon, contentDescription = if (count > 0) "${item.label}, $count novedades" else null, tint = tint, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -224,7 +250,7 @@ private fun FloatingTabBar() {
                                    if (!selected) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                    Nav.selectTab(item)
                                }.padding(vertical = 7.dp)) {
-                        Icon(item.icon, contentDescription = null, tint = if (selected) AppColors.accent else AppColors.ink2, modifier = Modifier.size(24.dp))
+                        TabIcon(item, if (selected) AppColors.accent else AppColors.ink2)
                         Text(item.label, style = labelStyle, color = if (selected) AppColors.accent else AppColors.ink2,
                              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
                     }

@@ -349,7 +349,10 @@ struct CommunityView: View {
             .refreshable { await loadFeed() }
             .appDestinations()
             .toolbar(.hidden, for: .navigationBar)
-            .onAppear { BrowsingContext.current = nil }
+            .onAppear {
+                BrowsingContext.current = nil
+                SocialStore.shared.markRepliesSeen()
+            }
             .task(id: "\(community.activeID)|\(community.me?.id ?? "")") {
                 feed = []
                 await community.loadMe()
@@ -475,6 +478,7 @@ private struct CommunitySetupCard: View {
     @State private var errorText: String?
     @State private var copied = false
     @State private var checking = false
+    @State private var scanning = false
 
     /// Prueba la clave antes de guardarla: si está mal, avisa y no la guarda.
     private func verifyAndAdd(name: String, url: String, key: String) async {
@@ -520,6 +524,28 @@ private struct CommunitySetupCard: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.footnote.monospaced())
+                        .lineLimit(1...4)
+                    HStack(spacing: 10) {
+                        // Pega lo copiado sin tener que mantener apretado el campo.
+                        PasteButton(payloadType: String.self) { strings in
+                            // Si se copió el mensaje entero de la invitación, queda solo el código.
+                            if let text = strings.first {
+                                code = text.range(of: "CU1-[A-Za-z0-9+/=_-]+", options: .regularExpression).map { String(text[$0]) } ?? text
+                            }
+                        }
+                        .labelStyle(.titleAndIcon)
+                        .buttonBorderShape(.capsule)
+                        .tint(Theme.magenta)
+                        if InviteQR.canScan {
+                            Button {
+                                scanning = true
+                            } label: {
+                                Label("Escanear QR", systemImage: "qrcode.viewfinder")
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                        }
+                    }
                     Button(checking ? "Probando…" : "Unirme") {
                         if let invite = Community.parseInvite(code) {
                             let chosen = name.trimmingCharacters(in: .whitespaces).isEmpty ? invite.name : name
@@ -567,6 +593,15 @@ private struct CommunitySetupCard: View {
             }
         }
         .padding(.top, 10)
+        .sheet(isPresented: $scanning) {
+            InviteScannerSheet { text in
+                code = text
+                if let invite = Community.parseInvite(text) {
+                    let chosen = name.trimmingCharacters(in: .whitespaces).isEmpty ? invite.name : name
+                    Task { await verifyAndAdd(name: chosen, url: invite.url, key: invite.key) }
+                }
+            }
+        }
     }
 }
 
@@ -580,6 +615,7 @@ private struct CommunityLoginCard: View {
     @State private var username = ""
     @State private var working = false
     @State private var errorText: String?
+    @State private var forgot = false
 
     private var validUsername: Bool { username.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil }
     /// Al crear la cuenta, la contraseña se escribe dos veces (para no equivocarse).
@@ -623,6 +659,12 @@ private struct CommunityLoginCard: View {
             if let errorText {
                 Text(errorText).font(.subheadline).foregroundStyle(Theme.magenta)
             }
+            if !creating {
+                Button("Me olvidé la contraseña") { forgot = true }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.magenta)
+                    .frame(minHeight: 44)
+            }
             Text("Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).")
                 .font(.caption).foregroundStyle(Theme.ink2)
             Button("Cambiar el código de invitación") {
@@ -635,6 +677,7 @@ private struct CommunityLoginCard: View {
                 .frame(minHeight: 44)
         }
         .padding(.top, 12)
+        .sheet(isPresented: $forgot) { ForgotPasswordSheet(email: email) }
     }
 
     private func go() async {
@@ -725,6 +768,7 @@ private struct UsernameCard: View {
 
 struct FriendsView: View {
     private var community: Community { Community.shared }
+    @State private var showingQR = false
     @State private var username = ""
     @State private var message: String?
     @State private var working = false
@@ -798,6 +842,11 @@ struct FriendsView: View {
                 ShareLink(item: inviteText) {
                     Label("Invitar a un amigo", systemImage: "square.and.arrow.up")
                 }
+                Button {
+                    showingQR = true
+                } label: {
+                    Label("Mostrar código QR", systemImage: "qrcode")
+                }
             } footer: {
                 Text("Le manda el código para unirse a tu comunidad y cómo instalar la app. El código no incluye ninguna contraseña.")
             }
@@ -805,6 +854,7 @@ struct FriendsView: View {
         .navigationTitle("Amigos")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .sheet(isPresented: $showingQR) { InviteQRSheet() }
         .refreshable { await community.loadFriends() }
         .task { await community.loadFriends() }
     }
@@ -812,8 +862,8 @@ struct FriendsView: View {
     private var inviteText: String {
         """
         ¡Sumate a mi comunidad de Cómic Unlimited! Mi usuario es @\(community.me?.username ?? "").
-        1) Instalá la app: https://github.com/ivorudz/comic-unlimited/releases/latest (se abre con LiveContainer).
-        2) En la pestaña Comunidad, pegá este código y tocá "Unirme":
+        1) Instalá la app. iPhone: https://github.com/ivorudz/comic-unlimited/releases/latest (se abre con LiveContainer). Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
+        2) Copiá este código. En la pestaña Comunidad, tocá "Pegar" y "Unirme":
         \(community.inviteCode)
         3) Creá tu cuenta y agregame.
         """
@@ -838,12 +888,18 @@ struct FriendsView: View {
     }
 }
 
+private enum AccountSheet: String, Identifiable {
+    case qr, password, username, delete
+    var id: String { rawValue }
+}
+
 struct CommunitySettingsView: View {
     private var community: Community { Community.shared }
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
     @State private var confirmingRemove = false
     @State private var name = ""
+    @State private var sheet: AccountSheet?
     /// La comunidad que se está editando (si después cambiás o la quitás, el nombre no pasa a otra).
     @State private var editingID = ""
 
@@ -857,14 +913,36 @@ struct CommunitySettingsView: View {
                     UIPasteboard.general.string = community.inviteCode
                     copied = true
                 }
+                Button("Mostrar código QR") {
+                    community.rename(editingID, to: name)
+                    sheet = .qr
+                }
             } header: {
                 Text("Esta comunidad")
             } footer: {
                 Text("El nombre es solo para vos (y viaja en el código de invitación). Con el código, tus amigos se suman a esta misma comunidad.")
             }
             Section("Tu cuenta") {
-                Text("@\(community.me?.username ?? "")")
                 Text(community.session?.email ?? "").foregroundStyle(Theme.ink2)
+                Button {
+                    sheet = .username
+                } label: {
+                    HStack {
+                        Text("Nombre de usuario").foregroundStyle(Theme.ink)
+                        Spacer()
+                        Text("@\(community.me?.username ?? "")").foregroundStyle(Theme.ink2)
+                    }
+                }
+                Button("Cambiar la contraseña") { sheet = .password }
+                NavigationLink {
+                    MutedPeopleView()
+                } label: {
+                    HStack {
+                        Text("Silenciados")
+                        Spacer()
+                        if !community.muted.isEmpty { Text("\(community.muted.count)").foregroundStyle(Theme.ink2) }
+                    }
+                }
                 Button("Salir de tu cuenta", role: .destructive) { community.signOut() }
             }
             Section {
@@ -899,6 +977,11 @@ struct CommunitySettingsView: View {
             } footer: {
                 Text("Cierra tu sesión y borra de este iPhone la dirección y la clave de esta comunidad. No borra nada de la base de datos.")
             }
+            Section {
+                Button("Borrar mi cuenta", role: .destructive) { sheet = .delete }
+            } footer: {
+                Text("Borra tu cuenta y todo lo tuyo de esta comunidad. No se puede deshacer.")
+            }
         }
         .navigationTitle(community.activeName)
         .navigationBarTitleDisplayMode(.inline)
@@ -908,6 +991,14 @@ struct CommunitySettingsView: View {
             name = community.activeName
         }
         .onDisappear { community.rename(editingID, to: name) }
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .qr: InviteQRSheet()
+            case .password: ChangePasswordSheet()
+            case .username: ChangeUsernameSheet()
+            case .delete: DeleteAccountSheet()
+            }
+        }
         .confirmationDialog("¿Quitar \(community.activeName) de este iPhone?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Sí, quitar", role: .destructive) {
                 community.removeActiveSpace()

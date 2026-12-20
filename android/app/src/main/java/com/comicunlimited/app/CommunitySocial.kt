@@ -224,7 +224,65 @@ object Social {
 
     private val me get() = Community.myID
 
+    // MARK: Novedades (0.10): aviso al abrir la app y número en la pestaña Comunidad
+
+    /** Texto del aviso de arriba ("@ana te respondió · 1 recomendación nueva"), o null. */
+    var newsBanner by mutableStateOf<String?>(null)
+    private const val REPLIES_SEEN_KEY = "community.repliesSeen"
+    /** Cambia cuando marcás las respuestas como vistas (para que se actualice el número). */
+    private var repliesSeenStamp by mutableStateOf(0)
+
+    /** Respuestas que todavía no viste en la pestaña Comunidad. */
+    val newReplies: List<ReplyItem>
+        get() {
+            repliesSeenStamp
+            val seen = Settings.prefs.getLong(Community.scoped(REPLIES_SEEN_KEY), 0L)
+            return repliesToMe.filter { (it.date ?: 0L) > seen }
+        }
+
+    /** El número rojo de la pestaña Comunidad. */
+    val badgeCount: Int
+        get() {
+            if (!Community.isLoggedIn || Community.me == null) return 0
+            return Community.requests.size + if (Community.social) unseenRecommendations + newReplies.size else 0
+        }
+
+    /** Al abrir la app (o volver a ella): ¿hay algo nuevo? */
+    suspend fun checkNews() {
+        if (!Community.isLoggedIn || Community.me == null) return
+        Community.loadFriends()
+        if (Community.social) {
+            loadRecommendations()
+            loadRepliesToMe()
+        }
+        val parts = mutableListOf<String>()
+        val replies = newReplies
+        when {
+            replies.size == 1 -> parts += "@${replies[0].username} te respondió"
+            replies.size > 1 -> parts += "${replies.size} respuestas nuevas"
+        }
+        val recs = recommendations.filter { !it.seen }
+        when {
+            recs.size == 1 -> parts += "@${recs[0].username} te recomendó ${recs[0].title}"
+            recs.size > 1 -> parts += "${recs.size} recomendaciones nuevas"
+        }
+        val requests = Community.requests
+        when {
+            requests.size == 1 -> parts += "@${requests[0].username} te quiere agregar"
+            requests.size > 1 -> parts += "${requests.size} pedidos de amistad"
+        }
+        newsBanner = parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    /** Ya viste la pestaña Comunidad: las respuestas dejan de contar como nuevas. */
+    fun markRepliesSeen() {
+        Settings.prefs.edit().putLong(Community.scoped(REPLIES_SEEN_KEY), System.currentTimeMillis()).apply()
+        repliesSeenStamp++
+        newsBanner = null
+    }
+
     fun reset() {
+        newsBanner = null
         reactions.clear(); replyCounts.clear(); revealed.clear()
         recommendations = emptyList(); repliesToMe = emptyList(); activity = emptyList(); clubs = emptyList(); routeRows = emptyList()
     }
@@ -300,7 +358,7 @@ object Social {
 
     suspend fun replies(user: String, comicKey: String): List<ReplyItem> =
         Community.restList("replies?select=$REPLY_COLUMNS&review_user=eq.$user&comic_key=eq.${enc(comicKey)}&order=created_at.asc&limit=300")
-            .map { ReplyItem.from(it) }
+            .map { ReplyItem.from(it) }.filter { !Community.isMuted(it.author) }
 
     suspend fun reply(text: String, spoiler: Boolean, user: String, comicKey: String) {
         val mine = me ?: throw CommunityException("Entrá con tu cuenta de la comunidad.")
@@ -325,6 +383,7 @@ object Social {
         if (!Community.social) return
         repliesToMe = runCatching {
             Community.restList("replies?select=$REPLY_COLUMNS&review_user=eq.$mine&author=neq.$mine&order=created_at.desc&limit=20").map { ReplyItem.from(it) }
+                .filter { !Community.isMuted(it.author) }
         }.getOrDefault(emptyList())
     }
 
@@ -339,6 +398,7 @@ object Social {
         if (!Community.social) return
         recommendations = runCatching {
             Community.restList("recommendations?select=$REC_COLUMNS&to_user=eq.$mine&order=created_at.desc&limit=30").map { Recommendation.from(it) }
+                .filter { !Community.isMuted(it.fromUser) }
         }.getOrDefault(emptyList())
     }
 
@@ -380,6 +440,7 @@ object Social {
         if (!Community.social) return
         activity = runCatching {
             Community.restList("activity?select=$ACTIVITY_COLUMNS&user_id=neq.$mine&order=created_at.desc&limit=40").map { ActivityItem.from(it) }
+                .filter { !Community.isMuted(it.userID) }
         }.getOrDefault(emptyList())
     }
 
