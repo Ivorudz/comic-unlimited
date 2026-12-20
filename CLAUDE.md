@@ -1,6 +1,6 @@
 # Cómic Unlimited — reglas del proyecto
 
-App de iPhone para leer cómics, hecha en SwiftUI. La dueña o dueño del proyecto **no sabe programar** y **no tiene computadora**: todo se hace desde el celular.
+App de iPhone para leer cómics, hecha en SwiftUI, con versión para Android en `android/` (ver al final). La dueña o dueño del proyecto **no sabe programar** y **no tiene computadora**: todo se hace desde el celular.
 
 ## Cómo hablar
 

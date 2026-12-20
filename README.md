@@ -1,22 +1,33 @@
 # Cómic Unlimited
 
 [![Última versión](https://img.shields.io/github/v/release/ivorudz/comic-unlimited?label=versi%C3%B3n&color=d1006c)](https://github.com/ivorudz/comic-unlimited/releases/latest)
-[![Compilación](https://github.com/ivorudz/comic-unlimited/actions/workflows/build-ipa.yml/badge.svg)](https://github.com/ivorudz/comic-unlimited/actions/workflows/build-ipa.yml)
+[![Compilación iPhone](https://github.com/ivorudz/comic-unlimited/actions/workflows/build-ipa.yml/badge.svg)](https://github.com/ivorudz/comic-unlimited/actions/workflows/build-ipa.yml)
+[![Compilación Android](https://github.com/ivorudz/comic-unlimited/actions/workflows/build-apk.yml/badge.svg)](https://github.com/ivorudz/comic-unlimited/actions/workflows/build-apk.yml)
 ![iOS 17+](https://img.shields.io/badge/iOS-17%2B-17191e)
+![Android 8+](https://img.shields.io/badge/Android-8%2B-3ddc84)
 ![SwiftUI](https://img.shields.io/badge/SwiftUI-sin%20dependencias-ff4fa3)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack-Compose-4285f4)
 
-**Una app de iPhone para leer tus cómics, ordenarlos como en una comiquería, saber qué sale cada semana y comentarlos con tus amigos.**
+**Una app de iPhone y Android para leer tus cómics, ordenarlos como en una comiquería, saber qué sale cada semana y comentarlos con tus amigos.**
 
 Cómic Unlimited lee tus archivos (.cbz, .cbr, .cb7, .cbt, .zip y PDF), los une solos a su ficha de [Comic Vine](https://comicvine.gamespot.com), los acomoda por serie, arco y editorial, te muestra los números que te faltan y te dice en qué orden leerlos. Además trae los lanzamientos de la semana desde [Metron](https://metron.cloud) y una comunidad privada para compartir puntajes y comentarios.
 
-Es una app **personal y sin fines comerciales**, escrita en SwiftUI y **sin programas de terceros adentro**. Se hizo y se prueba entero desde un iPhone: GitHub la compila sola y se instala con LiveContainer.
+Es una app **personal y sin fines comerciales**. La versión de iPhone está escrita en SwiftUI y **sin programas de terceros adentro**; la de Android, en Kotlin con Jetpack Compose y solo bibliotecas oficiales de Google (más una libre para abrir RAR y 7-Zip). Se hizo y se prueba entero desde un teléfono: GitHub compila las dos solas.
+
+| | iPhone | Android |
+|---|---|---|
+| Bajar | [ComicUnlimited.ipa](https://github.com/ivorudz/comic-unlimited/releases/latest) | [ComicUnlimited.apk](https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk) |
+| Necesita | iOS 17 o superior + LiveContainer | Android 8 o superior |
+| Código | [`ComicUnlimited/`](ComicUnlimited) (SwiftUI) | [`android/`](android) (Kotlin + Compose) |
+
+Las dos versiones hacen lo mismo y usan las mismas cuentas.
 
 ---
 
 ## Qué hace
 
 ### 📚 Tu biblioteca
-- Importa **.cbz, .zip, .cbr, .cb7, .cbt y PDF** desde la app Archivos. Los RAR, 7-Zip y TAR se convierten solos.
+- Importa **.cbz, .zip, .cbr, .cb7, .cbt y PDF** desde la app Archivos (en Android, también con "Abrir con" o "Compartir" desde otra app). Los RAR, 7-Zip y TAR se convierten solos.
 - **Paquetes:** un .zip, .rar, .7z o .tar con muchos cómics adentro se separa en cómics individuales.
 - Carpetas por **serie, arco, editorial y estado** (sin empezar, leyendo, leídos), con buscador y orden por fecha de publicación.
 - Los **números que te faltan aparecen en gris**, con "Tenés X de Y" y un botón para buscarlos en tus fuentes.
@@ -24,7 +35,7 @@ Es una app **personal y sin fines comerciales**, escrita en SwiftUI y **sin prog
 - **Mis listas:** listas propias con tu orden (arrastrando) o subiendo una lista .cbl; los que te faltan aparecen en gris con "Descargar".
 - **Sin repetidos**, ni por nombre de archivo ni por ficha.
 
-- **Ver en la compu:** leé tus cómics en el navegador de la compu, por tu Wi-Fi, incluso con el iPhone bloqueado.
+- **Ver en la compu:** leé tus cómics en el navegador de la compu, por tu Wi-Fi, incluso con el teléfono bloqueado.
 
 ### 🔎 Fichas de Comic Vine
 - Cada archivo se une **solo** con su ficha a partir del nombre (serie, número y año), y se puede revisar o corregir a mano.
@@ -68,23 +79,33 @@ Es una app **personal y sin fines comerciales**, escrita en SwiftUI y **sin prog
 
 ## Instalarla
 
+### iPhone
 1. En el iPhone, abrí con Safari la [última versión](https://github.com/ivorudz/comic-unlimited/releases/latest) y descargá **ComicUnlimited.ipa**.
 2. Abrilo con **[LiveContainer](https://github.com/khanhduytran0/LiveContainer)**, que lo firma con un Apple ID gratuito.
-3. Para las fichas y Próximos, cargá en la app tu clave gratuita de [Comic Vine](https://comicvine.gamespot.com/api/) y, si querés, tu cuenta de [Metron](https://metron.cloud).
+
+### Android
+1. En el teléfono Android, abrí con el navegador este link, que siempre baja la versión más nueva: [ComicUnlimited.apk](https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk).
+2. Tocá el archivo descargado. La primera vez, Android pide permiso para "instalar apps desconocidas" desde el navegador.
+3. Las versiones nuevas se instalan encima, sin perder nada.
+
+### En los dos
+- Para las fichas y Próximos, cargá en la app tu clave gratuita de [Comic Vine](https://comicvine.gamespot.com/api/) y, si querés, tu cuenta de [Metron](https://metron.cloud). La primera vez, la bienvenida te guía.
 
 ## Cómo se compila
 
 No hace falta una computadora: cada cambio que se sube a GitHub se compila solo.
 
 - [`project.yml`](project.yml) es la receta de [XcodeGen](https://github.com/yonaskolb/XcodeGen); el proyecto de Xcode no se guarda, se genera al compilar.
-- [GitHub Actions](.github/workflows/build-ipa.yml) compila en una Mac (`xcodebuild`, sin firmar), arma el `.ipa` y lo publica como Release.
-- Código en [`ComicUnlimited/`](ComicUnlimited): SwiftUI, iOS 17 o superior, unos 45 archivos. El mapa de cada archivo está en [CLAUDE.md](CLAUDE.md).
+- **iPhone:** [GitHub Actions](.github/workflows/build-ipa.yml) compila en una Mac (`xcodebuild`, sin firmar), arma el `.ipa` y lo publica como Release.
+- **Android:** [GitHub Actions](.github/workflows/build-apk.yml) compila en Linux (Gradle), firma el `.apk` con una llave guardada en los secretos de GitHub (nunca en el repositorio) y lo publica.
+- Cuando un cambio toca las dos, el `.ipa` y el `.apk` salen **en la misma Release**.
+- Código del iPhone en [`ComicUnlimited/`](ComicUnlimited) (SwiftUI, iOS 17 o superior) y de Android en [`android/`](android) (Kotlin + Jetpack Compose, Android 8 o superior). El mapa de cada archivo está en [CLAUDE.md](CLAUDE.md).
 
 ## Datos, derechos y privacidad
 
 - La app **no trae cómics de nadie**. Los cómics de ejemplo son inventados y sus dibujos se generan con código. Lo que leés son tus propios archivos.
 - Datos y portadas de cómics reales: **solo desde Comic Vine y Metron**. Las portadas se cargan al verlas y nunca se guardan en la app ni en este repositorio; pertenecen a sus editoriales.
-- **Ninguna clave ni contraseña va en el código.** La clave de Comic Vine, la cuenta de Metron y los datos de la comunidad se escriben en la app y quedan guardados solo en el iPhone.
+- **Ninguna clave ni contraseña va en el código.** La clave de Comic Vine, la cuenta de Metron y los datos de la comunidad se escriben en la app y quedan guardados solo en el teléfono (en Android, las contraseñas van cifradas con el Android Keystore).
 - La comunidad usa una base de datos que crea cada dueño. Sus reglas hacen que cada persona solo pueda cambiar lo suyo y que los comentarios los vean solo los amigos.
 - Las fuentes solo leen listas y bajan links directos. La app no ejecuta programas de terceros ni saltea logins ni protecciones de ningún servicio.
 
@@ -100,3 +121,4 @@ No hace falta una computadora: cada cambio que se sube a GitHub se compila solo.
 - [CBL-ReadingLists](https://github.com/DieselTech/CBL-ReadingLists) por los órdenes de lectura.
 - [Supabase](https://supabase.com) por la base de datos gratuita.
 - [LiveContainer](https://github.com/khanhduytran0/LiveContainer) por hacer posible instalarla sin computadora.
+- [libarchive para Android](https://github.com/zhanghai/libarchive-android) por abrir RAR y 7-Zip.
