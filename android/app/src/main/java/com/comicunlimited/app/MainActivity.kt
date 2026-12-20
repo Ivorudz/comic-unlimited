@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
         MetronSync.init()
         Community.init()
         WebShare.init(applicationContext)
+        MarvelScripts.init(applicationContext)
         RemoteImages.init(applicationContext)
         PersonRoles.init(applicationContext)
         GuideRoutesStore.init(applicationContext)
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
         if (uris.isEmpty()) return
         intent?.action = null // para que no se vuelva a importar al girar
         Nav.reader = null
+        Nav.marvel = null
         Nav.tab = Tab.BIBLIOTECA
         Nav.popToRoot(Tab.BIBLIOTECA)
         lifecycleScope.launch { Nav.importFiles(applicationContext, uris) }
@@ -124,6 +126,11 @@ fun Root() {
             Settings.setWelcome(true)
             if (toLibrary) Nav.tab = Tab.BIBLIOTECA
         })
+        return
+    }
+
+    Nav.marvel?.let { open ->
+        key(open) { MarvelWebScreen(open, onClose = { Nav.marvel = null }) }
         return
     }
 
@@ -191,11 +198,16 @@ private fun HomeScreen() {
             BigTitle("Inicio")
             HomeSearchBar()
         }
-        val recent = Library.continueReading
+        val recent = continueItems()
         if (recent.isNotEmpty()) {
             Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Seguir leyendo") }
             LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(recent, key = { it.id }) { comic -> ContinueCard(comic) }
+                items(recent, key = { it.key }) { item ->
+                    when (item) {
+                        is RecentItem.File -> ContinueCard(item.comic)
+                        is RecentItem.Marvel -> MarvelContinueCard(item.entry)
+                    }
+                }
             }
         } else if (Library.comics.isEmpty()) {
             Box(Modifier.padding(horizontal = 18.dp)) { SectionTitle("Seguir leyendo") }
@@ -213,6 +225,34 @@ private fun HomeScreen() {
         Text("Datos y portadas: Comic Vine y Metron. Las portadas pertenecen a sus editoriales.", color = AppColors.ink2,
              style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 24.dp))
     }
+}
+
+/** Un cómic de "Seguir leyendo": un archivo tuyo o uno que estás leyendo en Marvel Comics. */
+private sealed interface RecentItem {
+    val key: String
+    val date: Long
+    val issueID: Int?
+
+    data class File(val comic: LocalComic) : RecentItem {
+        override val key get() = "f-${comic.id}"
+        override val date get() = comic.lastOpened ?: comic.added
+        override val issueID get() = comic.cvIssueID
+    }
+
+    data class Marvel(val entry: MarvelReading.Entry) : RecentItem {
+        override val key get() = "m-${entry.id}"
+        override val date get() = entry.lastOpened
+        override val issueID get() = entry.id
+    }
+}
+
+/** Tus archivos y lo de Marvel Comics, mezclados por fecha; un solo cómic por número (queda el más reciente). */
+private fun continueItems(): List<RecentItem> {
+    val files = Library.continueReading.map { RecentItem.File(it) }
+    if (!Settings.marvelEnabled) return files
+    val all = (files + MarvelReading.recent.map { RecentItem.Marvel(it) }).sortedByDescending { it.date }
+    val seen = HashSet<Int>()
+    return all.filter { item -> item.issueID?.let { seen.add(it) } ?: true }
 }
 
 /** Tarjeta de "Seguir leyendo": tocar abre el lector; mantener apretado, el menú. */
@@ -236,7 +276,12 @@ private fun ContinueCard(comic: LocalComic) {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Seguir leyendo") }, onClick = { menu = false; Nav.read(comic) })
             DropdownMenuItem(text = { Text("Ver el cómic") }, onClick = { menu = false; Nav.showDetail(comic) })
-            DropdownMenuItem(text = { Text("Quitar de Seguir leyendo") }, onClick = { menu = false; Library.hideFromRecent(comic.id) })
+            DropdownMenuItem(text = { Text("Quitar de Seguir leyendo") }, onClick = {
+                menu = false
+                Library.hideFromRecent(comic.id)
+                // También sale la copia que estás leyendo en Marvel Comics.
+                comic.cvIssueID?.let { MarvelReading.remove(it) }
+            })
         }
     }
 }

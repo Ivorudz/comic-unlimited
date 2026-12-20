@@ -5,6 +5,13 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## Android 0.5 · Comunidad, Ver en la compu y Marvel Comics
+- **Comentarios**: al terminar un cómic, "¿Qué te pareció?" (estrellas, manitos y comentario). "Tu comentario" en la ficha de cada número, serie y ficha de Metron; "Mis comentarios" en Perfil y en Comunidad.
+- **Metron**: al terminar un cómic con ficha se marca como leído en tu colección de Metron con tus estrellas (Perfil → Configuración → "Mandar a Metron lo que leo"); cada ficha muestra el puntaje de la comunidad de Metron.
+- **Comunidad con amigos** (la misma base de datos Supabase que el iPhone, con código de invitación CU1-…): cuenta, amigos, lo que comentan tus amigos, "Lo que dicen tus amigos" en cada ficha, tu perfil y el de cada amigo.
+- **Ver en la compu** (Biblioteca y Perfil → Configuración): leé tus cómics en el navegador de la compu por el Wi-Fi, con un código de 6 números. "Seguir con el teléfono bloqueado" deja un aviso fijo mientras comparte.
+- **Leer en Marvel Comics** (apagado de entrada; se prende en Perfil → Configuración → Cuentas, con el aviso): botón en la ficha de cada número de Marvel, busca el cómic solo la primera vez, entra solo a tu cuenta (Google o mail y contraseña), controles como nuestro lector (viñeta por viñeta, zoom, brillo, modo nocturno, hora y batería), "Seguir leyendo" en Inicio y el número siguiente (respeta la ruta, lista o arco desde donde lo abriste).
+
 ## Android 0.4 · Rutas, Mis listas y órdenes de lectura
 - **Pestaña Rutas**: tu nivel y tus puntos, y las rutas de lectura (Avengers, X-Men, Spider-Man, Batman, Liga de la Justicia y Todo Marvel) con el orden de CBRO. Cada ruta: camino Esencial, + Extras o Con todo; verla como **Camino** (tapas en zigzag) o **Bloques** (lista por eras); punto de partida; "Seguí por acá" con Leer o "Ya lo leí"; medallas por era; "Ir a donde estoy" e "Ir a una era"; "Guardar este camino en Mis listas". Las tapas a color son solo las que tenés. Con cuenta de Metron, se suma lo más nuevo de cada ruta. Abajo, recomendaciones "Si no sabés qué te gusta".
 - **Mis listas** (Biblioteca → Mis listas): listas propias con tu orden ("Agregar a una lista" desde la ficha de cualquier número, la ficha de un archivo o mantener apretado un cómic), Editar para ordenar o sacar, "Leer en orden", y subir listas .cbl (archivo, link o buscar en la colección pública de órdenes de lectura).

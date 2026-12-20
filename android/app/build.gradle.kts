@@ -66,6 +66,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // Navegador de Marvel Comics: scripts al empezar cada página y mensajes de la página (biblioteca oficial de Google).
+    implementation("androidx.webkit:webkit:1.12.1")
     // La única biblioteca que no es de Google: libarchive (la misma que usa el iPhone) para abrir .cbr, .cb7 y .cbt.
     implementation("me.zhanghai.android.libarchive:library:1.1.6")
     testImplementation("junit:junit:4.13.2")

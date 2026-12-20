@@ -49,6 +49,8 @@ object Nav {
     var tab by mutableStateOf(Tab.INICIO)
     private val stacks = mutableStateMapOf<Tab, List<Route>>()
     var reader by mutableStateOf<String?>(null)
+    /** La pantalla de Marvel Comics (MarvelScreen.kt), a pantalla completa como el lector. */
+    var marvel by mutableStateOf<MarvelOpen?>(null)
 
     fun stack(tab: Tab = this.tab) = stacks[tab].orEmpty()
 

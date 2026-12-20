@@ -222,6 +222,11 @@ private fun LazyListScope.issueContent(d: CVIssueDetail) {
         }
     }
     item { LibraryAvailability(d) }
+    // Leer en Marvel Comics (solo cómics de Marvel y si está prendido; ver MarvelScreen.kt).
+    item {
+        MarvelReadButton(d.id, d.volume?.id, MarvelQuery(d.volume?.name ?: "", d.issueNumber ?: "", MarvelQuery.year(d.coverDate),
+                                                         d.image?.medium, d.volume?.id, d.storyArcCredits.map { it.id }))
+    }
     if (hasSummary(d.deck, d.description)) {
         section("De qué se trata")
         item { ComicVineSummary(d.deck, d.description) }

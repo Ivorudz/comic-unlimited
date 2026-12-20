@@ -783,7 +783,7 @@ private fun EndPage(comic: LocalComic, onAgain: () -> Unit, onClose: () -> Unit,
 
 /** Barrita del brillo mientras se desliza en el rincón. */
 @Composable
-private fun BrightnessIndicator(value: Float, modifier: Modifier) {
+fun BrightnessIndicator(value: Float, modifier: Modifier) {
     Box(modifier.width(8.dp).height(150.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.25f))) {
         Box(Modifier.fillMaxWidth().fillMaxHeight(value).align(Alignment.BottomCenter).background(Color.White))
     }
@@ -791,7 +791,7 @@ private fun BrightnessIndicator(value: Float, modifier: Modifier) {
 
 /** Hora y batería (con los controles escondidos). */
 @Composable
-private fun ReaderClock(modifier: Modifier) {
+fun ReaderClock(modifier: Modifier) {
     val context = LocalContext.current
     val text by produceState("") {
         val format = SimpleDateFormat("HH:mm", Locale.getDefault())

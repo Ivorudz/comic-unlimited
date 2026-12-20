@@ -239,10 +239,10 @@ fun AccountsScreen() {
 
         SectionTitle("Marvel Comics")
         Card {
+            Text("Opcional. Si tenés suscripción a Marvel Comics, leé esos cómics adentro de la app (botón \"Leer en Marvel Comics\" de cada ficha): la app entra sola a tu cuenta y busca cada cómic la primera vez.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
             MarvelToggle()
-            Text(if (Settings.marvelEnabled) "Leer en Marvel Comics llega en la etapa 5 de la versión de Android."
-                 else "Viene apagado. Prendelo solo si tenés suscripción a Marvel Comics.",
-                 color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            if (Settings.marvelEnabled) MarvelAccountFields()
         }
         Spacer(Modifier.size(24.dp))
     }
@@ -295,6 +295,41 @@ fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedLabelColor = AppColors.accent, unfocusedLabelColor = AppColors.ink2,
     focusedContainerColor = AppColors.card, unfocusedContainerColor = AppColors.card,
 )
+
+/** Cómo entra la app a tu cuenta de Marvel Comics: con Google o con mail y contraseña de WEBTOON. */
+@Composable
+private fun MarvelAccountFields() {
+    MarvelAccount.load()
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var saved by remember { mutableStateOf(MarvelAccount.isSet) }
+    SwitchLine("Entrar con Google", MarvelAccount.useGoogle) { MarvelAccount.changeUseGoogle(it) }
+    Text(if (MarvelAccount.useGoogle) "La app toca \"Get Started\" y \"Continue with Google\" sola, con la cuenta de Google que la página ya recuerde. No hace falta poner contraseña acá."
+         else "La app toca \"Log in with Another Account\" y completa tu mail y contraseña de WEBTOON (solo en páginas de inicio de sesión de Marvel Comics, WEBTOON o Disney).",
+         color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+    if (MarvelAccount.useGoogle) return
+    if (saved) {
+        Text("Guardada: ${MarvelAccount.email}", color = AppColors.ink, fontWeight = FontWeight.SemiBold)
+        AccentLink("Quitar cuenta de Marvel Comics") { MarvelAccount.forget(); saved = false }
+    } else {
+        OutlinedTextField(value = email, onValueChange = { email = it }, singleLine = true,
+                          label = { Text("Mail de Marvel Comics") }, colors = fieldColors(),
+                          keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email),
+                          modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true,
+                          label = { Text("Contraseña de Marvel Comics") }, colors = fieldColors(),
+                          visualTransformation = PasswordVisualTransformation(),
+                          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                          modifier = Modifier.fillMaxWidth())
+        PrimaryButton("Guardar", enabled = email.isNotBlank() && password.isNotEmpty()) {
+            MarvelAccount.save(email, password)
+            password = ""
+            saved = MarvelAccount.isSet
+        }
+        Text("La contraseña queda guardada solo en este teléfono, cifrada.", color = AppColors.ink2,
+             style = MaterialTheme.typography.bodySmall)
+    }
+}
 
 /** Interruptor de Marvel Comics: antes de prenderlo muestra el aviso (igual que en el iPhone). */
 @Composable
