@@ -161,6 +161,11 @@ final class SocialStore {
     /// Comentarios con spoiler que ya destapaste.
     var revealed: Set<String> = []
 
+    /// Un comentario con spoilers queda tapado hasta tocarlo (los tuyos nunca: ya sabés qué dicen).
+    func isHidden(_ review: RemoteReview) -> Bool {
+        review.spoiler == true && !revealed.contains(review.id) && review.userId != community.session?.userID
+    }
+
     private(set) var recommendations: [Recommendation] = []
     private(set) var repliesToMe: [ReplyItem] = []
     private(set) var activity: [ActivityItem] = []

@@ -74,7 +74,9 @@ struct FeedItem: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            NavigationLink(value: CommunityRoute.profile(review.userId)) {
+            // Tocar tu nombre abre tu perfil; el de un amigo, el suyo.
+            NavigationLink(value: review.userId == Community.shared.session?.userID
+                           ? CommunityRoute.editProfile : CommunityRoute.profile(review.userId)) {
                 HStack(spacing: 6) {
                     AvatarView(profile: CommunityProfile(id: review.userId, username: review.username,
                                                          avatar: review.profiles?.avatar), size: 22)

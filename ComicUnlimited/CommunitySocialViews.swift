@@ -29,7 +29,7 @@ struct SocialBar: View {
             let myEmoji = store.myReaction(user: user, comicKey: comicKey)
             let replies = store.replyCounts[key] ?? 0
             HStack(spacing: 8) {
-                if let review, review.spoiler == true, !store.revealed.contains(review.id) {
+                if let review, store.isHidden(review) {
                     Button {
                         store.revealed.insert(review.id)
                     } label: {

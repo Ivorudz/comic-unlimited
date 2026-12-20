@@ -310,13 +310,14 @@ fun MarkedPagesPicker(comic: LocalComic, selected: List<PageRef>, onChange: (Lis
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false) {
+fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false, mine: Boolean = false) {
     val own = PageImages.ownCopy(cvID)
     var shown by remember { mutableStateOf(emptySet<Int>()) }
     var viewing by remember { mutableStateOf<PageRef?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         pages.forEach { ref ->
-            val covered = (hidden || ref.spoiler) && ref.page !in shown
+            // Tus páginas nunca se tapan (ya sabés qué dicen).
+            val covered = !mine && (hidden || ref.spoiler) && ref.page !in shown
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(
                 onClick = {
                     when {

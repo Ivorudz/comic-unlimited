@@ -211,6 +211,10 @@ object Social {
     /** Comentarios con spoiler que ya destapaste. */
     val revealed = mutableStateListOf<String>()
 
+    /** Un comentario con spoilers queda tapado hasta tocarlo (los tuyos nunca: ya sabés qué dicen). */
+    fun isHidden(review: RemoteReview): Boolean =
+        review.spoiler && review.id !in revealed && review.userID != Community.myID
+
     var recommendations by mutableStateOf<List<Recommendation>>(emptyList())
         private set
     var repliesToMe by mutableStateOf<List<ReplyItem>>(emptyList())
@@ -633,7 +637,7 @@ fun SocialBar(user: String, comicKey: String, title: String, review: RemoteRevie
     val replies = Social.replyCounts[k] ?: 0
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        if (review != null && review.spoiler && review.id !in Social.revealed) {
+        if (review != null && Social.isHidden(review)) {
             SocialChip("Ver spoiler", Icons.Filled.Visibility, highlighted = true) { Social.revealed.add(review.id) }
         }
         Social.EMOJIS.forEach { emoji ->

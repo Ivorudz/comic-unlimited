@@ -134,7 +134,7 @@ fun ReviewSection(template: RealEntry) {
         if (review != null || entry?.pages != null) {
             Card {
                 review?.let { SelectionContainer { Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium) } }
-                entry?.pages?.let { PageRefsList(it, if (template.isIssue) template.id else null) }
+                entry?.pages?.let { PageRefsList(it, if (template.isIssue) template.id else null, mine = true) }
                 entry?.reviewDate?.let { Text(longDate(it), color = AppColors.ink2, style = MaterialTheme.typography.bodySmall) }
                 AccentLink("Editar") { editing = true }
             }
@@ -253,7 +253,7 @@ fun ReviewRow(entry: RealEntry) {
     }
 }
 
-/** "Mis comentarios" (en Perfil y en Comunidad). */
+/** "Mis comentarios" (en Perfil; en Comunidad van mezclados con los de tus amigos). */
 @Composable
 fun MyReviews(emptyText: String) {
     SectionTitle("Mis comentarios")
@@ -281,20 +281,22 @@ fun openRemote(r: RemoteReview) {
 
 @Composable
 fun RemoteReviewRow(review: RemoteReview, showsCover: Boolean = true) {
-    Column(Modifier.fillMaxWidth().clickable { openRemote(review) }) {
+    val hidden = Social.isHidden(review)
+    // Con spoilers, tocar lo destapa (no abre el cómic).
+    Column(Modifier.fillMaxWidth().clickable { if (hidden) Social.revealed.add(review.id) else openRemote(review) }) {
         Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (showsCover) RemoteCover(review.coverURL, Modifier.width(48.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (showsCover) Text(review.title, color = AppColors.ink, fontWeight = FontWeight.Bold)
                 ScoreLine(review.rating, review.thumbs, review.date, user = review.username)
                 review.comment?.takeIf { it.isNotEmpty() }?.let {
-                    if (review.spoiler && review.id !in Social.revealed) {
-                        // Tapado hasta tocar "Ver spoiler" (abajo, en las reacciones).
-                        Text("Tiene spoilers · tocá \"Ver spoiler\"", color = AppColors.accent, fontWeight = FontWeight.Bold,
+                    if (hidden) {
+                        // Tapado hasta tocarlo (o "Ver spoiler", abajo en las reacciones).
+                        Text("Tiene spoilers · tocá para verlo", color = AppColors.accent, fontWeight = FontWeight.Bold,
                              style = MaterialTheme.typography.bodySmall)
                     } else Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium)
                 }
-                review.pages?.let { PageRefsList(it, review.cvID, hidden = review.spoiler && review.id !in Social.revealed) }
+                review.pages?.let { PageRefsList(it, review.cvID, hidden = hidden, mine = review.userID == Community.myID) }
             }
         }
         Divider()
@@ -407,20 +409,19 @@ fun CommunityTab() {
                 AccountHeader()
                 if (Community.needsDatabaseUpdate) DatabaseUpdateBanner()
                 SocialTopSections()
-                SectionTitle("Tus amigos comentaron")
+                SectionTitle("Comentarios")
                 val feed = CommunityFeed.items
                 when {
                     CommunityFeed.loading && feed.isEmpty() -> LoadingRow("Cargando…")
                     CommunityFeed.error != null -> Text(CommunityFeed.error ?: "", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
                     feed.isEmpty() -> Text(if (Community.friends.isEmpty())
                         "Todavía no tenés amigos en la comunidad. Tocá \"Amigos\" para agregar a alguien por su nombre de usuario (y que esa persona te agregue a vos)."
-                        else "Tus amigos todavía no comentaron nada.", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+                        else "Todavía no hay comentarios. Al terminar un cómic, en el lector aparece \"¿Qué te pareció?\".", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
                 }
                 feed.forEach { FeedItem(it) }
                 SocialBottomSections()
             }
         }
-        MyReviews("Todavía no comentaste ningún cómic. Al terminar uno, en el lector aparece \"¿Qué te pareció?\". También podés comentar desde la ficha de cualquier cómic.")
         Spacer(Modifier.size(24.dp))
     }
 }
@@ -454,7 +455,7 @@ private fun AccountHeader() {
 private fun FeedItem(review: RemoteReview) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
-            .clickable { Nav.push(Route.FriendProfile(review.userID)) }) {
+            .clickable { Nav.push(if (review.userID == Community.myID) Route.EditProfile else Route.FriendProfile(review.userID)) }) {
             AvatarView(CommunityProfile(review.userID, review.username, avatar = review.authorAvatar), 22.dp)
             Text("  @${review.username}", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
         }

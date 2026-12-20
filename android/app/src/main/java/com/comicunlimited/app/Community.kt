@@ -625,10 +625,10 @@ object Community {
     /** Solo filas con comentario, páginas o puntaje (no las que son solo "está en su lista"). */
     private val ONLY_OPINIONS get() = "or=(comment.not.is.null,rating.not.is.null,thumbs.not.is.null" + (if (hasV4) ",pages.not.is.null)" else ")")
 
-    /** Lo último de tus amigos (la base de datos solo devuelve lo de tus amigos y lo tuyo). */
+    /** Lo último que comentaron tus amigos y vos, todo junto (la base de datos solo devuelve lo de tus amigos y lo tuyo). */
     suspend fun feed(): List<RemoteReview> {
-        val s = session ?: throw notLoggedIn()
-        return restList("reviews?select=$reviewColumns&user_id=neq.${s.userID}&$ONLY_OPINIONS&order=updated_at.desc&limit=60")
+        session ?: throw notLoggedIn()
+        return restList("reviews?select=$reviewColumns&$ONLY_OPINIONS&order=updated_at.desc&limit=60")
             .map { RemoteReview.fromJson(it) }.filter { !isMuted(it.userID) }
     }
 

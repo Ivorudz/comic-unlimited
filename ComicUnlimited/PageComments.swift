@@ -343,6 +343,8 @@ struct PageRefsList: View {
     let cvID: Int?
     /// Todo el comentario está tapado por spoiler.
     var hidden = false
+    /// Son tus páginas: nunca se tapan (ya sabés qué dicen).
+    var mine = false
     @State private var shown: Set<Int> = []
     @State private var viewing: ViewedPage?
 
@@ -355,7 +357,7 @@ struct PageRefsList: View {
         let own = PageThumbs.ownCopy(cvID: cvID)
         VStack(alignment: .leading, spacing: 8) {
             ForEach(pages, id: \.page) { ref in
-                let covered = (hidden || ref.spoiler == true) && !shown.contains(ref.page)
+                let covered = !mine && (hidden || ref.spoiler == true) && !shown.contains(ref.page)
                 Button {
                     if covered {
                         shown.insert(ref.page)

@@ -28,7 +28,7 @@ struct ReviewSection: View {
                             .textSelection(.enabled)
                     }
                     if let pages = entry?.pages {
-                        PageRefsList(pages: pages, cvID: template.isIssue ? template.id : nil)
+                        PageRefsList(pages: pages, cvID: template.isIssue ? template.id : nil, mine: true)
                     }
                     if let date = entry?.reviewDate {
                         Text(Date(timeIntervalSince1970: date).formatted(date: .long, time: .omitted))
@@ -361,7 +361,7 @@ struct CommunityView: View {
                         accountHeader
                         if community.needsDatabaseUpdate { DatabaseUpdateBanner() }
                         SocialTopSections()
-                        SectionTitle("Tus amigos comentaron")
+                        SectionTitle("Comentarios")
                         if loadingFeed && feed.isEmpty {
                             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
                         } else if let feedError {
@@ -369,7 +369,7 @@ struct CommunityView: View {
                         } else if feed.isEmpty {
                             Text(community.friends.isEmpty
                                  ? "Todavía no tenés amigos en la comunidad. Tocá \"Amigos\" para agregar a alguien por su nombre de usuario (y que esa persona te agregue a vos)."
-                                 : "Tus amigos todavía no comentaron nada.")
+                                 : "Todavía no hay comentarios. Al terminar un cómic, en el lector aparece \"¿Qué te pareció?\".")
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.ink2)
                         }
@@ -378,21 +378,7 @@ struct CommunityView: View {
                         }
                         if community.social { SocialBottomSections() }
                     }
-
-                    SectionTitle("Mis comentarios")
-                    let reviews = library.reviews
-                    if reviews.isEmpty {
-                        Text("Todavía no comentaste ningún cómic. Al terminar uno, en el lector aparece \"¿Qué te pareció?\". También podés comentar desde la ficha de cualquier cómic.")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.ink2)
-                    }
-                    ForEach(reviews, id: \.key) { entry in
-                        EntryLink(entry: entry) { ReviewRow(entry: entry) }
-                        if let me = community.session?.userID, community.social {
-                            SocialBar(user: me, comicKey: entry.key, title: entry.title)
-                        }
-                    }
-
+                    // Tus comentarios van mezclados con los de tus amigos (arriba) y, todos juntos, en Perfil.
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 30)
@@ -1093,7 +1079,7 @@ struct RemoteReviewRow: View {
                 }
                 .font(.caption)
                 if let comment = review.comment, !comment.isEmpty {
-                    if review.spoiler == true && !SocialStore.shared.revealed.contains(review.id) {
+                    if SocialStore.shared.isHidden(review) {
                         // Tapado hasta tocar "Ver spoiler" (abajo, en las reacciones).
                         Label("Tiene spoilers", systemImage: "eye.slash")
                             .font(.caption.weight(.bold))
@@ -1112,7 +1098,8 @@ struct RemoteReviewRow: View {
                 }
                 if let pages = review.pages, !pages.isEmpty {
                     PageRefsList(pages: pages, cvID: review.cvId,
-                                 hidden: review.spoiler == true && !SocialStore.shared.revealed.contains(review.id))
+                                 hidden: SocialStore.shared.isHidden(review),
+                                 mine: review.userId == Community.shared.session?.userID)
                         .padding(.top, 4)
                 }
             }
@@ -1131,7 +1118,10 @@ struct RemoteReviewLink<Label: View>: View {
 
     var body: some View {
         Group {
-            if let cv = review.cvId, review.kind == "arc" {
+            if SocialStore.shared.isHidden(review) {
+                // Con spoilers: tocar lo destapa (no abre el cómic).
+                Button { withAnimation { _ = SocialStore.shared.revealed.insert(review.id) } } label: { label() }
+            } else if let cv = review.cvId, review.kind == "arc" {
                 NavigationLink(value: CVRoute.arc(id: cv, name: review.title)) { label() }
             } else if let cv = review.cvId, review.kind == "series" {
                 NavigationLink(value: CVRoute.series(id: cv, name: review.title)) { label() }
