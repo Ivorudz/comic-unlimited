@@ -157,8 +157,15 @@ enum GuideRoutesStore {
                                      isExtra: c.extra, isEvent: c.event,
                                      first: route.items[firstIndex].number, last: route.items[lastIndex].number))
         }
+        // Una parada no cruza de una era a otra (en Esencial, sin los extras del medio, la misma serie
+        // quedaba pegada a la de la era anterior y sus números aparecían antes del cartel de la era).
+        let eraStarts = Set(route.stages.map(\.i))
         for index in max(start, 0)..<route.items.count {
             let item = route.items[index]
+            if eraStarts.contains(index) {
+                close()
+                current = nil
+            }
             if path == .essential && item.isExtra { continue }
             let extra = path != .essential && item.isExtra
             if let c = current, c.series == item.series, c.extra == extra {
