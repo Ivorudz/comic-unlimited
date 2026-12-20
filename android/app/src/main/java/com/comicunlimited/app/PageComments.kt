@@ -3,16 +3,14 @@ package com.comicunlimited.app
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
@@ -178,14 +176,15 @@ object SharedPages {
 
 /** Imagen compartida de una página (tuya o de un amigo). */
 @Composable
-fun SharedPageImage(source: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+fun SharedPageImage(source: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop,
+                    background: Color = AppColors.chip) {
     var image by remember(source) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(source) { mutableStateOf(false) }
     LaunchedEffect(source) {
         image = SharedPages.image(source)?.asImageBitmap()
         failed = image == null
     }
-    Box(modifier.background(AppColors.chip), contentAlignment = Alignment.Center) {
+    Box(modifier.background(background), contentAlignment = Alignment.Center) {
         val shown = image
         when {
             shown != null -> Image(shown, contentDescription = "Página", contentScale = contentScale, modifier = Modifier.matchParentSize())
@@ -309,6 +308,7 @@ fun MarkedPagesPicker(comic: LocalComic, selected: List<PageRef>, onChange: (Lis
 
 // MARK: - Páginas de un comentario (tuyo o de un amigo)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false) {
     val own = PageImages.ownCopy(cvID)
@@ -317,13 +317,17 @@ fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         pages.forEach { ref ->
             val covered = (hidden || ref.spoiler) && ref.page !in shown
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
-                when {
-                    covered -> shown = shown + ref.page
-                    ref.image != null -> viewing = ref
-                    own != null -> PageImages.openAt(own, PageImages.page(ref, own))
-                }
-            }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(
+                onClick = {
+                    when {
+                        covered -> shown = shown + ref.page
+                        ref.image != null -> viewing = ref
+                        own != null -> PageImages.openAt(own, PageImages.page(ref, own))
+                    }
+                },
+                // Mantener apretado: abrirla en tu copia (si tenés el cómic).
+                onLongClick = { if (own != null && !covered) PageImages.openAt(own, PageImages.page(ref, own)) },
+            ), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val base = Modifier.size(60.dp, 90.dp).clip(RoundedCornerShape(6.dp))
                 val thumb = if (covered) base.blur(14.dp) else base
                 val image = ref.image
@@ -354,47 +358,19 @@ fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false) {
             }
         }
     }
-    viewing?.let { ref -> PageViewerDialog(ref, own) { viewing = null } }
+    viewing?.image?.let { source -> PageViewerDialog(source) { viewing = null } }
 }
 
-/** Una página comentada, grande (con zoom de dos dedos y doble toque). */
+/** Una página comentada: la foto entera, del tamaño de la pantalla, sobre negro. Tocar (o la X) cierra. */
 @Composable
-private fun PageViewerDialog(ref: PageRef, own: LocalComic?, onDismiss: () -> Unit) {
-    var scale by remember { mutableStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+private fun PageViewerDialog(source: String, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f)).padding(16.dp),
-               verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Página ${ref.page + 1}", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = onDismiss) { Text("Listo", color = Color.White, fontWeight = FontWeight.Bold) }
-            }
-            ref.image?.let { source ->
-                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 4f)
-                            offset = if (scale == 1f) Offset.Zero else offset + pan
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = {
-                            if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
-                        })
-                    }) {
-                    SharedPageImage(source, Modifier.matchParentSize().graphicsLayer {
-                        scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
-                    }, contentScale = ContentScale.Fit)
-                }
-            }
-            ref.note?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodyLarge) }
-            if (own != null) {
-                TextButton(onClick = {
-                    onDismiss()
-                    PageImages.openAt(own, PageImages.page(ref, own))
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Abrir en mi copia", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+        Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onDismiss)) {
+            SharedPageImage(source, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, background = Color.Black)
+            Box(Modifier.align(Alignment.TopEnd).padding(12.dp).size(44.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.5f)).clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Close, contentDescription = "Cerrar", tint = Color.White)
             }
         }
     }

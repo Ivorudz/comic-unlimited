@@ -192,12 +192,18 @@ object Library {
             val last = page >= c.pageCount - 1
             c.copy(lastPage = page, finished = c.finished || last, lastOpened = System.currentTimeMillis())
         }
-        comic(id)?.let { if (it.finished && !wasFinished) RealLibrary.updateFromReading(it, finished = true) }
+        comic(id)?.let { if (it.finished && !wasFinished) finishedHere(it) }
+    }
+
+    /** Terminado: pasa a "Leído" y, si también lo empezaste en Marvel Comics, sale de "Seguir leyendo" de allá. */
+    private fun finishedHere(comic: LocalComic) {
+        RealLibrary.updateFromReading(comic, finished = true)
+        MarvelReading.finishedElsewhere(listOfNotNull(comic.cvIssueID) + comic.contents.orEmpty().map { it.cvID })
     }
 
     fun setFinished(id: String, finished: Boolean) {
         update(id) { it.copy(finished = finished, lastPage = if (finished) it.lastPage else null) }
-        if (finished) comic(id)?.let { RealLibrary.updateFromReading(it, finished = true) }
+        if (finished) comic(id)?.let { finishedHere(it) }
     }
 
     // MARK: Unión con Comic Vine

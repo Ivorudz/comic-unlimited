@@ -183,6 +183,14 @@ final class MarvelReading {
         remove(cvID)
     }
 
+    /// Lo terminaste en tus archivos: las entradas de Marvel de esos números salen de "Seguir leyendo".
+    func finishedElsewhere(_ cvIDs: [Int]) {
+        let found = cvIDs.filter { entries[$0] != nil }
+        guard !found.isEmpty else { return }
+        found.forEach { entries[$0] = nil }
+        save()
+    }
+
     /// "Quitar de Seguir leyendo" (vuelve si lo abrís de nuevo).
     func remove(_ cvID: Int) {
         entries[cvID] = nil

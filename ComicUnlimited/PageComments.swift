@@ -125,14 +125,16 @@ enum SharedPages {
 /// Imagen compartida de una página (tuya o de un amigo).
 struct SharedPageImage: View {
     let source: String
+    /// `.fill` en las miniaturas; `.fit` para verla entera.
+    var contentMode: ContentMode = .fill
     @State private var image: UIImage?
     @State private var failed = false
 
     var body: some View {
         ZStack {
-            Theme.chip
+            contentMode == .fill ? Theme.chip : Color.black
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
             } else if failed {
                 Image(systemName: "photo").foregroundStyle(Theme.ink2)
             } else {
@@ -402,63 +404,43 @@ struct PageRefsList: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    if let own, !covered {
+                        Button("Abrir en mi copia", systemImage: "book") {
+                            PageLink.openAt?(own, PageThumbs.page(ref, in: own))
+                        }
+                    }
+                }
             }
         }
-        .sheet(item: $viewing) { item in
-            PageViewerSheet(ref: item.ref, own: own)
+        .fullScreenCover(item: $viewing) { item in
+            if let image = item.ref.image { PageViewer(source: image) }
         }
     }
 }
 
-/// Una página comentada, grande (con zoom de dos dedos).
-private struct PageViewerSheet: View {
-    let ref: PageRef
-    let own: LocalComic?
+/// Una página comentada: la foto entera, del tamaño de la pantalla, sobre negro. Tocar (o la X) cierra.
+private struct PageViewer: View {
+    let source: String
     @Environment(\.dismiss) private var dismiss
-    @State private var zoom: CGFloat = 1
-    @GestureState private var pinch: CGFloat = 1
 
     var body: some View {
-        NavigationStack {
-            ScrollView([.vertical, .horizontal]) {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let image = ref.image {
-                        SharedPageImage(source: image)
-                            .aspectRatio(2 / 3, contentMode: .fit)
-                            .frame(maxWidth: .infinity)
-                            .scaleEffect(zoom * pinch)
-                            .gesture(MagnifyGesture()
-                                .updating($pinch) { value, state, _ in state = value.magnification }
-                                .onEnded { value in zoom = min(max(zoom * value.magnification, 1), 4) })
-                            .onTapGesture(count: 2) { withAnimation { zoom = zoom > 1 ? 1 : 2.5 } }
-                    }
-                    if let note = ref.note, !note.isEmpty {
-                        Text(note).font(.body).foregroundStyle(Theme.ink)
-                    }
-                    if let own {
-                        Button {
-                            dismiss()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                                PageLink.openAt?(own, PageThumbs.page(ref, in: own))
-                            }
-                        } label: {
-                            Label("Abrir en mi copia", systemImage: "book")
-                                .font(.body.weight(.heavy))
-                                .frame(maxWidth: .infinity)
-                                .padding(13)
-                                .detailButtonBackground(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(16)
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            SharedPageImage(source: source, contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(.black.opacity(0.5), in: Circle())
             }
-            .background(Theme.paper)
-            .navigationTitle("Página \(ref.page + 1)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
-            }
+            .padding(12)
+            .accessibilityLabel("Cerrar")
         }
+        .statusBarHidden()
     }
 }

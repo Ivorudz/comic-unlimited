@@ -347,7 +347,11 @@ final class LocalLibrary {
             c.lastPage = c.pageCount - 1
         }
         // Terminarlo lo pasa a "Leído" (en Perfil).
-        if let comic = item(id) { RealLibrary.shared.updateFromReading(comic, finished: true) }
+        if let comic = item(id) {
+            RealLibrary.shared.updateFromReading(comic, finished: true)
+            // Si también lo empezaste en Marvel Comics, sale de "Seguir leyendo" (ya lo terminaste acá).
+            MarvelReading.shared.finishedElsewhere([comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID))
+        }
     }
 
     /// Lo que empezaste a leer, lo último primero (para "Seguir leyendo").

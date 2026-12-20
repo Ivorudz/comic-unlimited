@@ -341,7 +341,15 @@ private sealed interface RecentItem {
 private fun continueItems(): List<RecentItem> {
     val files = Library.continueReading.map { RecentItem.File(it) }
     if (!Settings.marvelEnabled) return files
-    val all = (files + MarvelReading.recent.map { RecentItem.Marvel(it) }).sortedByDescending { it.date }
+    // Lo de Marvel que después terminaste en tus archivos (el mismo número) ya no va.
+    val finishedHere = Library.comics.filter { it.finished }
+    val marvel = MarvelReading.recent.filter { entry ->
+        finishedHere.none { c ->
+            (c.lastOpened ?: 0) >= entry.lastOpened &&
+                (c.cvIssueID == entry.id || c.contents.orEmpty().any { it.cvID == entry.id })
+        }
+    }
+    val all = (files + marvel.map { RecentItem.Marvel(it) }).sortedByDescending { it.date }
     val seen = HashSet<Int>()
     return all.filter { item -> item.issueID?.let { seen.add(it) } ?: true }
 }

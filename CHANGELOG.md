@@ -5,6 +5,10 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.56.1 y Android 0.10.1 · Arreglos
+- Si empezaste un cómic en Marvel Comics y después lo **terminaste en tu Biblioteca**, ya no queda en "Seguir leyendo" como "En Marvel Comics" (lo que ya estaba así se limpia solo).
+- La foto de una página comentada se ve **entera, del tamaño de la pantalla**, sobre negro (antes se abría con mucho zoom). Tocar o la X cierra. Mantener apretada la página abre "Abrir en mi copia" si tenés el cómic.
+
 ## 0.56 y Android 0.10 · Tu cuenta de la comunidad
 - **Cambiar la contraseña** y **cambiar el nombre de usuario** (Comunidad → ruedita ⚙︎ → Tu cuenta).
 - **"Me olvidé la contraseña"** (al entrar con "Ya tengo cuenta"): llega un mail con un código y con ese código ponés una contraseña nueva. Quien creó la comunidad tiene que preparar el mail una vez (la pantalla explica cómo).

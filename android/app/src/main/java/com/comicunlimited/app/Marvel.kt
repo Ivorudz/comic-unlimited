@@ -206,6 +206,14 @@ object MarvelReading {
         remove(cvID)
     }
 
+    /** Lo terminaste en tus archivos: las entradas de Marvel de esos números salen de "Seguir leyendo". */
+    fun finishedElsewhere(cvIDs: List<Int>) {
+        load()
+        if (cvIDs.none { it in entries }) return
+        cvIDs.forEach { entries.remove(it) }
+        save()
+    }
+
     /** "Quitar de Seguir leyendo" (vuelve si lo abrís de nuevo). */
     fun remove(cvID: Int) {
         load()

@@ -131,12 +131,20 @@ struct HomeView: View {
         .accessibilityLabel("Buscar cómics: series, números, autores o personajes")
     }
 
+    /// Lo de Marvel Comics que después terminaste en tus archivos (el mismo número) ya no va en "Seguir leyendo".
+    private func finishedHere(_ entry: MarvelReading.Entry) -> Bool {
+        LocalLibrary.shared.items.contains { comic in
+            comic.isFinished && (comic.lastOpened ?? 0) >= entry.lastOpened
+                && (comic.cvIssueID == entry.id || comic.contents?.contains { $0.cvID == entry.id } == true)
+        }
+    }
+
     /// Una sola fila con lo último que leíste (cómics de la app y tus archivos), lo más reciente primero.
     @ViewBuilder
     private var continueReading: some View {
         // Tus archivos de la Biblioteca y lo que leés en Marvel Comics, lo más reciente primero.
         let all = (LocalLibrary.shared.recentlyRead.map { RecentItem.local($0) }
-            + (marvelOn ? MarvelReading.shared.recent.map { RecentItem.marvel($0) } : [RecentItem]()))
+            + (marvelOn ? MarvelReading.shared.recent.filter { !finishedHere($0) }.map { RecentItem.marvel($0) } : [RecentItem]()))
             .sorted { $0.time > $1.time }
         let recent = RecentItem.oneCardPerIssue(all)
         HomeSectionTitle("Seguir leyendo")
