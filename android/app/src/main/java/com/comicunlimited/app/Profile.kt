@@ -138,6 +138,9 @@ fun ProfileScreen() {
                      style = MaterialTheme.typography.bodySmall)
                 SwitchLine("Mostrar en gris los números que te faltan", Settings.showMissing) { Settings.changeShowMissing(it) }
                 Text("En las carpetas de cada serie y en los arcos.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                SwitchLine("Resultados del buscador por páginas", Settings.searchPaged) { Settings.changeSearchPaged(it) }
+                Text("Prendido: de a una página, con botones para ir a la siguiente o a otra. Apagado: todos seguidos (se cargan más al bajar).",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 SwitchLine("Mandar a Metron lo que leo", MetronSync.enabled) { MetronSync.changeEnabled(it) }
                 Text("Al terminar un cómic con ficha, se marca como leído en tu colección de Metron, con tus estrellas (necesita tu usuario de Metron).",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)

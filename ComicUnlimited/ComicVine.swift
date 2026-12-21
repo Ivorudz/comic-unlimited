@@ -161,13 +161,20 @@ struct ComicVineClient {
 
     /// Busca series (por ejemplo "Batman") por nombre.
     func searchSeries(_ query: String) async throws -> [CVVolumeSummary] {
-        let page: CVResponse<CVVolumeSummary> = try await request("search", [
+        try await searchSeriesPage(query, page: 1).results
+    }
+
+    /// Una página de resultados del buscador (la 1, 2, 3…) y cuántas series hay en total.
+    func searchSeriesPage(_ query: String, page: Int) async throws -> (results: [CVVolumeSummary], total: Int) {
+        var params = [
             "query": query,
             "resources": "volume",
             "field_list": "id,name,start_year,count_of_issues,publisher,image",
             "limit": "30",
-        ], cached: true)
-        return page.results
+        ]
+        if page > 1 { params["page"] = String(page) }
+        let response: CVResponse<CVVolumeSummary> = try await request("search", params, cached: true)
+        return (response.results, response.numberOfTotalResults ?? response.results.count)
     }
 
     /// Ficha de una serie.

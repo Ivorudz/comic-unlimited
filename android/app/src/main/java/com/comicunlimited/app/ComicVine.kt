@@ -280,10 +280,16 @@ object ComicVine {
 
     // MARK: Buscador y fichas
 
-    suspend fun searchSeries(query: String): List<CVVolume> = list("search", mapOf(
-        "query" to query, "resources" to "volume",
-        "field_list" to "id,name,start_year,count_of_issues,publisher,image", "limit" to "30",
-    ), cached = true).results.map(::volume)
+    suspend fun searchSeries(query: String): List<CVVolume> = searchSeriesPage(query, 1).first
+
+    /** Una página de resultados del buscador (la 1, 2, 3…) y cuántas series hay en total. */
+    suspend fun searchSeriesPage(query: String, page: Int): Pair<List<CVVolume>, Int> {
+        val params = mutableMapOf("query" to query, "resources" to "volume",
+            "field_list" to "id,name,start_year,count_of_issues,publisher,image", "limit" to "30")
+        if (page > 1) params["page"] = page.toString()
+        val result = list("search", params, cached = true)
+        return result.results.map(::volume) to result.total
+    }
 
     /**
      * Series cuyo nombre contiene `name` (hasta 100, las de más números primero). El buscador de Comic Vine a veces deja

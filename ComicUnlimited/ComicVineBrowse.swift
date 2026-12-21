@@ -47,15 +47,28 @@ struct CVDestination: View {
 // MARK: - Buscador
 
 struct SeriesSearchView: View {
+    static let pagedKey = "search.paged"
+    /// Por páginas (Perfil → Configuración) o todos seguidos.
+    @AppStorage(SeriesSearchView.pagedKey) private var paged = false
+    /// Por páginas: cuántas series trae cada página (lo que devolvió la primera).
+    @State private var perPage = 30
     @State private var query = ""
     @State private var results: [CVVolumeSummary]?
+    /// Cuántas series encontró Comic Vine en total y la última página que se pidió (se cargan más al bajar).
+    @State private var total = 0
+    @State private var page = 1
+    @State private var loadingMore = false
+    @State private var moreError = false
     @State private var loading = false
     @State private var errorText: String?
     @FocusState private var focused: Bool
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 0).id("arriba")
+            // Lazy: las filas (y el "Cargando más…" del final) se arman recién cuando aparecen en pantalla.
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if ComicVineKey.current.isEmpty {
                     NoKeyNotice()
                 } else {
@@ -107,11 +120,58 @@ struct SeriesSearchView: View {
                                 .foregroundStyle(Theme.ink2)
                                 .padding(.vertical, 20)
                         } else {
+                            Text(countText(results))
+                                .font(.footnote)
+                                .foregroundStyle(Theme.ink2)
+                                .padding(.top, 12)
                             ForEach(results) { series in
                                 NavigationLink(value: CVRoute.series(id: series.id, name: series.name ?? "Serie")) {
                                     SeriesRow(series: series)
                                 }
                                 .buttonStyle(.plain)
+                            }
+                            if paged {
+                                if pageCount > 1 {
+                                    PageBar(page: page, pages: pageCount, busy: loadingMore) { target in
+                                        Task {
+                                            await goToPage(target)
+                                            withAnimation { proxy.scrollTo("arriba", anchor: .top) }
+                                        }
+                                    }
+                                    .padding(.top, 14)
+                                    if moreError {
+                                        Text("No se pudo cargar esa página. Probá de nuevo.")
+                                            .font(.footnote)
+                                            .foregroundStyle(Theme.magenta)
+                                            .padding(.top, 6)
+                                    }
+                                }
+                            }
+                            // Todo seguido: al llegar al final se piden las siguientes (de a una página por vez).
+                            else if results.count < total {
+                                if moreError {
+                                    Button { Task { await loadMore() } } label: {
+                                        Text("No se pudieron cargar más. Tocá para probar de nuevo.")
+                                            .font(.subheadline.weight(.semibold))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(12)
+                                            .detailButtonBackground(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.top, 12)
+                                } else {
+                                    HStack(spacing: 8) {
+                                        ProgressView()
+                                        Text("Cargando más… (\(results.count) de \(total))")
+                                            .font(.footnote)
+                                            .foregroundStyle(Theme.ink2)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 16)
+                                    // Nuevo cada vez que llegan más: si sigue a la vista, pide la página siguiente.
+                                    .id(results.count)
+                                    .onAppear { Task { await loadMore() } }
+                                }
                             }
                         }
                     }
@@ -131,6 +191,7 @@ struct SeriesSearchView: View {
         .navigationTitle("Buscar")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        }
         .onAppear { if results == nil { focused = true } }
         // Resultados mientras escribís: busca solo después de una pausa de 0,7 s y con 3 letras o más
         // (Comic Vine permite unas 200 consultas por hora; las búsquedas repetidas salen de la memoria).
@@ -161,14 +222,105 @@ struct SeriesSearchView: View {
         loading = true
         errorText = nil
         do {
-            let found = try await ComicVineKey.client.searchSeries(q)
+            let found = try await ComicVineKey.client.searchSeriesPage(q, page: 1)
             // Si mientras tanto cambiaste lo escrito, esta respuesta ya no sirve.
-            if q == query.trimmingCharacters(in: .whitespacesAndNewlines) { results = found }
+            if q == query.trimmingCharacters(in: .whitespacesAndNewlines) {
+                results = found.results
+                total = found.total
+                page = 1
+                perPage = max(found.results.count, 1)
+                moreError = false
+            }
         } catch {
             // Si se canceló porque seguiste escribiendo, no es un error.
             if !Task.isCancelled && !(error is CancellationError) { errorText = CVText.message(for: error) }
         }
         loading = false
+    }
+
+    private var pageCount: Int { max((total + perPage - 1) / perPage, page) }
+
+    private func countText(_ results: [CVVolumeSummary]) -> String {
+        if paged && pageCount > 1 { return "\(total) series · página \(page) de \(pageCount)" }
+        if total > results.count { return "\(total) series · bajá para ver más" }
+        return results.count == 1 ? "1 serie" : "\(results.count) series"
+    }
+
+    /// Por páginas: muestra solo la página `target`.
+    private func goToPage(_ target: Int) async {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !loadingMore, !q.isEmpty, target >= 1 else { return }
+        loadingMore = true
+        moreError = false
+        defer { loadingMore = false }
+        do {
+            let found = try await ComicVineKey.client.searchSeriesPage(q, page: target)
+            guard q == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+            results = found.results
+            page = target
+            if found.total > 0 { total = found.total }
+        } catch {
+            moreError = true
+        }
+    }
+
+    /// La página siguiente de resultados, agregada abajo (sin repetir series).
+    private func loadMore() async {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !loadingMore, !q.isEmpty, let current = results, current.count < total else { return }
+        loadingMore = true
+        moreError = false
+        defer { loadingMore = false }
+        do {
+            let next = try await ComicVineKey.client.searchSeriesPage(q, page: page + 1)
+            guard q == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+            let seen = Set(current.map(\.id))
+            let fresh = next.results.filter { !seen.contains($0.id) }
+            page += 1
+            results = current + fresh
+            // Si Comic Vine ya no devuelve nada nuevo, no hay más para pedir.
+            if fresh.isEmpty { total = current.count }
+        } catch {
+            moreError = true
+        }
+    }
+}
+
+/// Botones de páginas: ‹ 1 … 4 5 6 … 20 › (la actual resaltada).
+private struct PageBar: View {
+    let page: Int
+    let pages: Int
+    let busy: Bool
+    let onGo: (Int) -> Void
+
+    var body: some View {
+        let shown = Array(Set([1, pages] + Array(page - 1 ... page + 1)).filter { (1 ... pages).contains($0) }).sorted()
+        HStack(spacing: 4) {
+            chip("‹", enabled: page > 1, label: "Página anterior") { onGo(page - 1) }
+            ForEach(Array(shown.enumerated()), id: \.element) { index, n in
+                if index > 0 && n - shown[index - 1] > 1 {
+                    Text("…").foregroundStyle(Theme.ink2)
+                }
+                chip("\(n)", enabled: true, selected: n == page, label: "Página \(n)") { if n != page { onGo(n) } }
+            }
+            chip("›", enabled: page < pages, label: "Página siguiente") { onGo(page + 1) }
+            if busy { ProgressView().padding(.leading, 4) }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func chip(_ text: String, enabled: Bool, selected: Bool = false, label: String,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(.callout.weight(.bold))
+                .foregroundStyle(selected ? Theme.onAccent : (enabled ? Theme.ink : Theme.ink2.opacity(0.4)))
+                .frame(width: 40, height: 40)
+                .background(selected ? Theme.magenta : Theme.chip, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled || busy)
+        .accessibilityLabel(label)
     }
 }
 

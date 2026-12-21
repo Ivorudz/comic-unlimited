@@ -8,6 +8,8 @@ struct ProfileView: View {
     @AppStorage(AppSettings.showMissingKey) private var showMissing = true
     @AppStorage(AppSettings.autoLinkKey) private var autoLink = true
     @AppStorage(MetronSync.enabledKey) private var metronSync = true
+    /// Resultados del buscador por páginas (apagado: todos seguidos, se cargan más al bajar).
+    @AppStorage(SeriesSearchView.pagedKey) private var searchPaged = false
     @AppStorage(TranslationSettings.enabledKey) private var translate = true
     @AppStorage(TranslationSettings.languageKey) private var language = "es"
     @AppStorage(WelcomeGuide.doneKey) private var welcomeDone = true
@@ -181,6 +183,18 @@ struct ProfileView: View {
                         }
                         .tint(Theme.magenta)
                         Text("Al terminar un cómic con ficha, se marca como leído en tu colección de Metron, con tus estrellas (necesita tu usuario de Metron).")
+                            .font(.caption)
+                            .foregroundStyle(Theme.ink2)
+
+                        Divider().padding(.vertical, 8)
+
+                        Toggle(isOn: $searchPaged) {
+                            Text("Resultados del buscador por páginas")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.ink)
+                        }
+                        .tint(Theme.magenta)
+                        Text("Prendido: de a una página, con botones para ir a la siguiente o a otra. Apagado: todos seguidos (se cargan más al bajar).")
                             .font(.caption)
                             .foregroundStyle(Theme.ink2)
 

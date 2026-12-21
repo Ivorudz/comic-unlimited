@@ -32,6 +32,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -77,10 +80,10 @@ import kotlinx.coroutines.launch
 
 /** Pantalla con barra de arriba y lista que se desliza. */
 @Composable
-fun Page(title: String, content: LazyListScope.() -> Unit) {
+fun Page(title: String, listState: LazyListState? = null, content: LazyListScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
         BackBar(title) { Nav.pop() }
-        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().imePadding(), state = listState ?: rememberLazyListState(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp)) {
             content()
         }
     }
@@ -102,6 +105,14 @@ private fun LazyListScope.loadState(state: Load<*>, loading: String, retry: () -
 fun SearchScreen() {
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf(ScreenMemory.get<List<CVVolume>>("buscar")) }
+    // Cuántas series encontró Comic Vine en total y la última página pedida (se cargan más al bajar).
+    var total by remember { mutableStateOf(ScreenMemory.get<Int>("buscar-total") ?: 0) }
+    var page by remember { mutableStateOf(ScreenMemory.get<Int>("buscar-pagina") ?: 1) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var moreError by remember { mutableStateOf(false) }
+    // Por páginas: cuántas series trae cada página (lo que devolvió la primera).
+    var perPage by remember { mutableStateOf(ScreenMemory.get<Int>("buscar-porpagina") ?: 30) }
+    val listState = rememberLazyListState()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -115,9 +126,15 @@ fun SearchScreen() {
         if (!live) focusManager.clearFocus()
         loading = true; error = null
         try {
-            val found = ComicVine.searchSeries(q)
+            val (found, count) = ComicVine.searchSeriesPage(q, 1)
             // Si mientras tanto cambiaste lo escrito, esta respuesta ya no sirve.
-            if (q == query.trim()) results = found.also { ScreenMemory.put("buscar", it) }
+            if (q == query.trim()) {
+                results = found.also { ScreenMemory.put("buscar", it) }
+                total = count; page = 1; moreError = false
+                perPage = found.size.coerceAtLeast(1)
+                ScreenMemory.put("buscar-total", count); ScreenMemory.put("buscar-pagina", 1)
+                ScreenMemory.put("buscar-porpagina", perPage)
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -128,6 +145,53 @@ fun SearchScreen() {
     }
 
     fun search() { scope.launch { runSearch(live = false) } }
+
+    /** La página siguiente de resultados, agregada abajo (sin repetir series). */
+    suspend fun loadMore() {
+        val q = query.trim()
+        val current = results ?: return
+        if (loadingMore || q.isEmpty() || current.size >= total) return
+        loadingMore = true; moreError = false
+        try {
+            val (next, _) = ComicVine.searchSeriesPage(q, page + 1)
+            if (q != query.trim()) return
+            val seen = current.map { it.id }.toHashSet()
+            val fresh = next.filter { it.id !in seen }
+            page += 1
+            results = (current + fresh).also { ScreenMemory.put("buscar", it) }
+            // Si Comic Vine ya no devuelve nada nuevo, no hay más para pedir.
+            if (fresh.isEmpty()) total = current.size
+            ScreenMemory.put("buscar-total", total); ScreenMemory.put("buscar-pagina", page)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            moreError = true
+        } finally {
+            loadingMore = false
+        }
+    }
+
+    /** Por páginas: muestra solo la página [target] (vuelve arriba de la lista). */
+    suspend fun goToPage(target: Int) {
+        val q = query.trim()
+        if (loadingMore || q.isEmpty() || target < 1) return
+        loadingMore = true; moreError = false
+        try {
+            val (found, count) = ComicVine.searchSeriesPage(q, target)
+            if (q != query.trim()) return
+            results = found.also { ScreenMemory.put("buscar", it) }
+            page = target
+            if (count > 0) total = count
+            ScreenMemory.put("buscar-total", total); ScreenMemory.put("buscar-pagina", page)
+            listState.scrollToItem(0)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            moreError = true
+        } finally {
+            loadingMore = false
+        }
+    }
 
     // Resultados mientras escribís: busca después de una pausa de 0,7 s y con 3 letras o más
     // (Comic Vine permite unas 200 consultas por hora; las búsquedas repetidas salen de la memoria).
@@ -142,7 +206,7 @@ fun SearchScreen() {
     val q = query.trim()
     val mine = if (q.length < 2) emptyList() else Library.comics.filter { it.displayTitle.contains(q, ignoreCase = true) }.take(5)
 
-    Page("Buscar") {
+    Page("Buscar", listState) {
         if (!Settings.hasComicVine) {
             item { NoKeyNotice() }
             return@Page
@@ -170,13 +234,78 @@ fun SearchScreen() {
                 if (list.isEmpty()) item {
                     Text("Sin resultados. Probá en inglés o con menos palabras.", color = AppColors.ink2, modifier = Modifier.padding(vertical = 20.dp))
                 }
+                val paged = Settings.searchPaged
+                val pages = ((total + perPage - 1) / perPage).coerceAtLeast(page)
+                if (list.isNotEmpty()) item {
+                    Text(when {
+                            paged && pages > 1 -> "$total series · página $page de $pages"
+                            total > list.size -> "$total series · bajá para ver más"
+                            list.size == 1 -> "1 serie"
+                            else -> "${list.size} series"
+                         },
+                         color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                }
                 items(list, key = { it.id }) { s -> SeriesRow(s) { Nav.push(Route.Series(s.id, s.name ?: "Serie")) } }
+                if (paged) {
+                    if (pages > 1) item(key = "paginas") {
+                        Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PageBar(page, pages, busy = loadingMore) { scope.launch { goToPage(it) } }
+                            if (moreError) Text("No se pudo cargar esa página. Probá de nuevo.", color = AppColors.accent,
+                                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                // Todo seguido: al llegar al final se piden las siguientes (de a una página, solo cuando bajás hasta acá).
+                else if (list.size < total) item(key = "mas-${list.size}") {
+                    if (moreError) {
+                        OutlinedButton(onClick = { scope.launch { loadMore() } }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                            Text("No se pudieron cargar más. Tocá para probar de nuevo.", color = AppColors.ink)
+                        }
+                    } else {
+                        LaunchedEffect(Unit) { loadMore() }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.accent)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Cargando más… (${list.size} de $total)", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 if (list.isNotEmpty()) item {
                     Text("Datos y portadas: Comic Vine.", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall,
                          modifier = Modifier.padding(top = 20.dp))
                 }
             }
         }
+    }
+}
+
+/** Botones de páginas: ‹ 1 … 4 5 6 … 20 › (la actual resaltada). */
+@Composable
+private fun PageBar(page: Int, pages: Int, busy: Boolean, onGo: (Int) -> Unit) {
+    val shown = (listOf(1, pages) + (page - 1..page + 1)).filter { it in 1..pages }.distinct().sorted()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        PageChip("‹", enabled = page > 1 && !busy, description = "Página anterior") { onGo(page - 1) }
+        var previous = 0
+        shown.forEach { n ->
+            if (n - previous > 1) Text("…", color = AppColors.ink2)
+            PageChip("$n", enabled = !busy, selected = n == page, description = "Página $n") { if (n != page) onGo(n) }
+            previous = n
+        }
+        PageChip("›", enabled = page < pages && !busy, description = "Página siguiente") { onGo(page + 1) }
+        if (busy) CircularProgressIndicator(Modifier.padding(start = 4.dp).size(16.dp), strokeWidth = 2.dp, color = AppColors.accent)
+    }
+}
+
+@Composable
+private fun PageChip(text: String, enabled: Boolean, selected: Boolean = false, description: String, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+            .background(if (selected) AppColors.accent else AppColors.chip)
+            .clickable(enabled = enabled, onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Text(text, fontWeight = FontWeight.Bold,
+             color = when { selected -> AppColors.onAccent; enabled -> AppColors.ink; else -> AppColors.ink2.copy(alpha = 0.4f) })
     }
 }
 

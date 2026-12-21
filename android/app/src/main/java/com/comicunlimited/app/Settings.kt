@@ -73,6 +73,9 @@ object Settings {
     /** Mostrar en gris los números que te faltan (carpetas de series). */
     var showMissing by mutableStateOf(true)
         private set
+    /** Resultados del buscador por páginas (apagado: todos seguidos, se cargan más al bajar). Mismo nombre que en iOS. */
+    var searchPaged by mutableStateOf(false)
+        private set
     /** Cambia cada vez que se guardan o borran cuentas: las pantallas vuelven a cargar. */
     var accountsVersion by mutableStateOf(0)
         private set
@@ -81,6 +84,7 @@ object Settings {
 
     fun changeAutoLink(on: Boolean) { autoLink = on; prefs.edit().putBoolean("settings.autoLink", on).apply() }
     fun changeShowMissing(on: Boolean) { showMissing = on; prefs.edit().putBoolean("settings.showMissing", on).apply() }
+    fun changeSearchPaged(on: Boolean) { searchPaged = on; prefs.edit().putBoolean("search.paged", on).apply() }
 
     val hasComicVine get() = comicVineKey.isNotBlank()
     val hasMetron get() = metronUser.isNotBlank() && metronPassword.isNotEmpty()
@@ -91,6 +95,7 @@ object Settings {
         debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         autoLink = prefs.getBoolean("settings.autoLink", true)
         showMissing = prefs.getBoolean("settings.showMissing", true)
+        searchPaged = prefs.getBoolean("search.paged", false)
         comicVineKey = prefs.getString("comicvine.apiKey", "") ?: ""
         metronUser = prefs.getString("metron.user", "") ?: ""
         metronPassword = prefs.getString("metron.password", null)?.let { SecretStore.decrypt(it) } ?: ""
