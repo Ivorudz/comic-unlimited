@@ -383,7 +383,7 @@ private fun makeWebView(context: Context, model: MarvelWebModel, autoQuery: Marv
         }
     }
 
-    // En el lector: deslizar hacia arriba = página siguiente, hacia abajo = anterior; tocar el medio = nuestros controles;
+    // En el lector: tocar el medio = nuestros controles (deslizar arriba/abajo para pasar de página se sacó en la 0.12);
     // deslizar arriba o abajo en el rincón de abajo a la izquierda = brillo (como en nuestro lector).
     val density = context.resources.displayMetrics.density
     val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
@@ -391,12 +391,6 @@ private fun makeWebView(context: Context, model: MarvelWebModel, autoQuery: Marv
             if (!model.inViewer || web.width == 0) return false
             val x = e.x / web.width
             if (x > 0.3f && x < 0.7f) onTapMiddle()
-            return false
-        }
-
-        override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-            if (!model.inViewer || abs(velocityY) < 700 || abs(velocityY) < abs(velocityX) * 1.5f) return false
-            if (velocityY < 0) model.nextPage() else model.previousPage()
             return false
         }
     })
@@ -864,11 +858,13 @@ private fun MarvelTopBar(
             .heightIn(min = 52.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Cerrar", tint = Color.White) }
-        IconButton(onClick = { model.goBack() }, enabled = model.canGoBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = if (model.canGoBack) Color.White else Color.White.copy(alpha = 0.35f))
+        // La flecha de atrás solo fuera del lector (en la búsqueda o al iniciar sesión); sin título (0.12).
+        if (!reading) {
+            IconButton(onClick = { model.goBack() }, enabled = model.canGoBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = if (model.canGoBack) Color.White else Color.White.copy(alpha = 0.35f))
+            }
         }
-        Text("Marvel Comics", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center,
-             style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Spacer(Modifier.weight(1f))
         if (model.loading) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
         if (reading) {
             // Smart Panel de Marvel (su viñeta por viñeta), zoom y candado de giro.

@@ -882,16 +882,15 @@ struct MarvelWebScreen: View {
                 Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Cerrar")
-            Button { model.goBack() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
+            // La flecha de atrás solo fuera del lector (en la búsqueda o al iniciar sesión); sin título (0.58).
+            if !reading {
+                Button { model.goBack() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
+                }
+                .disabled(!model.canGoBack)
+                .accessibilityLabel("Atrás")
             }
-            .disabled(!model.canGoBack)
-            .accessibilityLabel("Atrás")
-            Text("Marvel Comics")
-                .font(.subheadline.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity)
+            Spacer(minLength: 0)
             if model.loading { ProgressView().tint(.white) }
             if reading {
                 // Smart Panel de Marvel (su viñeta por viñeta), zoom y candado de giro.
@@ -1560,14 +1559,10 @@ private struct MarvelWebView: UIViewRepresentable {
         let web = WKWebView(frame: .zero, configuration: config)
         web.customUserAgent = Self.desktopAgent
         web.allowsBackForwardNavigationGestures = true
-        // En el lector: deslizar hacia arriba = página siguiente, hacia abajo = anterior; tocar el medio = nuestros controles.
-        let up = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipedUp))
-        up.direction = .up
-        let down = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipedDown))
-        down.direction = .down
+        // En el lector: tocar el medio = nuestros controles. (Deslizar arriba/abajo para pasar de página se sacó en la 0.58.)
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
         tap.cancelsTouchesInView = false
-        for gesture in [up, down, tap] as [UIGestureRecognizer] {
+        for gesture in [tap] as [UIGestureRecognizer] {
             gesture.delegate = context.coordinator
             web.addGestureRecognizer(gesture)
         }
@@ -1598,9 +1593,6 @@ private struct MarvelWebView: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-
-        @objc func swipedUp() { model.nextPage() }
-        @objc func swipedDown() { model.previousPage() }
 
         @objc func tapped(_ tap: UITapGestureRecognizer) {
             guard let view = tap.view, view.bounds.width > 0 else { return }
