@@ -735,7 +735,7 @@ private fun TopControls(title: String, rotationLocked: Boolean, bookmarked: Bool
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
             .statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
-        RoundButton(Icons.Filled.Close, "Cerrar", onClose)
+        ReaderRoundButton(Icons.Filled.Close, "Cerrar", onClose)
         Text(title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
              modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
         // Tocar: marcar o desmarcar. Mantener apretado: comentar esta página.
@@ -754,15 +754,15 @@ private fun TopControls(title: String, rotationLocked: Boolean, bookmarked: Bool
                  contentDescription = if (bookmarked) "Sacar el marcador" else "Marcar esta página", tint = Color.White)
         }
         Spacer(Modifier.width(6.dp))
-        RoundButton(if (rotationLocked) Icons.Filled.ScreenLockRotation else Icons.Filled.ScreenRotation,
+        ReaderRoundButton(if (rotationLocked) Icons.Filled.ScreenLockRotation else Icons.Filled.ScreenRotation,
                     if (rotationLocked) "Destrabar el giro" else "Trabar el giro", onRotation)
         Spacer(Modifier.width(6.dp))
-        RoundButton(Icons.Filled.Settings, "Opciones del lector", onSettings)
+        ReaderRoundButton(Icons.Filled.Settings, "Opciones del lector", onSettings)
     }
 }
 
 @Composable
-private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+internal fun ReaderRoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.size(44.dp).background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))) {
         Icon(icon, contentDescription = label, tint = Color.White)
     }

@@ -904,111 +904,135 @@ struct MarvelWebScreen: View {
         return query.searchURL
     }
 
+    @ViewBuilder
     private var topBar: some View {
+        if reading { readerBar } else { browseBar }
+    }
+
+    /// En el lector: casi igual a la barra de nuestro lector (LocalReader.swift): ✕, título, marcador,
+    /// candado de giro, páginas guardadas y ⚙︎ con el resto de las opciones.
+    private var readerBar: some View {
+        HStack(spacing: 12) {
+            Button { dismiss() } label: { readerIcon("xmark") }
+                .accessibilityLabel("Cerrar lector")
+            Text(query.title)
+                .font(.system(size: 15, weight: .bold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+            if model.loading { ProgressView().tint(.white) }
+            // Marcador: guarda una captura de esta página para sumarla a tu comentario (MarvelBookmarks.swift).
+            Button { saveBookmark() } label: { readerIcon("bookmark") }
+                .accessibilityLabel("Guardar esta página")
+            Button {
+                rotationLocked.toggle()
+                AppOrientation.lockRotation(rotationLocked)
+            } label: {
+                readerIcon(rotationLocked ? "lock.rotation" : "lock.rotation.open", tint: rotationLocked ? Theme.magenta : .white)
+            }
+            .accessibilityLabel(rotationLocked ? "Destrabar el giro" : "Trabar el giro")
+            Button { showMarks = true } label: { readerIcon("list.bullet") }
+                .accessibilityLabel("Páginas guardadas")
+            Menu { menuItems } label: { readerIcon("gearshape") }
+                .accessibilityLabel("Opciones de lectura")
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 24)
+        .background(LinearGradient(colors: [.black.opacity(AppearanceSettings.shared.modern ? 0.55 : 0.85), .clear],
+                                   startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top))
+    }
+
+    private func readerIcon(_ name: String, tint: Color = .white) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(tint)
+            .frame(width: 40, height: 36)
+            .readerButtonBackground()
+    }
+
+    /// Fuera del lector (buscando o iniciando sesión): ✕, atrás y opciones.
+    private var browseBar: some View {
         HStack(spacing: 2) {
             Button { dismiss() } label: {
                 Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Cerrar")
-            // La flecha de atrás solo fuera del lector (en la búsqueda o al iniciar sesión); sin título (0.58).
-            if !reading {
-                Button { model.goBack() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
-                }
-                .disabled(!model.canGoBack)
-                .accessibilityLabel("Atrás")
+            Button { model.goBack() } label: {
+                Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
             }
+            .disabled(!model.canGoBack)
+            .accessibilityLabel("Atrás")
             Spacer(minLength: 0)
             if model.loading { ProgressView().tint(.white) }
-            if reading {
-                // Marcador: guarda una captura de esta página para sumarla a tu comentario (MarvelBookmarks.swift).
-                Button { saveBookmark() } label: {
-                    Image(systemName: "bookmark").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Guardar esta página")
-                // Smart Panel de Marvel (su viñeta por viñeta), zoom y candado de giro.
-                Button { model.toggleSmartPanel() } label: {
-                    Image(systemName: "rectangle.split.2x2").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Viñeta por viñeta (Smart Panel)")
-                Button { model.toggleZoom() } label: {
-                    Image(systemName: "plus.magnifyingglass").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Zoom")
-                Button {
-                    rotationLocked.toggle()
-                    AppOrientation.lockRotation(rotationLocked)
-                } label: {
-                    Image(systemName: rotationLocked ? "lock.rotation" : "lock.rotation.open")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(rotationLocked ? Theme.magenta : .white)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(rotationLocked ? "Destrabar el giro" : "Trabar el giro")
-            }
-            Menu {
-                if reading {
-                    Button { showMarks = true } label: {
-                        Label("Páginas guardadas (\(MarvelBookmarks.shared.list(cvID).count))", systemImage: "bookmark")
-                    }
-                    Toggle(isOn: $night) { Label("Modo nocturno", systemImage: "moon") }
-                    Toggle(isOn: $showClock) { Label("Hora y batería", systemImage: "clock") }
-                    if brightnessOn {
-                        Button { brightnessOn = false } label: { Label("Volver al brillo del iPhone", systemImage: "sun.max") }
-                    }
-                    Toggle(isOn: $showTheirBars) { Label("Barras de Marvel", systemImage: "rectangle.topthird.inset.filled") }
-                    if let context, context.kind != .series {
-                        // Terminar este y pasar al siguiente de la ruta, lista o arco (sin esperar el final de Marvel).
-                        Button {
-                            lastReadID = nil
-                            Task { _ = await goToNextInContext() }
-                        } label: {
-                            Label("Siguiente en \(context.name)", systemImage: "arrow.forward.circle")
-                        }
-                    }
-                }
-                Button { model.reload() } label: { Label("Recargar", systemImage: "arrow.clockwise") }
-                if let id = model.currentID {
-                    Button { MarvelLinks.openInApp(id) } label: {
-                        Label("Abrir en la app de Marvel", systemImage: "arrow.up.forward.app")
-                    }
-                    Button { UIApplication.shared.open(MarvelLinks.issueURL(id)) } label: {
-                        Label("Abrir en Safari", systemImage: "safari")
-                    }
-                }
-                if links.id(forCV: cvID) != nil {
-                    Button { notThisOne() } label: {
-                        Label("No es este cómic: buscar a mano", systemImage: "magnifyingglass")
-                    }
-                    Button(role: .destructive) { links.set(nil, forCV: cvID) } label: {
-                        Label("Olvidar el link de este cómic", systemImage: "link.badge.plus")
-                    }
-                }
-                Button {
-                    // Lo que ve la app en esta página, para pegarlo en el chat si algo se traba.
-                    // También los nombres de las cookies de la sesión (nunca su contenido).
-                    model.webView?.evaluateJavaScript(MarvelScripts.diagnostics) { result, _ in
-                        let page = (result as? String) ?? "Sin datos de la página"
-                        Task { @MainActor in
-                            let cookies = await MarvelSessionKeeper.describe(WKWebsiteDataStore.default().httpCookieStore)
-                            UIPasteboard.general.string = page + "\n\nSesión guardada:\n" + cookies.joined(separator: "\n")
-                            diagnosticsCopied = true
-                        }
-                    }
-                } label: {
-                    Label("Copiar diagnóstico", systemImage: "stethoscope")
-                }
-                Button(role: .destructive) { showSignOut = true } label: {
-                    Label("Cerrar sesión de Marvel", systemImage: "rectangle.portrait.and.arrow.right")
-                }
-            } label: {
+            Menu { menuItems } label: {
                 Image(systemName: "ellipsis.circle").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Más opciones")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 4)
-        .background(Color.black.opacity(reading ? 0.8 : 1).ignoresSafeArea(edges: .top))
+        .background(Color.black.ignoresSafeArea(edges: .top))
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        if reading {
+            // Smart Panel de Marvel (su viñeta por viñeta) y zoom.
+            Button { model.toggleSmartPanel() } label: {
+                Label("Viñeta por viñeta (Smart Panel)", systemImage: "rectangle.split.2x2")
+            }
+            Button { model.toggleZoom() } label: { Label("Zoom", systemImage: "plus.magnifyingglass") }
+            Toggle(isOn: $night) { Label("Modo nocturno", systemImage: "moon") }
+            Toggle(isOn: $showClock) { Label("Hora y batería", systemImage: "clock") }
+            if brightnessOn {
+                Button { brightnessOn = false } label: { Label("Volver al brillo del iPhone", systemImage: "sun.max") }
+            }
+            Toggle(isOn: $showTheirBars) { Label("Barras de Marvel", systemImage: "rectangle.topthird.inset.filled") }
+            if let context, context.kind != .series {
+                // Terminar este y pasar al siguiente de la ruta, lista o arco (sin esperar el final de Marvel).
+                Button {
+                    lastReadID = nil
+                    Task { _ = await goToNextInContext() }
+                } label: {
+                    Label("Siguiente en \(context.name)", systemImage: "arrow.forward.circle")
+                }
+            }
+        }
+        Button { model.reload() } label: { Label("Recargar", systemImage: "arrow.clockwise") }
+        if let id = model.currentID {
+            Button { MarvelLinks.openInApp(id) } label: {
+                Label("Abrir en la app de Marvel", systemImage: "arrow.up.forward.app")
+            }
+            Button { UIApplication.shared.open(MarvelLinks.issueURL(id)) } label: {
+                Label("Abrir en Safari", systemImage: "safari")
+            }
+        }
+        if links.id(forCV: cvID) != nil {
+            Button { notThisOne() } label: {
+                Label("No es este cómic: buscar a mano", systemImage: "magnifyingglass")
+            }
+            Button(role: .destructive) { links.set(nil, forCV: cvID) } label: {
+                Label("Olvidar el link de este cómic", systemImage: "link.badge.plus")
+            }
+        }
+        Button {
+            // Lo que ve la app en esta página, para pegarlo en el chat si algo se traba.
+            // También los nombres de las cookies de la sesión (nunca su contenido).
+            model.webView?.evaluateJavaScript(MarvelScripts.diagnostics) { result, _ in
+                let page = (result as? String) ?? "Sin datos de la página"
+                Task { @MainActor in
+                    let cookies = await MarvelSessionKeeper.describe(WKWebsiteDataStore.default().httpCookieStore)
+                    UIPasteboard.general.string = page + "\n\nSesión guardada:\n" + cookies.joined(separator: "\n")
+                    diagnosticsCopied = true
+                }
+            }
+        } label: {
+            Label("Copiar diagnóstico", systemImage: "stethoscope")
+        }
+        Button(role: .destructive) { showSignOut = true } label: {
+            Label("Cerrar sesión de Marvel", systemImage: "rectangle.portrait.and.arrow.right")
+        }
     }
 
     /// Modo nocturno: luz más cálida y tenue encima (igual que nuestro lector).

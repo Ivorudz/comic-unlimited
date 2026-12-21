@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenLockRotation
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.ZoomIn
@@ -773,7 +774,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
                     }
                 },
                 onSignOut = { showSignOut = true },
-                marksCount = MarvelBookmarks.list(cvID).size,
+                marksCount = MarvelBookmarks.list(cvID).size, title = query.title,
                 onBookmark = {
                     // Marcador: una foto de esta página para sumarla a tu comentario (MarvelBookmarks.kt).
                     val current = cvID
@@ -871,35 +872,38 @@ private fun MarvelTopBar(
     model: MarvelWebModel, reading: Boolean, rotationLocked: Boolean, showTheirBars: Boolean, readContext: ReadContext?, saved: Boolean,
     onClose: () -> Unit, onRotation: () -> Unit, onTheirBars: (Boolean) -> Unit, onNextInContext: () -> Unit,
     onNotThisOne: () -> Unit, onForget: () -> Unit, onDiagnostics: () -> Unit, onSignOut: () -> Unit,
-    marksCount: Int, onBookmark: () -> Unit, onMarks: () -> Unit,
+    marksCount: Int, onBookmark: () -> Unit, onMarks: () -> Unit, title: String,
 ) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = if (reading) 0.8f else 1f)).statusBarsPadding()
-            .heightIn(min = 52.dp).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Cerrar", tint = Color.White) }
-        // La flecha de atrás solo fuera del lector (en la búsqueda o al iniciar sesión); sin título (0.12).
-        if (!reading) {
+    // En el lector: casi igual a la barra de nuestro lector (Reader.kt): ✕, título, marcador, candado de giro y ⚙︎.
+    val barModifier = if (reading) Modifier.fillMaxWidth()
+        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
+        .statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp)
+    else Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = 4.dp)
+    Row(barModifier, verticalAlignment = Alignment.CenterVertically) {
+        if (reading) {
+            ReaderRoundButton(Icons.Filled.Close, "Cerrar", onClose)
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+            if (model.loading) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp).padding(end = 6.dp))
+            // Marcador: guarda una captura de esta página para sumarla a tu comentario (MarvelBookmarks.kt).
+            ReaderRoundButton(Icons.Filled.BookmarkBorder, "Guardar esta página", onBookmark)
+            Spacer(Modifier.width(6.dp))
+            ReaderRoundButton(if (rotationLocked) Icons.Filled.ScreenLockRotation else Icons.Filled.ScreenRotation,
+                              if (rotationLocked) "Destrabar el giro" else "Trabar el giro", onRotation)
+            Spacer(Modifier.width(6.dp))
+        } else {
+            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Cerrar", tint = Color.White) }
             IconButton(onClick = { model.goBack() }, enabled = model.canGoBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = if (model.canGoBack) Color.White else Color.White.copy(alpha = 0.35f))
             }
-        }
-        Spacer(Modifier.weight(1f))
-        if (model.loading) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-        if (reading) {
-            IconButton(onClick = onBookmark) { Icon(Icons.Filled.BookmarkBorder, "Guardar esta página", tint = Color.White) }
-            // Smart Panel de Marvel (su viñeta por viñeta), zoom y candado de giro.
-            IconButton(onClick = { model.toggleSmartPanel() }) { Icon(Icons.Filled.GridView, "Viñeta por viñeta (Smart Panel)", tint = Color.White) }
-            IconButton(onClick = { model.toggleZoom() }) { Icon(Icons.Filled.ZoomIn, "Zoom", tint = Color.White) }
-            IconButton(onClick = onRotation) {
-                Icon(if (rotationLocked) Icons.Filled.ScreenLockRotation else Icons.Filled.ScreenRotation,
-                     if (rotationLocked) "Destrabar el giro" else "Trabar el giro",
-                     tint = if (rotationLocked) AppColors.accent else Color.White)
-            }
+            Spacer(Modifier.weight(1f))
+            if (model.loading) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
         }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Más opciones", tint = Color.White) }
+            if (reading) ReaderRoundButton(Icons.Filled.Settings, "Opciones de lectura") { menu = true }
+            else IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Más opciones", tint = Color.White) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 @Composable
                 fun item(text: String, checked: Boolean? = null, danger: Boolean = false, action: () -> Unit) =
@@ -912,6 +916,9 @@ private fun MarvelTopBar(
                     )
                 if (reading) {
                     item("Páginas guardadas ($marksCount)", action = onMarks)
+                    // Smart Panel de Marvel (su viñeta por viñeta) y zoom.
+                    item("Viñeta por viñeta (Smart Panel)") { model.toggleSmartPanel() }
+                    item("Zoom") { model.toggleZoom() }
                     item("Modo nocturno", ReaderPrefs.night) { ReaderPrefs.changeNight(!ReaderPrefs.night) }
                     item("Hora y batería", ReaderPrefs.clock) { ReaderPrefs.changeClock(!ReaderPrefs.clock) }
                     if (ReaderPrefs.brightnessOn) item("Volver al brillo del teléfono") { ReaderPrefs.setBrightness(false) }

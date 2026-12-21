@@ -1945,12 +1945,12 @@ struct BrightnessCornerGesture: UIViewRepresentable {
 
 // MARK: - Estilo moderno del lector
 
-private extension View {
-    /// Fondo de los botones de arriba: cápsula clara (clásico) o de vidrio (moderno).
+extension View {
+    /// Fondo de los botones de arriba: cápsula clara (clásico) o de vidrio (moderno). También en el lector de Marvel.
     func readerButtonBackground() -> some View { modifier(ReaderButtonBackground()) }
 }
 
-private struct ReaderButtonBackground: ViewModifier {
+struct ReaderButtonBackground: ViewModifier {
     func body(content: Content) -> some View {
         if AppearanceSettings.shared.modern {
             content
