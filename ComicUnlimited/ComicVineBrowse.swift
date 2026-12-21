@@ -166,6 +166,11 @@ struct SeriesView: View {
                     ReviewSection(template: RealLibrary.makeEntry(detail))
                     ComicVineSummary(deck: detail.deck, description: detail.description)
                         .padding(.top, 16)
+                    let characters = (detail.characterCredits ?? []).sorted { $0.count > $1.count }.prefix(15)
+                    if !characters.isEmpty {
+                        SectionTitle("Personajes")
+                        CharacterStrip(refs: characters.map { CVRef(id: $0.id, name: $0.name) })
+                    }
                     SectionTitle("Números")
                     if issues.isEmpty {
                         Text("Comic Vine no tiene números cargados para esta serie.")

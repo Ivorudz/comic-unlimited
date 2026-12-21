@@ -335,9 +335,20 @@ object ProfileFavorites {
                 FavoriteKind.CHARACTER -> e.characters.forEach { add(it.id, it.name, null) }
             }
         }
-        if (kind == FavoriteKind.SERIES) Library.comics.forEach { c -> c.cvSeriesID?.let { add(it, c.cvSeriesName ?: c.displayTitle, null) } }
+        if (kind == FavoriteKind.SERIES) {
+            Library.comics.forEach { c -> c.cvSeriesID?.let { add(it, c.cvSeriesName ?: c.displayTitle, null) } }
+        } else {
+            // Los personajes y autores de las series que tenés (ficha de cada serie, guardada en el teléfono).
+            yourSeries().forEach { series ->
+                val cast = SeriesCast.saved[series] ?: return@forEach
+                (if (kind == FavoriteKind.CHARACTER) cast.characters else cast.people).forEach { add(it.first, it.second, null) }
+            }
+        }
         return found.values.sortedWith(compareByDescending<Candidate> { it.count }.thenBy { it.item.name })
     }
+
+    /** Las series de tus listas, de los números de tus listas y de tu Biblioteca (las que más aparecen primero). */
+    fun yourSeries(): List<Int> = candidates(FavoriteKind.SERIES).map { it.item.cvID }
 
     /** Completa las fotos y tapas que faltan (una consulta a Comic Vine por tipo). */
     suspend fun loadImages() {
@@ -363,6 +374,63 @@ object ProfileFavorites {
             if (item.image == null) images[item.key]?.let { items[i] = item.copy(image = it) }
         }
         save()
+    }
+}
+
+/** Personajes y autores principales de cada serie (de su ficha en Comic Vine), en `cache/series-elenco.json`.
+ *  Se piden como mucho 10 series por vez. */
+object SeriesCast {
+    class Cast(val characters: List<Pair<Int, String>>, val people: List<Pair<Int, String>>, val date: Long)
+
+    val saved = androidx.compose.runtime.mutableStateMapOf<Int, Cast>()
+    var loading by mutableStateOf(false)
+        private set
+    private var loaded = false
+    private val file get() = java.io.File(AppFiles.cache, "series-elenco.json")
+
+    private fun load() {
+        if (loaded) return
+        loaded = true
+        runCatching {
+            val o = JSONObject(file.readText())
+            fun list(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONArray(i).let { it.getInt(0) to it.getString(1) } }
+            o.keys().forEach { k ->
+                val e = o.getJSONObject(k)
+                saved[k.toInt()] = Cast(list(e.optJSONArray("c")), list(e.optJSONArray("p")), e.optLong("t"))
+            }
+        }
+    }
+
+    /** Pide la ficha de las series que todavía no tienen elenco (o que tienen más de 30 días). */
+    suspend fun fill(series: List<Int>) {
+        load()
+        if (loading || !Settings.hasComicVine) return
+        val old = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+        val missing = series.filter { id -> id > 0 && (saved[id]?.let { it.date < old } ?: true) }.take(10)
+        if (missing.isEmpty()) return
+        loading = true
+        try {
+            for (id in missing) {
+                val detail = runCatching { ComicVine.series(id) }.getOrNull() ?: continue
+                fun top(list: List<CVCountRef>, limit: Int) =
+                    list.sortedByDescending { it.count }.take(limit).mapNotNull { r -> r.name?.let { r.id to it } }
+                saved[id] = Cast(top(detail.characterCredits, 12), top(detail.personCredits, 8), System.currentTimeMillis())
+                save()
+            }
+        } finally {
+            loading = false
+        }
+    }
+
+    fun ensureLoaded() = load()
+
+    private fun save() {
+        runCatching {
+            val o = JSONObject()
+            fun arr(l: List<Pair<Int, String>>) = JSONArray(l.map { JSONArray().put(it.first).put(it.second) })
+            saved.forEach { (k, v) -> o.put("$k", JSONObject().put("c", arr(v.characters)).put("p", arr(v.people)).put("t", v.date)) }
+            file.writeText(o.toString())
+        }
     }
 }
 
@@ -418,7 +486,7 @@ fun FavoritesShowcase(onEdit: () -> Unit) {
                         when (item.kind) {
                             FavoriteKind.SERIES -> Nav.push(Route.Series(item.cvID, item.name))
                             FavoriteKind.PERSON -> Nav.push(Route.Person(item.cvID, item.name))
-                            FavoriteKind.CHARACTER -> {}
+                            FavoriteKind.CHARACTER -> Nav.push(Route.Character(item.cvID, item.name))
                         }
                     }, horizontalAlignment = Alignment.CenterHorizontally) {
                         if (item.kind == FavoriteKind.SERIES) {
@@ -449,8 +517,33 @@ fun FavoritesShowcase(onEdit: () -> Unit) {
 fun FavoritesEditor(onDismiss: () -> Unit) {
     var kind by remember { mutableStateOf(FavoriteKind.SERIES) }
     var query by remember { mutableStateOf("") }
+    var webResults by remember { mutableStateOf<List<Pair<FavoriteItem, String>>>(emptyList()) }
+    var webSearching by remember { mutableStateOf(false) }
+    var webFailed by remember { mutableStateOf(false) }
+    SeriesCast.ensureLoaded()
     val all = ProfileFavorites.candidates(kind)
-    val shown = if (query.isBlank()) all else all.filter { it.item.name.contains(query.trim(), ignoreCase = true) }
+    val trimmed = query.trim()
+    val shown = if (trimmed.isEmpty()) all else all.filter { it.item.name.contains(trimmed, ignoreCase = true) }
+    val shownKeys = shown.map { it.item.key }.toSet()
+    val fromWeb = webResults.filter { it.first.key !in shownKeys }
+    LaunchedEffect(kind) { if (kind != FavoriteKind.SERIES) SeriesCast.fill(ProfileFavorites.yourSeries()) }
+    LaunchedEffect(kind, trimmed) {
+        webFailed = false
+        if (trimmed.length < 3 || !Settings.hasComicVine) { webResults = emptyList(); webSearching = false; return@LaunchedEffect }
+        webSearching = true
+        kotlinx.coroutines.delay(600)
+        val resource = when (kind) { FavoriteKind.SERIES -> "volume"; FavoriteKind.PERSON -> "person"; FavoriteKind.CHARACTER -> "character" }
+        val result = runCatching { ComicVine.searchPage(trimmed, resource, 1).first }
+        webResults = result.getOrDefault(emptyList()).mapNotNull { r ->
+            val name = r.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val image = if (kind == FavoriteKind.SERIES) (r.image?.small ?: r.image?.medium) else (r.image?.medium ?: r.image?.small)
+            val detail = listOfNotNull(r.realName?.takeIf { it.isNotBlank() && it != name }, r.startYear?.takeIf { it.isNotBlank() }, r.publisher?.name)
+                .joinToString(" · ")
+            FavoriteItem(kind, r.id, name, image) to detail
+        }
+        webFailed = result.isFailure
+        webSearching = false
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                      containerColor = AppColors.card) {
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -472,34 +565,64 @@ fun FavoritesEditor(onDismiss: () -> Unit) {
             }
             item {
                 Box(Modifier.padding(top = 10.dp)) { ChoiceChips(FavoriteKind.entries, kind, { it.plural }) { kind = it } }
-                OutlinedTextField(query, { query = it }, placeholder = { Text("Buscar") }, singleLine = true,
-                                  colors = fieldColors(), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                OutlinedTextField(query, { query = it }, singleLine = true, colors = fieldColors(),
+                                  placeholder = { Text(when (kind) { FavoriteKind.CHARACTER -> "Buscar personajes"; FavoriteKind.PERSON -> "Buscar autores"; else -> "Buscar series" }) },
+                                  modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                 Text(if (ProfileFavorites.isFull) "Ya tenés ${ProfileFavorites.LIMIT}. Sacá uno para elegir otro."
-                     else "Salen de los cómics de tus listas y tu Biblioteca. Los autores y personajes aparecen al abrir la ficha de cada número.",
+                     else "Salen de tus listas, tu Biblioteca y las series que tenés. Si no está, escribí su nombre para buscarlo en Comic Vine.",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                if (shown.isEmpty()) {
+            }
+            if (trimmed.length >= 3) {
+                item {
+                    Text("En Comic Vine", color = AppColors.ink2, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium,
+                         modifier = Modifier.padding(top = 10.dp))
+                    val note = when {
+                        !Settings.hasComicVine -> "Cargá tu clave de Comic Vine para buscar más."
+                        webSearching && fromWeb.isEmpty() -> "Buscando en Comic Vine…"
+                        webFailed -> "No se pudo buscar en Comic Vine."
+                        fromWeb.isEmpty() -> "Comic Vine no encontró otros."
+                        else -> null
+                    }
+                    if (note != null) Text(note, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+                }
+                items(fromWeb, key = { "web-" + it.first.key }) { (item, detail) -> FavoriteRow(item, detail = detail) }
+            }
+            item {
+                Text("De tus cómics", color = AppColors.ink2, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium,
+                     modifier = Modifier.padding(top = 10.dp))
+                if (SeriesCast.loading && kind != FavoriteKind.SERIES) {
+                    Text(if (kind == FavoriteKind.CHARACTER) "Sumando los personajes de tus series…" else "Sumando los autores de tus series…",
+                         color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+                } else if (shown.isEmpty()) {
                     Text(if (all.isEmpty()) when (kind) {
                         FavoriteKind.SERIES -> "Todavía no hay series en tus listas ni en tu Biblioteca."
-                        FavoriteKind.PERSON -> "Todavía no hay autores: abrí la ficha de un número que tengas en tus listas."
-                        FavoriteKind.CHARACTER -> "Todavía no hay personajes: abrí la ficha de un número que tengas en tus listas."
-                    } else "No hay coincidencias.", color = AppColors.ink2, modifier = Modifier.padding(vertical = 8.dp))
+                        FavoriteKind.PERSON -> "Todavía no hay autores de tus cómics. Escribí un nombre para buscarlo en Comic Vine."
+                        FavoriteKind.CHARACTER -> "Todavía no hay personajes de tus cómics. Escribí un nombre para buscarlo en Comic Vine."
+                    } else "No hay coincidencias en tus cómics.", color = AppColors.ink2, modifier = Modifier.padding(vertical = 8.dp))
                 }
             }
-            items(shown, key = { "cand-" + it.item.key }) { candidate ->
-                val chosen = ProfileFavorites.contains(candidate.item)
-                val enabled = chosen || !ProfileFavorites.isFull
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = enabled) { ProfileFavorites.toggle(candidate.item) }.padding(vertical = 6.dp)) {
-                    Text(candidate.item.name, color = if (enabled) AppColors.ink else AppColors.ink2, modifier = Modifier.weight(1f))
-                    Text("${candidate.count}", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall,
-                         modifier = Modifier.padding(horizontal = 8.dp))
-                    Icon(if (chosen) Icons.Filled.CheckCircle else Icons.Outlined.Circle, null,
-                         tint = if (chosen) AppColors.accent else AppColors.ink2)
-                }
-            }
+            items(shown, key = { "cand-" + it.item.key }) { candidate -> FavoriteRow(candidate.item, count = candidate.count) }
             item { Spacer(Modifier.height(32.dp)) }
         }
+    }
+}
+
+@Composable
+private fun FavoriteRow(item: FavoriteItem, count: Int? = null, detail: String? = null) {
+    val chosen = ProfileFavorites.contains(item)
+    val enabled = chosen || !ProfileFavorites.isFull
+    Row(verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled) { ProfileFavorites.toggle(item) }.padding(vertical = 6.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(item.name, color = if (enabled) AppColors.ink else AppColors.ink2)
+            if (!detail.isNullOrBlank()) Text(detail, color = AppColors.ink2, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                              overflow = TextOverflow.Ellipsis)
+        }
+        if (count != null) Text("$count", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp))
+        Icon(if (chosen) Icons.Filled.CheckCircle else Icons.Outlined.Circle, null,
+             tint = if (chosen) AppColors.accent else AppColors.ink2)
     }
 }
 

@@ -419,8 +419,19 @@ final class ProfileFavorites {
             for comic in LocalLibrary.shared.items {
                 if let s = comic.cvSeriesID { add(s, comic.cvSeriesName ?? comic.displayTitle, nil) }
             }
+        } else {
+            // Los personajes y autores de las series que tenés (ficha de cada serie, guardada en el iPhone).
+            for series in yourSeries() {
+                guard let cast = SeriesCast.shared.saved[series] else { continue }
+                for member in (kind == .character ? cast.characters : cast.people) { add(member.id, member.name, nil) }
+            }
         }
         return found.values.sorted { $0.count != $1.count ? $0.count > $1.count : $0.item.name < $1.item.name }
+    }
+
+    /// Las series de tus listas, de los números de tus listas y de tu Biblioteca (las que más aparecen primero).
+    static func yourSeries() -> [Int] {
+        candidates(.series).map(\.item.cvID)
     }
 
     /// Completa las fotos y tapas que faltan (una consulta a Comic Vine por tipo).
@@ -447,6 +458,65 @@ final class ProfileFavorites {
             if let url = images[items[index].id] { items[index].image = url }
         }
         save()
+    }
+}
+
+/// Personajes y autores principales de cada serie (de la ficha de la serie en Comic Vine).
+/// Se guardan en la carpeta de caché; se piden como mucho 10 series por vez.
+@MainActor @Observable
+final class SeriesCast {
+    static let shared = SeriesCast()
+
+    struct Member: Codable, Hashable {
+        let id: Int
+        let name: String
+    }
+
+    struct Cast: Codable {
+        var characters: [Member]
+        var people: [Member]
+        var date: Date
+    }
+
+    private(set) var saved: [Int: Cast] = [:]
+    private(set) var loading = false
+
+    private static var file: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("series-elenco.json")
+    }
+
+    private init() {
+        if let file = Self.file, let data = try? Data(contentsOf: file),
+           let decoded = try? JSONDecoder().decode([Int: Cast].self, from: data) {
+            saved = decoded
+        }
+    }
+
+    /// Pide la ficha de las series que todavía no tienen elenco (o que tienen más de 30 días).
+    func fill(_ series: [Int]) async {
+        guard !loading, !ComicVineKey.current.isEmpty else { return }
+        let old = Date().addingTimeInterval(-30 * 24 * 3600)
+        let missing = series.filter { id in id > 0 && (saved[id].map { $0.date < old } ?? true) }.prefix(10)
+        guard !missing.isEmpty else { return }
+        loading = true
+        defer { loading = false }
+        let client = ComicVineKey.client
+        for id in missing {
+            guard !Task.isCancelled else { break }
+            guard let detail = try? await client.series(id: id) else { continue }
+            func top(_ list: [CVCountRef]?, _ limit: Int) -> [Member] {
+                (list ?? []).sorted { $0.count > $1.count }.prefix(limit)
+                    .compactMap { ref in ref.name.map { Member(id: ref.id, name: $0) } }
+            }
+            saved[id] = Cast(characters: top(detail.characterCredits, 12), people: top(detail.personCredits, 8), date: Date())
+            save()
+        }
+    }
+
+    private func save() {
+        guard let file = Self.file, let data = try? JSONEncoder().encode(saved) else { return }
+        try? data.write(to: file, options: .atomic)
     }
 }
 
@@ -574,7 +644,9 @@ struct FavoritesShowcase: View {
                 .buttonStyle(CardPressStyle())
                 .frame(maxWidth: .infinity)
         case .character:
-            card
+            NavigationLink(value: CVRoute.character(id: item.cvID, name: item.name)) { card }
+                .buttonStyle(CardPressStyle())
+                .frame(maxWidth: .infinity)
         }
     }
 }
@@ -584,11 +656,19 @@ struct FavoritesEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var kind: FavoriteItem.Kind = .series
     @State private var query = ""
+    @State private var webResults: [FavoriteItem] = []
+    @State private var webDetails: [String: String] = [:]
+    @State private var webSearching = false
+    @State private var webFailed = false
     private var favorites: ProfileFavorites { ProfileFavorites.shared }
+    private var cast: SeriesCast { SeriesCast.shared }
+    private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         let all = ProfileFavorites.candidates(kind)
-        let shown = query.isEmpty ? all : all.filter { $0.item.name.localizedCaseInsensitiveContains(query) }
+        let shown = trimmed.isEmpty ? all : all.filter { $0.item.name.localizedCaseInsensitiveContains(trimmed) }
+        let shownIDs = Set(shown.map(\.id))
+        let fromWeb = webResults.filter { !shownIDs.contains($0.id) }
         NavigationStack {
             List {
                 Section {
@@ -622,33 +702,57 @@ struct FavoritesEditor: View {
                     .listRowInsets(EdgeInsets())
                 }
 
+                if trimmed.count >= 3 {
+                    Section {
+                        if webSearching && fromWeb.isEmpty {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("Buscando en Comic Vine…").font(.subheadline).foregroundStyle(Theme.ink2)
+                            }
+                        } else if webFailed {
+                            Text("No se pudo buscar en Comic Vine.").font(.subheadline).foregroundStyle(Theme.ink2)
+                        } else if fromWeb.isEmpty && !ComicVineKey.current.isEmpty {
+                            Text("Comic Vine no encontró otros.").font(.subheadline).foregroundStyle(Theme.ink2)
+                        } else if ComicVineKey.current.isEmpty {
+                            Text("Cargá tu clave de Comic Vine para buscar más.").font(.subheadline).foregroundStyle(Theme.ink2)
+                        }
+                        ForEach(fromWeb) { item in
+                            row(item, detail: webDetails[item.id])
+                        }
+                    } header: {
+                        Text("En Comic Vine")
+                    }
+                }
+
                 Section {
-                    if shown.isEmpty {
-                        Text(all.isEmpty ? emptyText : "No hay coincidencias.")
+                    if cast.loading && kind != .series {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(kind == .character ? "Sumando los personajes de tus series…" : "Sumando los autores de tus series…")
+                                .font(.subheadline).foregroundStyle(Theme.ink2)
+                        }
+                    }
+                    if shown.isEmpty && !(cast.loading && kind != .series) {
+                        Text(all.isEmpty ? emptyText : "No hay coincidencias en tus cómics.")
                             .font(.subheadline)
                             .foregroundStyle(Theme.ink2)
                     }
                     ForEach(shown) { candidate in
-                        let chosen = favorites.contains(candidate.item)
-                        Button { favorites.toggle(candidate.item) } label: {
-                            HStack {
-                                Text(candidate.item.name).foregroundStyle(Theme.ink)
-                                Spacer()
-                                Text("\(candidate.count)").font(.caption).foregroundStyle(Theme.ink2)
-                                Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(chosen ? Theme.magenta : Theme.ink2)
-                            }
-                        }
-                        .disabled(!chosen && favorites.isFull)
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
+                        row(candidate.item, count: candidate.count)
                     }
+                } header: {
+                    Text("De tus cómics")
                 } footer: {
                     Text(favorites.isFull
                          ? "Ya tenés \(ProfileFavorites.limit). Sacá uno para elegir otro."
-                         : "Salen de los cómics de tus listas y tu Biblioteca. Los autores y personajes aparecen al abrir la ficha de cada número.")
+                         : "Salen de tus listas, tu Biblioteca y las series que tenés. Si no está, escribí su nombre para buscarlo en Comic Vine.")
                 }
             }
-            .searchable(text: $query, prompt: "Buscar")
+            .searchable(text: $query, prompt: kind == .character ? "Buscar personajes" : kind == .person ? "Buscar autores" : "Buscar series")
+            .task(id: kind) {
+                if kind != .series { await cast.fill(ProfileFavorites.yourSeries()) }
+            }
+            .task(id: "\(kind.rawValue)|\(trimmed)") { await searchWeb() }
             .tint(Theme.magenta)
             .navigationTitle("Favoritos")
             .navigationBarTitleDisplayMode(.inline)
@@ -658,11 +762,74 @@ struct FavoritesEditor: View {
         }
     }
 
+    private func row(_ item: FavoriteItem, count: Int? = nil, detail: String? = nil) -> some View {
+        let chosen = favorites.contains(item)
+        return Button { favorites.toggle(item) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name).foregroundStyle(Theme.ink)
+                    if let detail, !detail.isEmpty {
+                        Text(detail).font(.caption).foregroundStyle(Theme.ink2).lineLimit(1)
+                    }
+                }
+                Spacer()
+                if let count { Text("\(count)").font(.caption).foregroundStyle(Theme.ink2) }
+                Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(chosen ? Theme.magenta : Theme.ink2)
+            }
+        }
+        .disabled(!chosen && favorites.isFull)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// Busca en Comic Vine lo que escribiste (con 3 letras o más, al dejar de escribir).
+    private func searchWeb() async {
+        let text = trimmed
+        webFailed = false
+        guard text.count >= 3, !ComicVineKey.current.isEmpty else {
+            webResults = []
+            webSearching = false
+            return
+        }
+        webSearching = true
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        guard !Task.isCancelled else { return }
+        let resource: String
+        switch kind {
+        case .series: resource = "volume"
+        case .person: resource = "person"
+        case .character: resource = "character"
+        }
+        let currentKind = kind
+        do {
+            let found = try await ComicVineKey.client.searchPage(text, resource: resource, page: 1).results
+            guard !Task.isCancelled else { return }
+            var details: [String: String] = [:]
+            webResults = found.compactMap { result in
+                guard let name = result.name, !name.isEmpty else { return nil }
+                let image = currentKind == .series ? result.image?.small : result.image?.medium
+                let item = FavoriteItem(kind: currentKind, cvID: result.id, name: name, image: image?.absoluteString)
+                var parts: [String] = []
+                if let real = result.realName, !real.isEmpty, real != name { parts.append(real) }
+                if let year = result.startYear, !year.isEmpty { parts.append(year) }
+                if let publisher = result.publisher?.name { parts.append(publisher) }
+                details[item.id] = parts.joined(separator: " · ")
+                return item
+            }
+            webDetails = details
+        } catch {
+            guard !Task.isCancelled else { return }
+            webResults = []
+            webFailed = true
+        }
+        webSearching = false
+    }
+
     private var emptyText: String {
         switch kind {
         case .series: return "Todavía no hay series en tus listas ni en tu Biblioteca."
-        case .person: return "Todavía no hay autores: abrí la ficha de un número que tengas en tus listas."
-        case .character: return "Todavía no hay personajes: abrí la ficha de un número que tengas en tus listas."
+        case .person: return "Todavía no hay autores de tus cómics. Escribí un nombre para buscarlo en Comic Vine."
+        case .character: return "Todavía no hay personajes de tus cómics. Escribí un nombre para buscarlo en Comic Vine."
         }
     }
 }

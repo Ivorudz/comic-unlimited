@@ -184,6 +184,11 @@ fun SeriesScreen(id: Int, name: String) {
         item { RealLibraryControls(RealEntry.of(d)) }
         item { ReviewSection(RealEntry.of(d)) }
         if (hasSummary(d.deck, d.description)) item { Box(Modifier.padding(top = 16.dp)) { ComicVineSummary(d.deck, d.description) } }
+        val characters = d.characterCredits.sortedByDescending { it.count }.take(15).map { CVRef(it.id, it.name) }
+        if (characters.isNotEmpty()) {
+            section("Personajes")
+            item { CharacterStrip(characters) }
+        }
         section("Números")
         if (issues.isEmpty()) item { Text("Comic Vine no tiene números cargados para esta serie.", color = AppColors.ink2) }
         items(issues, key = { it.id }) { issue ->
