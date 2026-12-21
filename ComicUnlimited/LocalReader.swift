@@ -901,8 +901,29 @@ struct ReaderSettingsSheet: View {
         profiles.save(.init(name: ReadingProfiles.seriesName(for: comic), direction: direction, fit: fit), for: comic)
     }
 
+    /// Dentro de Configuración (sin su propia barra ni botón Listo).
+    var embedded = false
+
     var body: some View {
-        NavigationStack {
+        if embedded {
+            form
+                .navigationTitle("Opciones del lector")
+                .navigationBarTitleDisplayMode(.inline)
+        } else {
+            NavigationStack {
+                form
+                    .navigationTitle("Opciones de lectura")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Listo") { dismiss() }
+                        }
+                    }
+            }
+        }
+    }
+
+    private var form: some View {
             Form {
                 if let comic, hasSeries {
                     Section {
@@ -993,14 +1014,6 @@ struct ReaderSettingsSheet: View {
                 }
             }
             .tint(Theme.magenta)
-            .navigationTitle("Opciones de lectura")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo") { dismiss() }
-                }
-            }
-        }
     }
 }
 

@@ -5,10 +5,17 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
-## 0.57 y Android 0.11 · Aviso de versión nueva, buscador y arreglos
-- **Aviso de versión nueva**: al abrir la app se fija (como mucho cada 6 horas) si salió una versión nueva y la muestra arriba en Inicio, con lo que trae. En Android, "Actualizar" la baja adentro de la app y Android pregunta si la instalás. En el iPhone, "Copiar el link" para pegarlo en LiveContainer (＋ → Instalar desde URL) o "Bajarlo con Safari". También en Perfil → Configuración → Versión de la app ("Buscar").
+## 0.57 y Android 0.11 · Perfil nuevo, estadísticas, aviso de versión nueva y buscador
+- **Perfil nuevo**: arriba tu perfil de la comunidad y tu **nivel de Rutas**; después **tus números del año** (cómics leídos, páginas, horas y días seguidos), botones a **Estadísticas, Medallas, Mis comentarios, Historial y Tu año en cómics**, tus **Favoritos** y tus listas (Leyendo, Quiero leer, Leídos) en **filas de tapas** con "Ver todo" (con buscador y orden).
+- **Configuración aparte**: el engranaje ⚙︎ de arriba en Perfil abre una pantalla ordenada por temas (Cuentas, Apariencia, Lector, Biblioteca, Buscador y textos, Metron, Espacio y Ayuda). Suma **"Opciones del lector"** (las de siempre, sin abrir un cómic) y **"Espacio"** (cuánto ocupan tus cómics, las portadas, las viñetas y las páginas de amigos, con botones para borrar las copias).
+- **Estadísticas**: este año o desde siempre; un **calendario de las últimas 18 semanas** (más color = más tiempo leyendo), lo que más leés (series, guionistas, personajes y editoriales) y una **meta de cómics del año** con su aro de avance.
+- **Medallas**: por cómics leídos, días seguidos, maratón de 2 horas, leer de noche o temprano, terminar una serie o un arco, comentar, puntuar, leer 5 editoriales, cumplir tu meta y las de Rutas.
+- **Tu año en cómics**: un resumen (cuántos leíste, páginas, horas, el mes con más lecturas, la serie, el guionista y el personaje que más leíste, el mejor puntuado) para **compartir** (en el iPhone como imagen; en Android como texto).
+- **Favoritos**: elegí hasta 4 series, autores o personajes de los que tenés en tus listas; se ven con su tapa o su foto.
+- Desde ahora se guarda **cuándo** pasó cada cómic a Leído (lo de antes usa la última vez que lo cambiaste). Al abrir la ficha de un número de tus listas se completan sus guionistas y personajes (para las estadísticas).
+- **Aviso de versión nueva**: al abrir la app se fija (como mucho cada 6 horas) si salió una versión nueva y la muestra arriba en Inicio, con lo que trae. En Android, "Actualizar" la baja adentro de la app y Android pregunta si la instalás. En el iPhone, "Copiar el link" para pegarlo en LiveContainer (＋ → Instalar desde URL) o "Bajarlo con Safari". También en Perfil → ⚙︎ → Ayuda → Versión de la app ("Buscar").
 - **El buscador muestra resultados mientras escribís** (sin tocar Buscar), y arriba tus propios cómics que coinciden ("En tu Biblioteca").
-- **El buscador ya no se corta en 30 series**: al bajar hasta el final carga las siguientes, hasta mostrarlas todas. Si preferís **páginas** (‹ 1 2 3 … ›), prendé Perfil → Configuración → "Resultados del buscador por páginas".
+- **El buscador ya no se corta en 30 series**: al bajar hasta el final carga las siguientes, hasta mostrarlas todas. Si preferís **páginas** (‹ 1 2 3 … ›), prendé Perfil → ⚙︎ → "Resultados por páginas".
 - Si empezaste un cómic en Marvel Comics y después lo **terminaste en tu Biblioteca**, ya no queda en "Seguir leyendo" como "En Marvel Comics" (lo que ya estaba así se limpia solo).
 - La foto de una página comentada se ve **entera, del tamaño de la pantalla**, sobre negro (antes se abría con mucho zoom). Tocar o la X cierra. Mantener apretada la página abre "Abrir en mi copia" si tenés el cómic.
 - En Comunidad, **tus comentarios van mezclados con los de tus amigos** en "Comentarios" (ya no hay una parte aparte "Mis comentarios"; siguen todos juntos en Perfil).

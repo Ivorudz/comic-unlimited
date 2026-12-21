@@ -1,261 +1,80 @@
 import SwiftUI
 
-// Pestaña Perfil: tus listas de cómics reales (Leyendo, Quiero leer, Leídos) con portadas y puntajes.
-// Las listas se arman desde la ficha de cada cómic real (botones y estrellas).
+// Pestaña Perfil (0.57): tu encabezado (comunidad y nivel de Rutas), números del año, accesos
+// (Estadísticas, Medallas, Mis comentarios, Historial, Tu año en cómics), favoritos y tus listas
+// en filas de tapas. La Configuración está aparte, en el engranaje de arriba (SettingsView.swift).
 
 struct ProfileView: View {
-    @State private var selected: RealLibrary.Status = .reading
-    @AppStorage(AppSettings.showMissingKey) private var showMissing = true
-    @AppStorage(AppSettings.autoLinkKey) private var autoLink = true
-    @AppStorage(MetronSync.enabledKey) private var metronSync = true
-    /// Resultados del buscador por páginas (apagado: todos seguidos, se cargan más al bajar).
-    @AppStorage(SeriesSearchView.pagedKey) private var searchPaged = false
-    @AppStorage(TranslationSettings.enabledKey) private var translate = true
-    @AppStorage(TranslationSettings.languageKey) private var language = "es"
-    @AppStorage(WelcomeGuide.doneKey) private var welcomeDone = true
+    @State private var editingFavorites = false
+    @AppStorage(ReadingGoal.currentKey) private var goal = 0
     private var library: RealLibrary { RealLibrary.shared }
+    private var routeScore: ProfileRouteScore { ProfileRouteScore.shared }
 
-    private static let tabs: [(status: RealLibrary.Status, label: String)] = [
-        (.reading, "Leyendo"),
-        (.wantToRead, "Quiero leer"),
-        (.read, "Leídos"),
-    ]
+    private static let lists: [RealLibrary.Status] = [.reading, .wantToRead, .read]
 
     var body: some View {
-        let all = Array(library.entries.values)
-        let list = all.filter { $0.status == selected }.sorted { $0.updated > $1.updated }
-        let rated = all.compactMap(\.rating)
+        let stats = ReadingStats.current()
+        let thisYear = stats.reads(year: ReadingStats.thisYear).count
 
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Perfil")
-                        .font(.system(.largeTitle, weight: .black).width(Theme.titleWidth))
-                        .foregroundStyle(Theme.ink)
-                        .misprint(0.7)
-                        .padding(.top, 20)
-
-                    // Tu perfil en la comunidad (si entraste).
-                    ProfileCommunityCard()
-
-                    // Números rápidos.
-                    HStack(spacing: 10) {
-                        StatTile(value: "\(all.filter { $0.status == .read }.count)", label: "Leídos")
-                        StatTile(value: "\(all.filter { $0.status == .reading }.count)", label: "Leyendo")
-                        StatTile(value: "\(all.filter { $0.status == .wantToRead }.count)", label: "Quiero leer")
-                        StatTile(value: rated.isEmpty ? "–" : String(format: "%.1f", Double(rated.reduce(0, +)) / Double(rated.count)),
-                                 label: "Puntaje que das")
-                    }
-                    .padding(.top, 18)
-
-                    SectionTitle("Tus listas")
-                    Picker("Lista", selection: $selected) {
-                        ForEach(Self.tabs, id: \.status) { tab in
-                            Text(tab.label).tag(tab.status)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    if list.isEmpty {
-                        Text(emptyText)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.ink2)
-                            .padding(.vertical, 18)
-                    } else {
-                        ForEach(list, id: \.key) { entry in
-                            Group {
-                                if entry.id < 0 {
-                                    // Guardado desde una ficha de Metron (Comic Vine todavía no lo tenía).
-                                    NavigationLink(value: LibraryRoute.metronIssue(-entry.id)) { EntryRow(entry: entry) }
-                                } else {
-                                    NavigationLink(value: entry.isArc
-                                                   ? CVRoute.arc(id: entry.id, name: entry.title)
-                                                   : entry.isSeries
-                                                   ? CVRoute.series(id: entry.id, name: entry.title)
-                                                   : CVRoute.issue(id: entry.id, title: entry.title)) {
-                                        EntryRow(entry: entry)
-                                    }
-                                }
-                            }
-                            .buttonStyle(CardPressStyle())
-                        }
-                    }
-
-                    SectionTitle("Mis comentarios")
-                    let reviews = RealLibrary.shared.reviews
-                    if reviews.isEmpty {
-                        Text("Todavía no comentaste ningún cómic. Al terminar uno, aparece \"¿Qué te pareció?\".")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.ink2)
-                    }
-                    ForEach(reviews, id: \.key) { entry in
-                        EntryLink(entry: entry) { ReviewRow(entry: entry) }
-                    }
-
-                    SectionTitle("Historial de lectura")
-                    NavigationLink(value: LibraryRoute.history) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Últimos 7 días")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(Theme.ink2)
-                                Text(ReadingHistory.summary(ReadingHistory.shared.since(ReadingHistory.weekStart)))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Theme.ink)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(Theme.ink2)
-                        }
-                        .padding(14)
-                        .modernCard(cornerRadius: 12)
-                    }
-                    .buttonStyle(CardPressStyle())
-
-                    SectionTitle("Configuración")
-                    VStack(alignment: .leading, spacing: 6) {
-                        settingsLink(LibraryRoute.appearance, title: "Personalizar",
-                                     detail: "Color principal, modo claro u oscuro, letra de los títulos y filas de Inicio.")
-
-                        Divider().padding(.vertical, 8)
-
-                        settingsLink(LibraryRoute.webShare, title: "Ver en la compu",
-                                     detail: "Leé tus cómics en el navegador de la compu, por tu Wi-Fi.")
-
-                        Divider().padding(.vertical, 8)
-
-                        settingsLink(LibraryRoute.accounts, title: "Cuentas",
-                                     detail: "Metron, Comic Vine y Marvel Comics (quedan guardadas solo en este iPhone).")
-
-                        Divider().padding(.vertical, 8)
-
-                        settingsLink(LibraryRoute.diagnostics, title: "Revisar conexión",
-                                     detail: "Prueba si Metron y Comic Vine responden, y arma un texto para copiar.")
-
-                        Divider().padding(.vertical, 8)
-
-                        Button { welcomeDone = false } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Ver la bienvenida otra vez")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.ink)
-                                    Text("La guía del principio, para cargar las cuentas paso a paso.")
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.ink2)
-                                        .multilineTextAlignment(.leading)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(Theme.ink2)
-                            }
+                    HStack(alignment: .center) {
+                        Text("Perfil")
+                            .font(.system(.largeTitle, weight: .black).width(Theme.titleWidth))
+                            .foregroundStyle(Theme.ink)
+                            .misprint(0.7)
+                        Spacer()
+                        NavigationLink(value: ProfileRoute.settings) {
+                            Image(systemName: "gearshape.fill")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(Theme.ink)
+                                .frame(width: 44, height: 44)
+                                .modernCard(cornerRadius: 22)
                         }
                         .buttonStyle(CardPressStyle())
-
-                        Divider().padding(.vertical, 8)
-
-                        AppUpdateRow()
-
-                        Divider().padding(.vertical, 8)
-
-                        NavigationLink(value: LibraryRoute.readingProfiles) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Ajustes del lector por serie")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.ink)
-                                    Text("Series que recuerdan su dirección y tamaño de página, y manga de derecha a izquierda.")
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.ink2)
-                                        .multilineTextAlignment(.leading)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(Theme.ink2)
-                            }
-                        }
-                        .buttonStyle(.plain)
-
-                        Divider().padding(.vertical, 8)
-
-                        Toggle(isOn: $metronSync) {
-                            Text("Mandar a Metron lo que leo")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.ink)
-                        }
-                        .tint(Theme.magenta)
-                        Text("Al terminar un cómic con ficha, se marca como leído en tu colección de Metron, con tus estrellas (necesita tu usuario de Metron).")
-                            .font(.caption)
-                            .foregroundStyle(Theme.ink2)
-
-                        Divider().padding(.vertical, 8)
-
-                        Toggle(isOn: $searchPaged) {
-                            Text("Resultados del buscador por páginas")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.ink)
-                        }
-                        .tint(Theme.magenta)
-                        Text("Prendido: de a una página, con botones para ir a la siguiente o a otra. Apagado: todos seguidos (se cargan más al bajar).")
-                            .font(.caption)
-                            .foregroundStyle(Theme.ink2)
-
-                        Divider().padding(.vertical, 8)
-
-                        Toggle(isOn: $autoLink) {
-                            Text("Buscar la ficha de Comic Vine al importar")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.ink)
-                        }
-                        .tint(Theme.magenta)
-                        Text(autoLink
-                             ? "Cada archivo que importás o descargás se une solo con su ficha (después la podés revisar en Biblioteca → Revisar fichas)."
-                             : "Los archivos se agregan sin ficha. La elegís vos: mantené apretado el cómic → Elegir ficha, o desde la ficha de Comic Vine → ¿Ya lo tenés?")
-                            .font(.caption)
-                            .foregroundStyle(Theme.ink2)
-
-                        Divider().padding(.vertical, 8)
-
-                        Toggle(isOn: $showMissing) {
-                            Text("Mostrar en gris los números que no tengo")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.ink)
-                        }
-                        .tint(Theme.magenta)
-                        Text("En las carpetas de series y arcos de la Biblioteca, los números que te faltan aparecen en gris en su lugar.")
-                            .font(.caption)
-                            .foregroundStyle(Theme.ink2)
-
-                        Divider().padding(.vertical, 8)
-
-                        Toggle(isOn: $translate) {
-                            Text("Traducir textos de Comic Vine")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.ink)
-                        }
-                        .tint(Theme.magenta)
-                        HStack {
-                            Text("Idioma")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(translate ? Theme.ink : Theme.ink2)
-                            Spacer()
-                            Picker("Idioma", selection: $language) {
-                                ForEach(TranslationSettings.languages, id: \.code) { lang in
-                                    Text(lang.name).tag(lang.code)
-                                }
-                            }
-                            .tint(Theme.magenta)
-                            .disabled(!translate)
-                        }
-                        Text("Traduce \"De qué se trata\" de cómics, series y arcos con el traductor de Apple (viene en el iPhone). La primera vez puede pedir descargar el idioma.")
-                            .font(.caption)
-                            .foregroundStyle(Theme.ink2)
+                        .accessibilityLabel("Configuración")
                     }
-                    .padding(14)
-                    .modernCard(cornerRadius: 14)
+                    .padding(.top, 20)
 
-                    Text("Las listas y los puntajes quedan guardados solo en este iPhone. Datos y portadas: Comic Vine. Las portadas pertenecen a sus editoriales.")
+                    ProfileHeader(score: routeScore.score)
+
+                    // Números del año.
+                    NavigationLink(value: ProfileRoute.stats) {
+                        HStack(spacing: 8) {
+                            StatTile(value: ReadingStats.number(thisYear), label: "Leídos en \(String(ReadingStats.thisYear))",
+                                     detail: goal > 0 ? "Meta: \(goal)" : nil)
+                            StatTile(value: ReadingStats.number(stats.pages(year: ReadingStats.thisYear)), label: "Páginas")
+                            StatTile(value: ReadingStats.hoursText(stats.seconds(year: ReadingStats.thisYear)), label: "Horas")
+                            StatTile(value: "\(stats.currentStreak)", label: "Días seguidos")
+                        }
+                    }
+                    .buttonStyle(CardPressStyle())
+                    .padding(.top, 16)
+
+                    // Accesos.
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        shortcut(.stats, "Estadísticas", "chart.bar.fill")
+                        shortcut(.medals, "Medallas", "rosette")
+                        shortcut(.reviews, "Mis comentarios", "text.bubble.fill", count: library.reviews.count)
+                        NavigationLink(value: LibraryRoute.history) {
+                            ShortcutLabel(title: "Historial", icon: "clock.arrow.circlepath")
+                        }
+                        .buttonStyle(CardPressStyle())
+                        shortcut(.yearReview, "Tu año en cómics", "sparkles")
+                    }
+                    .padding(.top, 12)
+
+                    FavoritesShowcase(editing: $editingFavorites)
+
+                    ForEach(Self.lists, id: \.self) { status in
+                        ProfileListRow(status: status)
+                    }
+
+                    Text("Tus listas, puntajes y estadísticas quedan guardados solo en este iPhone. Datos y portadas: Comic Vine. Las portadas pertenecen a sus editoriales.")
                         .font(.footnote)
                         .foregroundStyle(Theme.ink2)
-                        .padding(.top, 24)
+                        .padding(.top, 28)
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 30)
@@ -263,117 +82,205 @@ struct ProfileView: View {
             }
             .background { ModernScreenBackground() }
             .appDestinations()
+            .navigationDestination(for: ProfileRoute.self) { ProfileDestination(route: $0) }
             .navigationTitle("Perfil")
             .toolbar(.hidden, for: .navigationBar)
             .onAppear { BrowsingContext.current = nil }
-            // Los guardados desde Metron pasan a su ficha de Comic Vine cuando Comic Vine los carga.
+            .sheet(isPresented: $editingFavorites) { FavoritesEditor() }
             .task {
+                await routeScore.refresh()
+                // Los guardados desde Metron pasan a su ficha de Comic Vine cuando Comic Vine los carga.
                 await RealLibrary.shared.moveMetronEntriesToComicVine()
                 await RealLibrary.shared.fillMissingCovers()   // portadas que faltaban en tus listas
             }
         }
     }
 
+    private func shortcut(_ route: ProfileRoute, _ title: String, _ icon: String, count: Int? = nil) -> some View {
+        NavigationLink(value: route) {
+            ShortcutLabel(title: title, icon: icon, count: count)
+        }
+        .buttonStyle(CardPressStyle())
+    }
+}
+
+private struct ShortcutLabel: View {
+    let title: String
+    let icon: String
+    var count: Int? = nil
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.magenta)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            if let count, count > 0 {
+                Text("\(count)").font(.caption.weight(.bold)).foregroundStyle(Theme.ink2)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+        .padding(12)
+        .modernCard(cornerRadius: 12)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Arriba del Perfil: tu perfil de la comunidad (si entraste) y tu nivel de Rutas.
+private struct ProfileHeader: View {
+    let score: GuideProgress.Score?
+    private var community: Community { Community.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if community.isLoggedIn, let me = community.me {
+                NavigationLink(value: CommunityRoute.editProfile) {
+                    HStack(spacing: 12) {
+                        AvatarView(profile: me, size: 60)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(me.name).font(.title3.weight(.heavy)).foregroundStyle(Theme.ink)
+                            Text("@\(me.username) · \(community.friends.count) \(community.friends.count == 1 ? "amigo" : "amigos")")
+                                .font(.caption).foregroundStyle(Theme.ink2)
+                            if let bio = me.bio, !bio.isEmpty {
+                                Text(bio).font(.caption).foregroundStyle(Theme.ink).lineLimit(2)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Text("Editar")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Theme.magenta)
+                    }
+                }
+                .buttonStyle(.plain)
+            } else {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.fill")
+                        .font(.title2)
+                        .foregroundStyle(Theme.ink2)
+                        .frame(width: 60, height: 60)
+                        .background(Circle().fill(Theme.chip))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Tu perfil").font(.title3.weight(.heavy)).foregroundStyle(Theme.ink)
+                        Text("Entrá a la pestaña Comunidad para tener nombre, foto y amigos.")
+                            .font(.caption).foregroundStyle(Theme.ink2)
+                    }
+                }
+            }
+
+            if let score {
+                let level = GuideProgress.level(for: score.points)
+                NavigationLink(value: ProfileRoute.medals) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "map.fill").accessibilityHidden(true)
+                        Text("Nivel \(level.index + 1) · \(level.name) · \(ReadingStats.number(score.points)) pts")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.onAccent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(Theme.magenta))
+                }
+                .buttonStyle(CardPressStyle())
+                .accessibilityHint("Abre tus medallas")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modernCard(cornerRadius: 16)
+        .padding(.top, 12)
+        .task {
+            guard community.isLoggedIn else { return }
+            await community.loadMe()
+            await community.loadFriends()
+        }
+    }
+}
+
+/// Una de tus listas en una fila de tapas, con "Ver todo".
+private struct ProfileListRow: View {
+    let status: RealLibrary.Status
+
+    var body: some View {
+        let list = RealLibrary.shared.entries.values.filter { $0.status == status }.sorted { $0.updated > $1.updated }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(status.listTitle) · \(list.count)")
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 8)
+                if !list.isEmpty {
+                    NavigationLink(value: ProfileRoute.list(status)) {
+                        Text("Ver todo")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.magenta)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.bottom, 4)
+
+            if list.isEmpty {
+                Text(emptyText)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink2)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(list.prefix(20), id: \.key) { entry in
+                            EntryLink(entry: entry) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    RemoteCover(url: entry.coverURL.flatMap { URL(string: $0) })
+                                        .frame(width: Theme.coverWidth)
+                                    Text(entry.title)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Theme.ink)
+                                        .lineLimit(2, reservesSpace: true)
+                                        .multilineTextAlignment(.leading)
+                                    if let rating = entry.rating {
+                                        Text(String(repeating: "★", count: rating))
+                                            .font(.caption2)
+                                            .foregroundStyle(Theme.star)
+                                    } else if entry.isSeries || entry.isArc {
+                                        Text(entry.isArc ? "Arco" : "Serie")
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(Theme.magenta)
+                                    }
+                                }
+                                .frame(width: Theme.coverWidth, alignment: .leading)
+                            }
+                            .buttonStyle(CardPressStyle())
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                }
+                .padding(.horizontal, -18)
+                .padding(.vertical, -14)
+            }
+        }
+        .padding(.top, 24)
+    }
+
     private var emptyText: String {
-        switch selected {
+        switch status {
         case .reading:
-            return "No tenés cómics en Leyendo. Abrí la ficha de un cómic o de una serie real (desde Inicio) y tocá Leyendo."
+            return "No tenés cómics en Leyendo. Abrí la ficha de un cómic o de una serie y tocá Leyendo."
         case .wantToRead:
-            return "Tu lista de pendientes está vacía. En la ficha de un cómic real, tocá Quiero leer."
+            return "Tu lista de pendientes está vacía. En la ficha de un cómic, tocá Quiero leer."
         case .read:
             return "Cuando marques un cómic como Leído (o le pongas estrellas), va a aparecer acá."
         }
-    }
-}
-
-/// Un renglón de Configuración que abre otra pantalla.
-@MainActor
-private func settingsLink(_ route: LibraryRoute, title: String, detail: String) -> some View {
-    NavigationLink(value: route) {
-        HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(Theme.ink2)
-                    .multilineTextAlignment(.leading)
-            }
-            Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(Theme.ink2)
-        }
-    }
-    .buttonStyle(CardPressStyle())
-}
-
-private struct StatTile: View {
-    let value: String
-    let label: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(.system(.title2, weight: .black).width(Theme.titleWidth))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(Theme.ink2)
-                .lineLimit(2)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .modernCard(cornerRadius: 12)
-    }
-}
-
-private struct EntryRow: View {
-    let entry: RealLibrary.Entry
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            RemoteCover(url: entry.coverURL.flatMap { URL(string: $0) })
-                .frame(width: 52)
-            VStack(alignment: .leading, spacing: 4) {
-                if entry.isSeries || entry.isArc {
-                    Text(entry.isArc ? "Arco" : "Serie")
-                        .font(.caption2.weight(.bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .foregroundStyle(Theme.onAccent)
-                        .background(Theme.magenta, in: RoundedRectangle(cornerRadius: 4))
-                }
-                Text(entry.title)
-                    .font(.callout.weight(.bold))
-                    .foregroundStyle(Theme.ink)
-                    .multilineTextAlignment(.leading)
-                if entry.rating != nil || entry.thumbs != nil {
-                    // Estrellas y manitos juntos, si pusiste los dos.
-                    HStack(spacing: 6) {
-                        if let rating = entry.rating {
-                            (Text(String(repeating: "★", count: rating)).foregroundStyle(Theme.star)
-                                + Text(String(repeating: "★", count: 5 - rating)).foregroundStyle(Theme.line))
-                        }
-                        if let thumbs = entry.thumbs {
-                            Text(thumbs < 0 ? "👎" : thumbs == 1 ? "👍" : "👍👍")
-                        }
-                    }
-                    .font(.footnote)
-                } else if let writer = entry.writers.first {
-                    Text(entry.isSeries ? "De \(writer.name)" : "Guion: \(writer.name)")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.ink2)
-                }
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(Theme.ink2)
-        }
-        .padding(.vertical, 10)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
-        .contentShape(Rectangle())
     }
 }

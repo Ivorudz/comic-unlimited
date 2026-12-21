@@ -97,8 +97,12 @@ data class RealEntry(
     val spoiler: Boolean = false,
     /** Páginas marcadas en tu comentario (0.10). */
     val pages: List<PageRef>? = null,
+    /** Cuándo pasó a "Leído" (0.11, para las estadísticas). En lo de antes, null: se usa `updated`. */
+    val readDate: Long? = null,
 ) {
     val key get() = "${kind.raw}-$id"
+    /** Fecha en que lo leíste (o la última vez que cambió, si es de antes de la 0.11). */
+    val finishedAt get() = readDate ?: updated
     val isIssue get() = kind == EntryKind.ISSUE
     val isEmpty get() = status == null && rating == null && thumbs == null && review == null && pages == null
 
@@ -124,6 +128,7 @@ data class RealEntry(
         metronCollectionID?.let { put("metronCollectionID", it) }
         if (spoiler) put("spoiler", true)
         pages?.let { list -> put("pages", JSONArray(list.map { it.toJson() })) }
+        readDate?.let { put("readDate", it) }
     }
 
     companion object {
@@ -139,6 +144,7 @@ data class RealEntry(
             metronCollectionID = o.int("metronCollectionID"),
             spoiler = o.optBoolean("spoiler", false),
             pages = PageRef.list(o.optJSONArray("pages")),
+            readDate = if (o.has("readDate")) o.optLong("readDate") else null,
         )
 
         fun of(d: CVIssueDetail) = RealEntry(
@@ -185,11 +191,31 @@ object RealLibrary {
     fun entry(key: String) = entries[key]
 
     private fun save(entry: RealEntry, share: Boolean = true) {
-        val e = entry.copy(updated = System.currentTimeMillis())
+        val old = entries[entry.key]
+        val now = System.currentTimeMillis()
+        // Fecha de leído: al pasar a "Leído" (lo leído antes de la 0.11 se queda con su última fecha).
+        val readDate = when {
+            entry.status != ReadStatus.READ -> null
+            old?.status != ReadStatus.READ -> now
+            else -> entry.readDate ?: old?.readDate ?: old?.updated
+        }
+        val e = entry.copy(updated = now, readDate = readDate)
         if (e.isEmpty) entries.remove(e.key) else entries[e.key] = e
         store()
         // Si entraste a la comunidad, se sube (o se borra) allá.
         if (share) AppFiles.scope.launch { Community.push(entries[e.key], e.key) }
+    }
+
+    /**
+     * Al abrir la ficha de un número que ya está en tus listas: completa guionistas y personajes si faltaban
+     * (los que vienen de tus archivos se guardan sin ellos). Sirve para las estadísticas. No cambia la fecha.
+     */
+    fun completeCredits(template: RealEntry) {
+        val e = entries[template.key] ?: return
+        if (!e.isIssue || e.writers.isNotEmpty() || e.characters.isNotEmpty()) return
+        if (template.writers.isEmpty() && template.characters.isEmpty()) return
+        entries[e.key] = e.copy(writers = template.writers, characters = template.characters, series = e.series ?: template.series)
+        store()
     }
 
     private fun store() {

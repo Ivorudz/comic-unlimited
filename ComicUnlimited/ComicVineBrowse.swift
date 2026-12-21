@@ -643,6 +643,8 @@ struct IssueView: View {
                                          cover: d.image?.small?.absoluteString))
 
         RealLibraryControls(detail: d)
+            // Si ya estaba en tus listas sin guionistas ni personajes (viene de un archivo), se completan.
+            .task(id: d.id) { RealLibrary.shared.completeCredits(RealLibrary.makeEntry(d)) }
         MetronCommunityRating(cvID: d.id)
         ReviewSection(template: RealLibrary.makeEntry(d))
 

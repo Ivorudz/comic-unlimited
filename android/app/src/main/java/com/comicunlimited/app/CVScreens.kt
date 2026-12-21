@@ -427,7 +427,11 @@ private fun LazyListScope.issueContent(d: CVIssueDetail) {
         section("De qué se trata")
         item { ComicVineSummary(d.deck, d.description) }
     }
-    item { RealLibraryControls(RealEntry.of(d)) }
+    item {
+        // Si ya estaba en tus listas sin guionistas ni personajes (viene de un archivo), se completan.
+        LaunchedEffect(d.id) { RealLibrary.completeCredits(RealEntry.of(d)) }
+        RealLibraryControls(RealEntry.of(d))
+    }
     item { Box(Modifier.padding(top = 12.dp)) { AddToListButton(ListItem.from(d)) } }
     item { MetronCommunityRating(d.id) }
     item { ReviewSection(RealEntry.of(d)) }

@@ -64,6 +64,15 @@ sealed interface Route {
     data object Diagnostics : Route
     data object HomeOrder : Route
     data object AppUpdate : Route
+    // Perfil (0.11)
+    data object Configuration : Route
+    data object ReaderOptions : Route
+    data object StorageSpace : Route
+    data object Stats : Route
+    data object MedalList : Route
+    data object MyReviews : Route
+    data object YearReview : Route
+    data class ProfileList(val status: ReadStatus) : Route
 }
 
 /** Hacia dónde ir: pestaña elegida, pantallas abiertas en cada pestaña, lector e importación. */
@@ -186,6 +195,14 @@ fun RouteScreen(route: Route) {
             Route.Diagnostics -> DiagnosticsScreen()
             Route.HomeOrder -> HomeOrderScreen()
             Route.AppUpdate -> AppUpdateScreen()
+            Route.Configuration -> SettingsScreen()
+            Route.ReaderOptions -> ReaderOptionsScreen()
+            Route.StorageSpace -> StorageScreen()
+            Route.Stats -> ProfileStatsScreen()
+            Route.MedalList -> MedalsScreen()
+            Route.MyReviews -> MyReviewsScreen()
+            Route.YearReview -> YearReviewScreen()
+            is Route.ProfileList -> ProfileListScreen(route.status)
         }
     }
 }

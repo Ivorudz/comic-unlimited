@@ -73,6 +73,11 @@ final class RealLibrary {
         var spoiler: Bool? = nil
         /// Páginas marcadas en tu comentario (0.56).
         var pages: [PageRef]? = nil
+        /// Cuándo pasó a "Leído" (0.57; para las estadísticas). En lo de antes, nil: se usa `updated`.
+        var readDate: Double? = nil
+
+        /// Fecha en que lo leíste (o la última vez que cambió, si es de antes de la 0.57).
+        var finishedAt: Double { readDate ?? updated }
 
         var isSeries: Bool { kind == .series }
         var isArc: Bool { kind == .arc }
@@ -187,6 +192,7 @@ final class RealLibrary {
             moved = Entry(id: cv, kind: .issue, title: old.title, coverURL: old.coverURL, series: old.series,
                           writers: old.writers, characters: old.characters, status: old.status,
                           rating: old.rating, updated: old.updated, thumbs: old.thumbs)
+            moved.readDate = old.readDate
             entries[old.key] = nil
             if entries[moved.key] == nil { save(moved) } else { save(entries[moved.key]!) }
         }
@@ -318,12 +324,39 @@ final class RealLibrary {
 
     private func save(_ entry: Entry) {
         var entry = entry
+        let old = entries[entry.key]
         entry.updated = Date().timeIntervalSince1970
+        // Fecha de leído: al pasar a "Leído" (lo leído antes de la 0.57 se queda con su última fecha).
+        if entry.status == .read {
+            if old?.status != .read {
+                entry.readDate = entry.updated
+            } else if entry.readDate == nil {
+                entry.readDate = old?.readDate ?? old?.updated
+            }
+        } else {
+            entry.readDate = nil
+        }
         if entry.status == nil && entry.rating == nil && entry.thumbs == nil && entry.review == nil && entry.pages == nil {
             entries[entry.key] = nil
         } else {
             entries[entry.key] = entry
         }
+        if let data = try? JSONEncoder().encode(Array(entries.values)) {
+            UserDefaults.standard.set(data, forKey: Self.storageKey)
+        }
+    }
+
+    /// Al abrir la ficha de un número que ya está en tus listas: completa guionistas y personajes
+    /// si faltaban (los que vienen de tus archivos se guardan sin ellos). Sirve para las estadísticas.
+    /// No cambia la fecha ni se sube a la comunidad.
+    func completeCredits(_ template: Entry) {
+        guard var entry = entries[template.key], entry.isIssue,
+              entry.writers.isEmpty && entry.characters.isEmpty,
+              !(template.writers.isEmpty && template.characters.isEmpty) else { return }
+        entry.writers = template.writers
+        entry.characters = template.characters
+        if entry.series == nil { entry.series = template.series }
+        entries[entry.key] = entry
         if let data = try? JSONEncoder().encode(Array(entries.values)) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
         }

@@ -27,6 +27,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -71,96 +80,130 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** Pestaña Perfil: tus listas de cómics reales, números rápidos y Configuración. */
+/**
+ * Pestaña Perfil (0.11): tu encabezado (comunidad y nivel de Rutas), números del año, accesos (Estadísticas, Medallas,
+ * Mis comentarios, Historial, Tu año en cómics), favoritos y tus listas en filas de tapas. La Configuración está aparte,
+ * en el engranaje de arriba (SettingsScreens.kt).
+ */
 @Composable
 fun ProfileScreen() {
-    val context = LocalContext.current
-    val version = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
-    }
-    val entries = RealLibrary.entries.values.sortedByDescending { it.updated }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
-           verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            BigTitle("Perfil")
-            ProfileCommunityCard()
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val readIssues = entries.count { it.isIssue && it.status == ReadStatus.READ } +
-                    Library.comics.count { it.finished && it.cvIssueID == null }
-                StatTile("$readIssues", "Leídos", Modifier.weight(1f))
-                StatTile("${entries.count { it.status == ReadStatus.READING }}", "Leyendo", Modifier.weight(1f))
-                StatTile("${entries.count { it.rating != null || it.thumbs != null }}", "Puntuados", Modifier.weight(1f))
-            }
-        }
-        val lists = listOf(ReadStatus.READING, ReadStatus.WANT, ReadStatus.READ).map { st -> st to entries.filter { it.status == st } }
-        if (lists.all { it.second.isEmpty() }) {
-            Column(Modifier.padding(horizontal = 18.dp)) {
-                SectionTitle("Tus listas")
-                Card {
-                    Text("En la ficha de cada cómic, serie o arco podés tocar Quiero leer, Leyendo o Leído, y ponerle estrellas. Acá se juntan.",
-                         color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
-                    SecondaryButton("Buscar cómics", Icons.Filled.Search) { Nav.push(Route.Search) }
+    var editingFavorites by remember { mutableStateOf(false) }
+    val stats = ReadingStats.current()
+    val year = ReadingStats.thisYear
+    val goal = ReadingGoal.goal()
+    val score = GuideProgress.total(GuideProgress.readSet())
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+        Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BigTitle("Perfil", Modifier.weight(1f))
+                IconButton(onClick = { Nav.push(Route.Configuration) }) {
+                    Icon(Icons.Filled.Settings, "Configuración", tint = AppColors.ink)
                 }
             }
+            ProfileHeader(score)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { Nav.push(Route.Stats) }) {
+                StatBox(ReadingStats.number(stats.reads(year).size), "Leídos en $year", Modifier.weight(1f),
+                        detail = if (goal > 0) "Meta: $goal" else null)
+                StatBox(ReadingStats.number(stats.pages(year)), "Páginas", Modifier.weight(1f))
+                StatBox(ReadingStats.hoursText(stats.seconds(year)), "Horas", Modifier.weight(1f))
+                StatBox("${stats.currentStreak}", "Días seguidos", Modifier.weight(1f))
+            }
+            val reviews = RealLibrary.reviews.size
+            val shortcuts = listOf(
+                Triple(Icons.Filled.BarChart, "Estadísticas", Route.Stats as Route),
+                Triple(Icons.Filled.EmojiEvents, "Medallas", Route.MedalList),
+                Triple(Icons.Filled.ChatBubble, if (reviews > 0) "Mis comentarios ($reviews)" else "Mis comentarios", Route.MyReviews),
+                Triple(Icons.Filled.History, "Historial", Route.ReadingHistory),
+                Triple(Icons.Filled.AutoAwesome, "Tu año en cómics", Route.YearReview),
+            )
+            shortcuts.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { (icon, title, route) -> Shortcut(icon, title, Modifier.weight(1f)) { Nav.push(route) } }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            FavoritesShowcase { editingFavorites = true }
         }
-        lists.forEach { (status, items) ->
-            if (items.isEmpty()) return@forEach
-            Box(Modifier.padding(horizontal = 18.dp)) { HomeRowHeader("${status.label} · ${items.size}", null) }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 18.dp)) {
-                items(items, key = { it.key }) { e ->
-                    val subtitle = when (e.kind) {
-                        EntryKind.SERIES -> "Serie"
-                        EntryKind.ARC -> "Arco"
-                        EntryKind.ISSUE -> e.rating?.let { "★".repeat(it) }
-                            ?: e.thumbs?.let { if (it < 0) "👎" else if (it == 1) "👍" else "👍👍" }
+        val entries = RealLibrary.entries.values.sortedByDescending { it.updated }
+        listOf(ReadStatus.READING, ReadStatus.WANT, ReadStatus.READ).forEach { status ->
+            val items = entries.filter { it.status == status }
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${status.listTitle} · ${items.size}", color = AppColors.ink, fontWeight = FontWeight.Bold,
+                     style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (items.isNotEmpty()) AccentLink("Ver todo") { Nav.push(Route.ProfileList(status)) }
+            }
+            if (items.isEmpty()) {
+                Text(when (status) {
+                    ReadStatus.READING -> "No tenés cómics en Leyendo. Abrí la ficha de un cómic o de una serie y tocá Leyendo."
+                    ReadStatus.WANT -> "Tu lista de pendientes está vacía. En la ficha de un cómic, tocá Quiero leer."
+                    ReadStatus.READ -> "Cuando marques un cómic como Leído (o le pongas estrellas), va a aparecer acá."
+                }, color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 18.dp))
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 18.dp)) {
+                    items(items.take(20), key = { it.key }) { e ->
+                        val subtitle = when (e.kind) {
+                            EntryKind.SERIES -> "Serie"
+                            EntryKind.ARC -> "Arco"
+                            EntryKind.ISSUE -> e.rating?.let { "★".repeat(it) }
+                                ?: e.thumbs?.let { if (it < 0) "👎" else if (it == 1) "👍" else "👍👍" }
+                        }
+                        CoverCard(e.coverURL, e.title, subtitle, Settings.coverSize.cardWidth.dp) { openEntry(e) }
                     }
-                    CoverCard(e.coverURL, e.title, subtitle, Settings.coverSize.cardWidth.dp) { openEntry(e) }
                 }
             }
         }
-        Column(Modifier.padding(horizontal = 18.dp)) {
-            MyReviews("Todavía no comentaste ningún cómic. Al terminar uno, aparece \"¿Qué te pareció?\".")
-        }
-        Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("Configuración")
-            SettingsRow(Icons.Filled.Key, "Cuentas", "Comic Vine, Metron y Marvel Comics") { Nav.push(Route.Accounts) }
-            SettingsRow(Icons.Filled.Palette, "Personalizar", "Color, estilo, letra, portadas e Inicio") { Nav.push(Route.Appearance) }
-            SettingsRow(Icons.Filled.Computer, "Ver en la compu", "Leé tus cómics en el navegador de la compu") { Nav.push(Route.WebShare) }
-            ReadingHistory.load()
-            SettingsRow(Icons.Filled.History, "Historial de lectura",
-                        ReadingHistory.lastWeek().let { w -> if (w.seconds > 0) "Últimos 7 días: ${ReadingHistory.duration(w.seconds)}" else "Cuándo leíste, qué páginas y cuánto tiempo" }) {
-                Nav.push(Route.ReadingHistory)
+        Text("Tus listas, puntajes y estadísticas quedan guardados solo en este teléfono. Datos y portadas: Comic Vine. Las portadas pertenecen a sus editoriales.",
+             color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 26.dp))
+    }
+    if (editingFavorites) FavoritesEditor { editingFavorites = false }
+}
+
+@Composable
+private fun Shortcut(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, modifier: Modifier, onClick: () -> Unit) {
+    Row(modifier.heightIn(min = 54.dp).clip(RoundedCornerShape(12.dp)).background(cardColor())
+            .border(cardBorder(), RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = AppColors.accent, modifier = Modifier.size(22.dp))
+        Text(title, color = AppColors.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium,
+             maxLines = 2, modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+/** Arriba del Perfil: tu perfil de la comunidad (si entraste) y tu nivel de Rutas. */
+@Composable
+private fun ProfileHeader(score: GuideProgress.Score) {
+    val me = Community.me
+    if (Community.isLoggedIn && me != null) LaunchedEffect(me.id) { Community.loadMe(); Community.loadFriends() }
+    Card {
+        if (Community.isLoggedIn && me != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { Nav.push(Route.EditProfile) }) {
+                AvatarView(me, 60.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(me.name, color = AppColors.ink, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                    val n = Community.friends.size
+                    Text("@${me.username} · $n ${if (n == 1) "amigo" else "amigos"}", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                    me.bio?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, maxLines = 2) }
+                }
+                Text("Editar", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
             }
-            SettingsRow(Icons.Filled.Tune, "Ajustes del lector por serie", ReadingProfilesRowSubtitle()) { Nav.push(Route.ReadingProfiles) }
-            Card {
-                SwitchLine("Buscar la ficha de Comic Vine al importar", Settings.autoLink) { Settings.changeAutoLink(it) }
-                Text("Si lo apagás, tus archivos se agregan sin ficha (la podés elegir después).", color = AppColors.ink2,
-                     style = MaterialTheme.typography.bodySmall)
-                SwitchLine("Mostrar en gris los números que te faltan", Settings.showMissing) { Settings.changeShowMissing(it) }
-                Text("En las carpetas de cada serie y en los arcos.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
-                SwitchLine("Resultados del buscador por páginas", Settings.searchPaged) { Settings.changeSearchPaged(it) }
-                Text("Prendido: de a una página, con botones para ir a la siguiente o a otra. Apagado: todos seguidos (se cargan más al bajar).",
-                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
-                SwitchLine("Mandar a Metron lo que leo", MetronSync.enabled) { MetronSync.changeEnabled(it) }
-                Text("Al terminar un cómic con ficha, se marca como leído en tu colección de Metron, con tus estrellas (necesita tu usuario de Metron).",
-                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
-            }
-            Card {
-                TranslationSettings.load()
-                SwitchLine("Traducir los textos de Comic Vine", TranslationSettings.enabled) { TranslationSettings.changeEnabled(it) }
-                Text("\"De qué se trata\" se traduce en el teléfono (traductor de Google). La primera vez baja el idioma: unos 30 MB.",
-                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
-                if (TranslationSettings.enabled) {
-                    Text("Idioma", color = AppColors.ink, fontWeight = FontWeight.SemiBold)
-                    ChoiceChips(TranslationSettings.languages, TranslationSettings.languages.firstOrNull { it.first == TranslationSettings.language }
-                                    ?: TranslationSettings.languages.first(), { it.second }) { TranslationSettings.changeLanguage(it.first) }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(60.dp).clip(CircleShape).background(AppColors.chip), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Person, null, tint = AppColors.ink2, modifier = Modifier.size(30.dp))
+                }
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text("Tu perfil", color = AppColors.ink, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                    Text("Entrá a la pestaña Comunidad para tener nombre, foto y amigos.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            SettingsRow(Icons.Filled.NetworkCheck, "Revisar conexión", "Prueba Metron y Comic Vine y arma un texto para copiar") { Nav.push(Route.Diagnostics) }
-            SettingsRow(Icons.Filled.WavingHand, "Ver la bienvenida otra vez") { Settings.setWelcome(false) }
-            AppUpdateRow()
-            Text("Cómic Unlimited para Android · versión $version", color = AppColors.ink2,
-                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 18.dp))
+        }
+        val level = GuideProgress.level(score.points)
+        Row(Modifier.clip(CircleShape).background(AppColors.accent).clickable { Nav.push(Route.MedalList) }.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Map, null, tint = AppColors.onAccent, modifier = Modifier.size(16.dp))
+            Text("Nivel ${level.index + 1} · ${level.name} · ${ReadingStats.number(score.points)} pts", color = AppColors.onAccent,
+                 fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
@@ -171,16 +214,6 @@ fun openEntry(e: RealEntry) {
         EntryKind.ISSUE -> Nav.push(if (e.id < 0) Route.MetronIssue(-e.id) else Route.Issue(e.id, e.title))
         EntryKind.SERIES -> Nav.push(Route.Series(e.id, e.title))
         EntryKind.ARC -> Nav.push(Route.Arc(e.id, e.title))
-    }
-}
-
-@Composable
-private fun StatTile(value: String, label: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(AppColors.card)
-               .border(1.dp, AppColors.line, RoundedCornerShape(14.dp)).padding(vertical = 12.dp),
-           horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = AppColors.accent, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
-        Text(label, color = AppColors.ink2, style = MaterialTheme.typography.labelMedium)
     }
 }
 
