@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -457,6 +458,9 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     var copiedNotice by remember { mutableStateOf(false) }
     var foundDismissed by remember { mutableStateOf(false) }
     var showSignOut by remember { mutableStateOf(false) }
+    // Página de Marvel que acabás de guardar con el marcador (para escribirle una nota) y la lista de guardadas.
+    var markEditing by remember { mutableStateOf<Triple<Int, Int, RealEntry>?>(null) }
+    var showMarks by remember { mutableStateOf(false) }
     var rotationLocked by remember { mutableStateOf(false) }
     var adjustingBrightness by remember { mutableStateOf(false) }
     var brightnessStart by remember { mutableStateOf(0.5f) }
@@ -769,6 +773,19 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
                     }
                 },
                 onSignOut = { showSignOut = true },
+                marksCount = MarvelBookmarks.list(cvID).size,
+                onBookmark = {
+                    // Marcador: una foto de esta página para sumarla a tu comentario (MarvelBookmarks.kt).
+                    val current = cvID
+                    val template = MarvelReading.template(current, query)
+                    val shot = model.web?.let { MarvelBookmarks.capture(it) }
+                    if (shot == null) {
+                        Toast.makeText(context, "No se pudo guardar la página.", Toast.LENGTH_SHORT).show()
+                    } else scope.launch {
+                        MarvelBookmarks.add(shot, current)?.let { markEditing = Triple(current, it.n, template) }
+                    }
+                },
+                onMarks = { showMarks = true },
             )
         }
 
@@ -817,6 +834,9 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         )
     }
 
+    markEditing?.let { (markCV, n, template) -> MarvelMarkSheet(markCV, n, template) { markEditing = null } }
+    if (showMarks) MarvelMarksListSheet(cvID, MarvelReading.template(cvID, query)) { showMarks = false }
+
     rateTarget?.let { template ->
         val sheet = rememberModalBottomSheetState()
         ModalBottomSheet(onDismissRequest = {
@@ -851,6 +871,7 @@ private fun MarvelTopBar(
     model: MarvelWebModel, reading: Boolean, rotationLocked: Boolean, showTheirBars: Boolean, readContext: ReadContext?, saved: Boolean,
     onClose: () -> Unit, onRotation: () -> Unit, onTheirBars: (Boolean) -> Unit, onNextInContext: () -> Unit,
     onNotThisOne: () -> Unit, onForget: () -> Unit, onDiagnostics: () -> Unit, onSignOut: () -> Unit,
+    marksCount: Int, onBookmark: () -> Unit, onMarks: () -> Unit,
 ) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -867,6 +888,7 @@ private fun MarvelTopBar(
         Spacer(Modifier.weight(1f))
         if (model.loading) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
         if (reading) {
+            IconButton(onClick = onBookmark) { Icon(Icons.Filled.BookmarkBorder, "Guardar esta página", tint = Color.White) }
             // Smart Panel de Marvel (su viñeta por viñeta), zoom y candado de giro.
             IconButton(onClick = { model.toggleSmartPanel() }) { Icon(Icons.Filled.GridView, "Viñeta por viñeta (Smart Panel)", tint = Color.White) }
             IconButton(onClick = { model.toggleZoom() }) { Icon(Icons.Filled.ZoomIn, "Zoom", tint = Color.White) }
@@ -889,6 +911,7 @@ private fun MarvelTopBar(
                         onClick = { menu = false; action() },
                     )
                 if (reading) {
+                    item("Páginas guardadas ($marksCount)", action = onMarks)
                     item("Modo nocturno", ReaderPrefs.night) { ReaderPrefs.changeNight(!ReaderPrefs.night) }
                     item("Hora y batería", ReaderPrefs.clock) { ReaderPrefs.changeClock(!ReaderPrefs.clock) }
                     if (ReaderPrefs.brightnessOn) item("Volver al brillo del teléfono") { ReaderPrefs.setBrightness(false) }

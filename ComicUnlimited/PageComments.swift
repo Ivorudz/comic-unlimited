@@ -80,6 +80,12 @@ enum SharedPages {
     /// Arma la imagen achicada de una página de tu archivo (JPG de hasta ~650 KB) y devuelve su nombre.
     static func prepare(_ comic: LocalComic, page: Int, key: String) async -> String? {
         guard let image = await PageThumbs.image(comic, page: page, maxWidth: 1000) else { return nil }
+        return prepare(image, page: page, key: key)
+    }
+
+    /// Lo mismo con una imagen ya armada (una captura del lector de Marvel Comics).
+    static func prepare(_ source: UIImage, page: Int, key: String) -> String? {
+        let image = MarvelBookmarks.shrink(source, maxWidth: 1000)
         var quality: CGFloat = 0.72
         var data = image.jpegData(compressionQuality: quality)
         while let current = data, current.count > 650_000, quality > 0.3 {
@@ -347,6 +353,13 @@ struct PageRefsList: View {
     var mine = false
     @State private var shown: Set<Int> = []
     @State private var viewing: ViewedPage?
+    @State private var viewingMarvel: MarvelMarkRef?
+
+    private struct MarvelMarkRef: Identifiable {
+        let cvID: Int
+        let n: Int
+        var id: Int { n }
+    }
 
     private struct ViewedPage: Identifiable {
         let ref: PageRef
@@ -363,7 +376,9 @@ struct PageRefsList: View {
                         shown.insert(ref.page)
                     } else if ref.image != nil {
                         viewing = ViewedPage(ref: ref)
-                    } else if let own {
+                    } else if ref.isMarvel, mine, let cvID {
+                        viewingMarvel = MarvelMarkRef(cvID: cvID, n: ref.page - MarvelBookmarks.pageBase)
+                    } else if let own, !ref.isMarvel {
                         PageLink.openAt?(own, PageThumbs.page(ref, in: own))
                     }
                 } label: {
@@ -371,12 +386,14 @@ struct PageRefsList: View {
                         ZStack {
                             if let image = ref.image {
                                 SharedPageImage(source: image)
-                            } else if let own {
+                            } else if ref.isMarvel, mine, let cvID {
+                                MarvelMarkImage(cvID: cvID, n: ref.page - MarvelBookmarks.pageBase)
+                            } else if let own, !ref.isMarvel {
                                 // Sin imagen compartida: la página de tu propia copia.
                                 LocalPageImage(comic: own, page: PageThumbs.page(ref, in: own))
                             } else {
                                 Theme.chip
-                                Text("\(ref.page + 1)")
+                                Text(ref.isMarvel ? "M" : "\(ref.page + 1)")
                                     .font(.title3.weight(.heavy))
                                     .foregroundStyle(Theme.ink2)
                             }
@@ -385,7 +402,7 @@ struct PageRefsList: View {
                         .frame(width: 60, height: 90)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         VStack(alignment: .leading, spacing: 2) {
-                            Label("Página \(ref.page + 1)", systemImage: "bookmark.fill")
+                            Label(ref.label, systemImage: "bookmark.fill")
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(Theme.magenta)
                             if covered {
@@ -396,8 +413,8 @@ struct PageRefsList: View {
                                     Text(note).font(.subheadline).foregroundStyle(Theme.ink)
                                         .multilineTextAlignment(.leading)
                                 }
-                                Text(ref.image != nil ? "Tocá para verla grande"
-                                     : own != nil ? "Tocá para abrirla en tu copia" : "Sin imagen")
+                                Text(ref.image != nil || (ref.isMarvel && mine) ? "Tocá para verla grande"
+                                     : own != nil && !ref.isMarvel ? "Tocá para abrirla en tu copia" : "Sin imagen")
                                     .font(.caption2).foregroundStyle(Theme.ink2)
                             }
                         }
@@ -407,7 +424,7 @@ struct PageRefsList: View {
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
-                    if let own, !covered {
+                    if let own, !covered, !ref.isMarvel {
                         Button("Abrir en mi copia", systemImage: "book") {
                             PageLink.openAt?(own, PageThumbs.page(ref, in: own))
                         }
@@ -418,6 +435,7 @@ struct PageRefsList: View {
         .fullScreenCover(item: $viewing) { item in
             if let image = item.ref.image { PageViewer(source: image) }
         }
+        .fullScreenCover(item: $viewingMarvel) { item in MarvelMarkViewer(cvID: item.cvID, n: item.n) }
     }
 }
 

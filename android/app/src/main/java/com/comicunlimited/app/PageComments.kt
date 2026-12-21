@@ -129,6 +129,15 @@ object SharedPages {
     /** Arma la imagen achicada de una página de tu archivo (JPG de hasta ~650 KB) y devuelve su nombre. */
     suspend fun prepare(comic: LocalComic, page: Int, key: String): String? = withContext(Dispatchers.IO) {
         val bitmap = runCatching { ComicBook.open(Library.file(comic)).use { it.page(page, 1500) } }.getOrNull() ?: return@withContext null
+        prepareBitmap(bitmap, page, key)
+    }
+
+    /** Lo mismo con una imagen ya armada (una captura del lector de Marvel Comics). */
+    suspend fun prepare(source: Bitmap, page: Int, key: String): String? = withContext(Dispatchers.IO) {
+        prepareBitmap(MarvelBookmarks.shrink(source, 1000), page, key)
+    }
+
+    private suspend fun prepareBitmap(bitmap: Bitmap, page: Int, key: String): String? {
         var quality = 72
         var bytes: ByteArray
         while (true) {
@@ -138,17 +147,17 @@ object SharedPages {
             if (bytes.size <= 650_000 || quality <= 30) break
             quality -= 12
         }
-        if (bytes.size > 700_000) return@withContext null
+        if (bytes.size > 700_000) return null
         val name = "$key-p$page.jpg"
         val ok = runCatching {
             val tmp = File(folder, "$name.tmp")
             tmp.writeBytes(bytes)
             tmp.renameTo(File(folder, name))
         }.getOrDefault(false)
-        if (!ok) return@withContext null
+        if (!ok) return null
         cache.remove(name)
         withContext(Dispatchers.Main) { Community.pageImageChanged(name) }
-        name
+        return name
     }
 
     /** Ya no se usan: se borran del teléfono y de la comunidad. */
@@ -314,6 +323,7 @@ fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false, mine
     val own = PageImages.ownCopy(cvID)
     var shown by remember { mutableStateOf(emptySet<Int>()) }
     var viewing by remember { mutableStateOf<PageRef?>(null) }
+    var viewingMarvel by remember { mutableStateOf<Int?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         pages.forEach { ref ->
             // Tus páginas nunca se tapan (ya sabés qué dicen).
@@ -323,35 +333,37 @@ fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false, mine
                     when {
                         covered -> shown = shown + ref.page
                         ref.image != null -> viewing = ref
-                        own != null -> PageImages.openAt(own, PageImages.page(ref, own))
+                        ref.isMarvel && mine && cvID != null -> viewingMarvel = ref.page - MarvelBookmarks.PAGE_BASE
+                        own != null && !ref.isMarvel -> PageImages.openAt(own, PageImages.page(ref, own))
                     }
                 },
                 // Mantener apretado: abrirla en tu copia (si tenés el cómic).
-                onLongClick = { if (own != null && !covered) PageImages.openAt(own, PageImages.page(ref, own)) },
+                onLongClick = { if (own != null && !covered && !ref.isMarvel) PageImages.openAt(own, PageImages.page(ref, own)) },
             ), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val base = Modifier.size(60.dp, 90.dp).clip(RoundedCornerShape(6.dp))
                 val thumb = if (covered) base.blur(14.dp) else base
                 val image = ref.image
                 when {
                     image != null -> SharedPageImage(image, thumb)
+                    ref.isMarvel && mine && cvID != null -> MarvelMarkImage(cvID, ref.page - MarvelBookmarks.PAGE_BASE, thumb)
                     // Sin imagen compartida: la página de tu propia copia.
-                    own != null -> LocalPageImage(own, PageImages.page(ref, own), thumb, maxSide = 300)
+                    own != null && !ref.isMarvel -> LocalPageImage(own, PageImages.page(ref, own), thumb, maxSide = 300)
                     else -> Box(base.background(AppColors.chip), contentAlignment = Alignment.Center) {
-                        Text("${ref.page + 1}", color = AppColors.ink2, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                        Text(if (ref.isMarvel) "M" else "${ref.page + 1}", color = AppColors.ink2, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Bookmark, null, tint = AppColors.accent, modifier = Modifier.size(14.dp))
-                        Text(" Página ${ref.page + 1}", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                        Text(" ${ref.label}", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                     }
                     if (covered) {
                         Text("Tiene spoilers · tocá para ver", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                     } else {
                         ref.note?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodyMedium) }
                         Text(when {
-                                 ref.image != null -> "Tocá para verla grande"
-                                 own != null -> "Tocá para abrirla en tu copia"
+                                 ref.image != null || (ref.isMarvel && mine) -> "Tocá para verla grande"
+                                 own != null && !ref.isMarvel -> "Tocá para abrirla en tu copia"
                                  else -> "Sin imagen"
                              }, color = AppColors.ink2, style = MaterialTheme.typography.labelSmall)
                     }
@@ -360,6 +372,8 @@ fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false, mine
         }
     }
     viewing?.image?.let { source -> PageViewerDialog(source) { viewing = null } }
+    val marvelN = viewingMarvel
+    if (marvelN != null && cvID != null) MarvelMarkViewer(cvID, marvelN) { viewingMarvel = null }
 }
 
 /** Una página comentada: la foto entera, del tamaño de la pantalla, sobre negro. Tocar (o la X) cierra. */

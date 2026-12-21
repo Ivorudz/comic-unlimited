@@ -73,6 +73,8 @@ struct ReviewEditor: View {
     private var library: RealLibrary { RealLibrary.shared }
     /// Tu archivo de este número (para elegir sus páginas marcadas).
     private var localComic: LocalComic? { template.isIssue ? PageThumbs.ownCopy(cvID: template.id) : nil }
+    /// Páginas que guardaste en el lector de Marvel Comics de este número.
+    private var hasMarvelMarks: Bool { template.isIssue && !MarvelBookmarks.shared.list(template.id).isEmpty }
     private var canSave: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pages.isEmpty }
 
     var body: some View {
@@ -90,6 +92,12 @@ struct ReviewEditor: View {
                 if let localComic {
                     MarkedPagesPicker(comic: localComic, selected: $pages)
                         .padding(.vertical, 4)
+                }
+                if hasMarvelMarks {
+                    MarvelMarksPicker(cvID: template.id, selected: $pages)
+                        .padding(.vertical, 4)
+                }
+                if localComic != nil || hasMarvelMarks {
                     if !pages.isEmpty {
                         Toggle(isOn: $shareImages) {
                             Label("Mandar la imagen de las páginas", systemImage: "photo")
@@ -156,9 +164,15 @@ struct ReviewEditor: View {
         Task {
             var result = pages
             for index in result.indices {
-                if shareImages, let localComic {
-                    if result[index].image == nil {
-                        result[index].image = await SharedPages.prepare(localComic, page: result[index].page, key: template.key)
+                if shareImages {
+                    guard result[index].image == nil else { continue }
+                    let ref = result[index]
+                    if ref.isMarvel {
+                        if let capture = MarvelBookmarks.shared.image(cvID: template.id, n: ref.page - MarvelBookmarks.pageBase) {
+                            result[index].image = SharedPages.prepare(capture, page: ref.page, key: template.key)
+                        }
+                    } else if let localComic {
+                        result[index].image = await SharedPages.prepare(localComic, page: ref.page, key: template.key)
                     }
                 } else {
                     result[index].image = nil

@@ -492,6 +492,17 @@ struct MarvelWebScreen: View {
     /// "¿Qué te pareció?" del cómic que terminaste al pasar al siguiente.
     @State private var rateTarget: RateTarget?
 
+    /// Página de Marvel que acabás de guardar con el marcador (para escribirle una nota).
+    @State private var markEditing: MarkEditing?
+    @State private var showMarks = false
+
+    struct MarkEditing: Identifiable {
+        let cvID: Int
+        let n: Int
+        let template: RealLibrary.Entry
+        var id: String { "\(cvID)-\(n)" }
+    }
+
     struct RateTarget: Identifiable {
         let id: Int
         let template: RealLibrary.Entry
@@ -691,6 +702,12 @@ struct MarvelWebScreen: View {
         .sheet(item: $rateTarget) { target in
             MarvelRateSheet(template: target.template)
         }
+        .sheet(item: $markEditing) { item in
+            MarvelMarkSheet(cvID: item.cvID, n: item.n, template: item.template)
+        }
+        .sheet(isPresented: $showMarks) {
+            MarvelMarksList(cvID: cvID, template: MarvelReading.shared.template(cvID: cvID, query: query))
+        }
         .preferredColorScheme(.dark)
         .onAppear {
             AppOrientation.readerOpened(keepAwake: true)
@@ -871,6 +888,17 @@ struct MarvelWebScreen: View {
         withAnimation(.easeOut(duration: 0.3)) { nextNotice = nil }
     }
 
+    /// Saca una foto de lo que se ve en el lector y abre la hoja para la nota.
+    private func saveBookmark() {
+        guard let web = model.webView else { return }
+        let current = cvID
+        let template = MarvelReading.shared.template(cvID: current, query: query)
+        web.captureVisible { image in
+            guard let image, let mark = MarvelBookmarks.shared.add(image, cvID: current) else { return }
+            markEditing = MarkEditing(cvID: current, n: mark.n, template: template)
+        }
+    }
+
     private var startURL: URL {
         if let id = links.id(forCV: cvID) { return MarvelLinks.viewerURL(id) }
         return query.searchURL
@@ -893,6 +921,11 @@ struct MarvelWebScreen: View {
             Spacer(minLength: 0)
             if model.loading { ProgressView().tint(.white) }
             if reading {
+                // Marcador: guarda una captura de esta página para sumarla a tu comentario (MarvelBookmarks.swift).
+                Button { saveBookmark() } label: {
+                    Image(systemName: "bookmark").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Guardar esta página")
                 // Smart Panel de Marvel (su viñeta por viñeta), zoom y candado de giro.
                 Button { model.toggleSmartPanel() } label: {
                     Image(systemName: "rectangle.split.2x2").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
@@ -915,6 +948,9 @@ struct MarvelWebScreen: View {
             }
             Menu {
                 if reading {
+                    Button { showMarks = true } label: {
+                        Label("Páginas guardadas (\(MarvelBookmarks.shared.list(cvID).count))", systemImage: "bookmark")
+                    }
                     Toggle(isOn: $night) { Label("Modo nocturno", systemImage: "moon") }
                     Toggle(isOn: $showClock) { Label("Hora y batería", systemImage: "clock") }
                     if brightnessOn {

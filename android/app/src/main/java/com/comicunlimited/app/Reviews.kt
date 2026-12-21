@@ -155,6 +155,7 @@ fun ReviewEditorDialog(template: RealEntry, onDismiss: () -> Unit) {
     val hasReview = RealLibrary.entry(template.key)?.let { it.review != null || it.pages != null } == true
     // Tu archivo de este número (para elegir sus páginas marcadas).
     val localComic = if (template.isIssue) PageImages.ownCopy(template.id) else null
+    val hasMarvelMarks = template.isIssue && MarvelBookmarks.list(template.id).isNotEmpty()
     val canSave = text.isNotBlank() || pages.isNotEmpty()
     var shareImages by remember { mutableStateOf(pages.isEmpty() || pages.any { it.image != null }) }
     var saving by remember { mutableStateOf(false) }
@@ -165,8 +166,11 @@ fun ReviewEditorDialog(template: RealEntry, onDismiss: () -> Unit) {
         scope.launch {
             val final = pages.map { ref ->
                 when {
-                    !shareImages || localComic == null -> ref.copy(image = null)
-                    ref.image == null -> ref.copy(image = SharedPages.prepare(localComic, ref.page, template.key))
+                    !shareImages -> ref.copy(image = null)
+                    ref.image != null -> ref
+                    ref.isMarvel -> ref.copy(image = MarvelBookmarks.image(template.id, ref.page - MarvelBookmarks.PAGE_BASE)
+                        ?.let { SharedPages.prepare(it, ref.page, template.key) })
+                    localComic != null -> ref.copy(image = SharedPages.prepare(localComic, ref.page, template.key))
                     else -> ref
                 }
             }
@@ -184,7 +188,8 @@ fun ReviewEditorDialog(template: RealEntry, onDismiss: () -> Unit) {
                 OutlinedTextField(text, { text = it.take(4000) }, colors = fieldColors(), shape = RoundedCornerShape(12.dp),
                                   minLines = 4, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp))
                 localComic?.let { MarkedPagesPicker(it, pages) { pages = it } }
-                if (localComic != null && pages.isNotEmpty()) {
+                if (hasMarvelMarks) MarvelMarksPicker(template.id, pages) { pages = it }
+                if ((localComic != null || hasMarvelMarks) && pages.isNotEmpty()) {
                     SwitchLine("Mandar la imagen de las páginas", shareImages) { shareImages = it }
                     Text("Va achicada y la ven solo tus amigos de la comunidad. Sin imagen, ven el número de página y tu nota.",
                          color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
