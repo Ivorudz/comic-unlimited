@@ -138,7 +138,7 @@ private struct GuideRouteScreen: View {
                     }
                     if let next {
                         NextUpCard(route: route, info: info, block: next, path: path, read: read, owned: owned,
-                                   modern: modern, onToggle: { toggle(next) })
+                                   modern: modern)
                             .padding(.top, 18)
                     } else if !blocks.isEmpty {
                         doneCard.padding(.top, 18)
@@ -319,8 +319,7 @@ private struct GuideRouteScreen: View {
                 BlockRow(route: route, info: info, block: block, path: path,
                          readCount: GuideLayout.readCount(route, block, read),
                          ownedCount: block.indices.filter { owned[route.items[$0].cvID] != nil }.count,
-                         isNext: block.id == next?.id,
-                         onToggle: { toggle(block) })
+                         isNext: block.id == next?.id)
                     .id(block.id)
                     .padding(.bottom, 6)
             }
@@ -342,8 +341,7 @@ private struct GuideRouteScreen: View {
                         left: (order[block.id] ?? 0) % 2 == 0,
                         readCount: GuideLayout.readCount(route, block, read),
                         owned: owned,
-                        isNext: block.id == next?.id,
-                        onToggle: { toggle(block) })
+                        isNext: block.id == next?.id)
                     .id(block.id)
             }
         }
@@ -369,31 +367,6 @@ private struct GuideRouteScreen: View {
         return "Listo: \"\(list.name)\" (\(list.items.count) números) está en Biblioteca → Listas."
     }
 
-    // MARK: Marcar leído y puntos
-
-    private func toggle(_ block: RouteBlock) {
-        let readBefore = progress.readSet()
-        let before = progress.score(route, readBefore)
-        let totalBefore = progress.total(readBefore).points
-        progress.toggle(block.indices.map { route.items[$0].cvID })
-        let readAfter = progress.readSet()
-        let after = progress.score(route, readAfter)
-        let totalAfter = progress.total(readAfter).points
-        let gained = after.points - before.points
-        guard gained > 0 else { return }
-        var title = "¡Bien leído!"
-        if after.routesDone > before.routesDone {
-            title = "¡Ruta completa!"
-        } else if after.medals > before.medals {
-            title = "¡Era completada! Ganaste una medalla"
-        }
-        var text = "+\(gained) puntos"
-        let levelBefore = GuideProgress.level(for: totalBefore)
-        let levelAfter = GuideProgress.level(for: totalAfter)
-        if levelAfter.index > levelBefore.index { text += " · Nuevo nivel: \(levelAfter.name)" }
-        withAnimation(.spring(duration: 0.35)) { cheer = GuideCheer(title: title, text: text) }
-        cheers += 1
-    }
 }
 
 // MARK: - Piezas
@@ -497,15 +470,12 @@ private struct BlockRow: View {
     let readCount: Int
     let ownedCount: Int
     let isNext: Bool
-    let onToggle: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            Button(action: onToggle) {
-                ReadCircle(readCount: readCount, total: block.count, color: info.color)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(readCount >= block.count ? "Desmarcar como leído" : "Marcar como leído")
+            // Se marca solo al terminar los números (para desmarcar: Perfil → ⚙︎ → Leídos en las rutas).
+            ReadCircle(readCount: readCount, total: block.count, color: info.color)
+                .accessibilityLabel(readCount >= block.count ? "Leído" : "Leíste \(readCount) de \(block.count)")
 
             NavigationLink(value: CommunityRoute.guideBlock(route.id, block.id, path.rawValue)) {
                 HStack(spacing: 6) {
@@ -604,7 +574,6 @@ private struct WayStop: View {
     let readCount: Int
     let owned: [Int: LocalComic]
     let isNext: Bool
-    let onToggle: () -> Void
     private var covers: GuideCovers { GuideCovers.shared }
 
     var body: some View {
@@ -693,13 +662,10 @@ private struct WayStop: View {
                     .foregroundStyle(Theme.ink2)
             }
             .font(.caption.monospacedDigit())
-            Button(action: onToggle) {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(done ? info.color : Theme.ink2.opacity(0.6))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(done ? "Desmarcar como leído" : "Marcar como leído")
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.title3)
+                .foregroundStyle(done ? info.color : Theme.ink2.opacity(0.6))
+                .accessibilityLabel(done ? "Leído" : "Sin leer")
         }
     }
 }
@@ -735,7 +701,6 @@ private struct NextUpCard: View {
     let read: Set<Int>
     let owned: [Int: LocalComic]
     var modern = false
-    let onToggle: () -> Void
     @Environment(LibraryActions.self) private var actions
     private var covers: GuideCovers { GuideCovers.shared }
 
@@ -783,11 +748,6 @@ private struct NextUpCard: View {
                         .buttonStyle(.borderedProminent)
                         .tint(info.color)
                     }
-                    Button(action: onToggle) {
-                        Text("Ya lo leí").font(.caption.weight(.bold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.ink)
                 }
                 .padding(.top, 2)
             }
@@ -971,7 +931,6 @@ struct GuideBlockView: View {
         let info = RouteInfo.all.first { $0.id == routeID } ?? RouteInfo.all[0]
         let readCount = GuideLayout.readCount(route, block, read)
         let era = GuideRoutesStore.era(route, at: block.id)
-        let ids = block.indices.map { route.items[$0].cvID }
         return List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
@@ -993,14 +952,6 @@ struct GuideBlockView: View {
                 }
                 .padding(.vertical, 4)
                 Button {
-                    progress.toggle(ids)
-                    cheers += 1
-                } label: {
-                    Label(readCount >= block.count ? "Desmarcar todos" : "Marcar todos como leídos",
-                          systemImage: readCount >= block.count ? "arrow.uturn.backward.circle" : "checkmark.circle.fill")
-                }
-                .tint(info.color)
-                Button {
                     progress.setStart(block.id, for: routeID)
                     cheers += 1
                 } label: {
@@ -1010,7 +961,7 @@ struct GuideBlockView: View {
                 .tint(Theme.magenta)
                 .disabled(progress.start(routeID) == block.id)
             } footer: {
-                Text("Los números que terminás en el lector se marcan solos (si su archivo tiene la ficha de Comic Vine).")
+                Text("Los números se marcan solos al terminarlos en el lector o al ponerlos como Leído en su ficha. Para desmarcar uno: Perfil → ⚙︎ → Leídos en las rutas.")
             }
 
             Section("Números") {
@@ -1032,15 +983,10 @@ struct GuideBlockView: View {
         let done = read.contains(item.cvID)
         let mine = LocalLibrary.shared.comicsByIssue[item.cvID]
         return HStack(spacing: 12) {
-            Button {
-                progress.toggle([item.cvID])
-                if !done { cheers += 1 }
-            } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(done ? color : Theme.ink2)
-            }
-            .buttonStyle(.plain)
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(done ? color : Theme.ink2)
+                .accessibilityLabel(done ? "Leído" : "Sin leer")
             NavigationLink(value: CVRoute.issue(id: item.cvID, title: CVText.issueTitle(series: name, number: item.number))) {
                 HStack(spacing: 10) {
                     RemoteCover(url: covers.url(item.cvID))

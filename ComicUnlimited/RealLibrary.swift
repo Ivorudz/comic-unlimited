@@ -330,6 +330,8 @@ final class RealLibrary {
         if entry.status == .read {
             if old?.status != .read {
                 entry.readDate = entry.updated
+                // Pasarlo a Leído lo vuelve a marcar en las rutas aunque lo hubieras desmarcado.
+                if entry.isIssue { GuideProgress.shared.finishedAgain([entry.id]) }
             } else if entry.readDate == nil {
                 entry.readDate = old?.readDate ?? old?.updated
             }

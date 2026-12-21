@@ -11,16 +11,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WavingHand
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -32,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,6 +78,9 @@ fun SettingsScreen() {
         SectionTitle("Lector")
         SettingsRow(Icons.Filled.MenuBook, "Opciones del lector", "Dirección, tamaño de página, viñetas y modo nocturno") { Nav.push(Route.ReaderOptions) }
         SettingsRow(Icons.Filled.Tune, "Ajustes por serie", ReadingProfilesRowSubtitle()) { Nav.push(Route.ReadingProfiles) }
+
+        SectionTitle("Rutas")
+        SettingsRow(Icons.Filled.Map, "Leídos en las rutas", "Desmarcá un número que no tendría que contar") { Nav.push(Route.RouteReads) }
 
         SectionTitle("Biblioteca")
         Card {
@@ -266,4 +274,66 @@ private fun SizeLine(label: String, value: String) {
         Text(label, color = AppColors.ink, modifier = Modifier.weight(1f))
         Text(value, color = AppColors.ink2)
     }
+}
+
+/** Leídos en las rutas (0.12): lo único donde se desmarca un número (en las rutas se marcan solos). */
+@Composable
+fun RouteReadsScreen() {
+    var query by rememberSaveable { mutableStateOf("") }
+    val read = GuideProgress.readSet()
+    val unmarked = GuideProgress.unmarkedIDs
+    val q = query.trim()
+    val sections = RouteInfo.all.mapNotNull { info ->
+        val route = GuideRoutesStore.route(info.id) ?: return@mapNotNull null
+        val seen = HashSet<Int>()
+        val rows = route.items.mapNotNull { item ->
+            if (item.cvID !in read || !seen.add(item.cvID)) return@mapNotNull null
+            val title = "${route.series[item.series].label} #${item.number}"
+            if (q.isNotEmpty() && !title.contains(q, ignoreCase = true)) null else item.cvID to title
+        }
+        if (rows.isEmpty()) null else route.title to rows
+    }
+    val undone = unmarked.sorted().map { id -> id to (routeIssueTitle(id) ?: "Número $id") }
+    Page("Leídos en las rutas") {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+                Hint("Los números se marcan solos en las rutas. Si uno no tendría que contar, desmarcalo acá: en tu Biblioteca y en Perfil sigue como Leído. Si lo volvés a terminar o a poner como Leído, vuelve a contar.")
+                SearchField(query, "Buscar serie o número", { query = it })
+            }
+        }
+        if (undone.isNotEmpty() && q.isEmpty()) {
+            item { SectionTitle("Desmarcados") }
+            items(undone, key = { "u${it.first}" }) { (id, title) ->
+                RouteReadRow(title, done = false, action = "Volver a marcar") { GuideProgress.remark(id) }
+            }
+        }
+        if (sections.isEmpty()) {
+            item { Notice(if (q.isEmpty()) "Todavía no hay números leídos en las rutas." else "Ningún número leído se llama así.") }
+        }
+        sections.forEach { (title, rows) ->
+            item(key = "t$title") { SectionTitle("$title · ${rows.size}") }
+            items(rows, key = { "$title-${it.first}" }) { (id, name) ->
+                RouteReadRow(name, done = true, action = "Desmarcar") { GuideProgress.unmark(id) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteReadRow(title: String, done: Boolean, action: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        if (done) Icon(Icons.Filled.CheckCircle, null, tint = AppColors.accent, modifier = Modifier.size(22.dp))
+        Text(title, color = if (done) AppColors.ink else AppColors.ink2, modifier = Modifier.weight(1f).padding(start = if (done) 10.dp else 0.dp))
+        TextButton(onClick = onClick) { Text(action, color = AppColors.accent, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+/** "Iron Man (1998) #84" para un código de Comic Vine (lo busca en las rutas). */
+private fun routeIssueTitle(cvID: Int): String? {
+    for (info in RouteInfo.all) {
+        val route = GuideRoutesStore.route(info.id) ?: continue
+        val item = route.items.firstOrNull { it.cvID == cvID } ?: continue
+        return "${route.series[item.series].label} #${item.number}"
+    }
+    return null
 }

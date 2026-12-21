@@ -251,15 +251,40 @@ final class GuideProgress {
 
     // MARK: Leídos
 
-    /// Lo que leíste: tus archivos terminados (y los números de tus TPB terminados) + lo marcado a mano,
-    /// menos lo que desmarcaste a mano.
+    /// Lo que leíste (se marca solo): tus archivos terminados (y los números de tus TPB terminados), los números
+    /// que pusiste como Leído en su ficha, lo leído en Marvel Comics y lo marcado a mano en versiones viejas,
+    /// menos lo que desmarcaste en Perfil → ⚙︎ → Leídos en las rutas.
     func readSet() -> Set<Int> {
         var set = saved.marked
         for comic in LocalLibrary.shared.items where comic.isFinished {
             if let cv = comic.cvIssueID { set.insert(cv) }
             for issue in comic.contents ?? [] { set.insert(issue.cvID) }
         }
+        for entry in RealLibrary.shared.entries.values where entry.isIssue && entry.status == .read && entry.id > 0 {
+            set.insert(entry.id)
+        }
         return set.subtracting(saved.unmarked ?? [])
+    }
+
+    /// Los que desmarcaste (no cuentan en las rutas aunque los hayas terminado).
+    var unmarkedIDs: Set<Int> { saved.unmarked ?? [] }
+
+    /// Desmarcar un número ya leído (solo para las rutas: en tu Biblioteca y en Perfil sigue como Leído).
+    func unmark(_ cvID: Int) {
+        saved.marked.remove(cvID)
+        var unmarked = saved.unmarked ?? []
+        unmarked.insert(cvID)
+        saved.unmarked = unmarked
+        save()
+    }
+
+    /// Deshacer "Desmarcar".
+    func remark(_ cvID: Int) {
+        saved.unmarked?.remove(cvID)
+        if saved.unmarked?.isEmpty == true { saved.unmarked = nil }
+        // Si se había marcado a mano o en Marvel Comics, vuelve a contar así.
+        saved.marked.insert(cvID)
+        save()
     }
 
     func isMarked(_ cvID: Int) -> Bool { saved.marked.contains(cvID) }

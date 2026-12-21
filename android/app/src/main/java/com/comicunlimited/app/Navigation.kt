@@ -70,6 +70,7 @@ sealed interface Route {
     data object ReaderOptions : Route
     data object StorageSpace : Route
     data object Stats : Route
+    data object RouteReads : Route
     data object MedalList : Route
     data object MyReviews : Route
     data object YearReview : Route
@@ -201,6 +202,7 @@ fun RouteScreen(route: Route) {
             Route.ReaderOptions -> ReaderOptionsScreen()
             Route.StorageSpace -> StorageScreen()
             Route.Stats -> ProfileStatsScreen()
+            Route.RouteReads -> RouteReadsScreen()
             Route.MedalList -> MedalsScreen()
             Route.MyReviews -> MyReviewsScreen()
             Route.YearReview -> YearReviewScreen()

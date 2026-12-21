@@ -83,6 +83,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -398,7 +400,6 @@ private sealed interface WayRow {
     data object Footer : WayRow { override val key = "footer" }
 }
 
-private data class Cheer(val title: String, val text: String, val stamp: Long = System.nanoTime())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -435,31 +436,8 @@ fun GuideRouteScreen(routeID: String) {
 
     var settings by remember { mutableStateOf(false) }
     var eraMenu by remember { mutableStateOf(false) }
-    var cheer by remember { mutableStateOf<Cheer?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(cheer) { if (cheer != null) { delay(2800); cheer = null } }
-
-    fun toggle(block: RouteBlock) {
-        val readBefore = GuideProgress.readSet()
-        val before = GuideProgress.score(route, readBefore)
-        val totalBefore = GuideProgress.total(readBefore).points
-        GuideProgress.toggle(block.indices.map { route.items[it].cvID })
-        val readAfter = GuideProgress.readSet()
-        val after = GuideProgress.score(route, readAfter)
-        val totalAfter = GuideProgress.total(readAfter).points
-        val gained = after.points - before.points
-        if (gained <= 0) return
-        val title = when {
-            after.routesDone > before.routesDone -> "¡Ruta completa!"
-            after.medals > before.medals -> "¡Era completada! Ganaste una medalla"
-            else -> "¡Bien leído!"
-        }
-        var text = "+$gained puntos"
-        val levelAfter = GuideProgress.level(totalAfter)
-        if (levelAfter.index > GuideProgress.level(totalBefore).index) text += " · Nuevo nivel: ${levelAfter.name}"
-        cheer = Cheer(title, text)
-    }
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -485,7 +463,7 @@ fun GuideRouteScreen(routeID: String) {
                         WayRow.Header -> if (Appearance.modern) ModernRouteHeader(route, info, eras, GuideProgress.score(route, read),
                                                                                    "${path.label} · ${GuideLayout.startName(route, start)}")
                                          else RouteHeader(route, info, read, eras, path, start)
-                        is WayRow.Next -> NextUpCard(route, info, row.block, read, owned) { toggle(row.block) }
+                        is WayRow.Next -> NextUpCard(route, info, row.block, read, owned)
                         WayRow.Done -> DoneCard()
                         WayRow.Friends -> Column {
                             FriendsRouteRanking(route.id, info.color)
@@ -499,9 +477,9 @@ fun GuideRouteScreen(routeID: String) {
                         }
                         is WayRow.Stop -> {
                             val readCount = GuideLayout.readCount(route, row.block, read)
-                            if (showsWay) WayStop(route, info, row.block, path, row.order % 2 == 0, readCount, owned, row.block.id == next?.id) { toggle(row.block) }
+                            if (showsWay) WayStop(route, info, row.block, path, row.order % 2 == 0, readCount, owned, row.block.id == next?.id)
                             else BlockRow(route, info, row.block, path, readCount, row.block.indices.count { owned[route.items[it].cvID] != null },
-                                          row.block.id == next?.id) { toggle(row.block) }
+                                          row.block.id == next?.id)
                         }
                         WayRow.End -> WayEnd()
                         WayRow.Footer -> Text("Orden: ${route.source}. Tapas: Comic Vine; pertenecen a sus editoriales.", color = AppColors.ink2,
@@ -520,22 +498,6 @@ fun GuideRouteScreen(routeID: String) {
                         Icon(Icons.Filled.MyLocation, null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Ir a donde estoy", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            androidx.compose.animation.AnimatedVisibility(cheer != null, enter = slideInVertically() + fadeIn(), exit = slideOutVertically() + fadeOut(),
-                               modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)) {
-                val c = cheer
-                if (c != null) {
-                    Surface(onClick = { cheer = null }, color = info.color, shape = RoundedCornerShape(16.dp), shadowElevation = 8.dp) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Icon(Icons.Filled.Stars, null, tint = Yellow, modifier = Modifier.size(30.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(c.title, color = Color.White, fontWeight = FontWeight.Black)
-                                Text(c.text, color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
                     }
                 }
             }
@@ -582,7 +544,7 @@ private fun DoneCard() {
 
 /** "Seguí por acá": la próxima parada para leer. */
 @Composable
-private fun NextUpCard(route: RouteData, info: RouteInfo, block: RouteBlock, read: Set<Int>, owned: Map<Int, LocalComic>, onToggle: () -> Unit) {
+private fun NextUpCard(route: RouteData, info: RouteInfo, block: RouteBlock, read: Set<Int>, owned: Map<Int, LocalComic>) {
     val unread = block.indices.filter { route.items[it].cvID !in read }
     val firstIndex = unread.firstOrNull() ?: block.indices[0]
     val item = route.items[firstIndex]
@@ -602,7 +564,6 @@ private fun NextUpCard(route: RouteData, info: RouteInfo, block: RouteBlock, rea
                     Pill(if (mine != null) "Leer #${item.number}" else "Descargar", info.color, Color.White) {
                         if (mine != null) Nav.readIssue(item.cvID) else Nav.push(Route.FindInSources(route.series[item.series].name, item.number))
                     }
-                    Pill("Ya lo leí", AppColors.chip, AppColors.ink, onClick = onToggle)
                 }
             }
         }
@@ -636,9 +597,9 @@ private fun EraHeader(era: RouteEra, count: EraCount, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ReadCircle(readCount: Int, total: Int, color: Color, onClick: () -> Unit) {
+private fun ReadCircle(readCount: Int, total: Int, color: Color) {
     val line = AppColors.line
-    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(44.dp).semantics { contentDescription = if (readCount >= total && total > 0) "Leído" else "Leíste $readCount de $total" }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(28.dp)) {
             val stroke = 3.dp.toPx()
             if (readCount >= total && total > 0) {
@@ -654,10 +615,10 @@ private fun ReadCircle(readCount: Int, total: Int, color: Color, onClick: () -> 
 
 @Composable
 private fun BlockRow(route: RouteData, info: RouteInfo, block: RouteBlock, path: RoutePath, readCount: Int, ownedCount: Int,
-                     isNext: Boolean, onToggle: () -> Unit) {
+                     isNext: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
         .background(if (isNext) Yellow.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(10.dp))) {
-        ReadCircle(readCount, block.count, info.color, onToggle)
+        ReadCircle(readCount, block.count, info.color)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)
             .clickable { Nav.push(Route.GuideBlock(route.id, block.id, path.raw)) }.padding(vertical = 10.dp)) {
             Column(Modifier.weight(1f)) {
@@ -705,7 +666,7 @@ private fun EraFlag(era: RouteEra, count: EraCount, color: Color, onClick: () ->
 /** Una parada del camino en zigzag: la tapa del primer número a un lado y el nombre del otro. */
 @Composable
 private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: RoutePath, left: Boolean, readCount: Int,
-                    owned: Map<Int, LocalComic>, isNext: Boolean, onToggle: () -> Unit) {
+                    owned: Map<Int, LocalComic>, isNext: Boolean) {
     val done = readCount >= block.count
     val coverWidth = if (block.isExtra) 62.dp else 86.dp
     val height = if (block.isExtra) 128.dp else 172.dp
@@ -762,8 +723,8 @@ private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: 
                 Text(if (block.isExtra) "${block.numbersText} · extra" else block.numbersText, color = AppColors.ink2,
                      style = MaterialTheme.typography.labelSmall)
             }
-            Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Marcar como leído",
-                 tint = if (done) info.color else AppColors.ink2, modifier = Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onToggle).padding(2.dp))
+            Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Sin leer",
+                 tint = if (done) info.color else AppColors.ink2, modifier = Modifier.size(30.dp).padding(2.dp))
         }
     }
 }
@@ -941,9 +902,7 @@ fun GuideEraScreen(routeID: String, eraIndex: Int) {
         item { SectionTitle(if (blocks.size == 1) "1 parada" else "${blocks.size} paradas") }
         items(blocks, key = { it.id }) { block ->
             BlockRow(route, info, block, path, GuideLayout.readCount(route, block, read),
-                     block.indices.count { owned[route.items[it].cvID] != null }, block.id == next?.id) {
-                GuideProgress.toggle(block.indices.map { route.items[it].cvID })
-            }
+                     block.indices.count { owned[route.items[it].cvID] != null }, block.id == next?.id)
         }
     }
 }
@@ -960,7 +919,6 @@ fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
     val read = GuideProgress.readSet()
     val readCount = GuideLayout.readCount(route, block, read)
     val era = GuideRoutesStore.era(route, block.id)
-    val ids = block.indices.map { route.items[it].cvID }
     val isStart = route.marks.any { it.isStart && it.i in block.indices }
     val starts = GuideProgress.start(routeID) == block.id
     Page(block.series.name) {
@@ -977,11 +935,10 @@ fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
                 Text(if (block.isExtra) "Lectura extra (opcional): cada número vale ${GuideProgress.POINTS_EXTRA} puntos."
                      else "Cada número vale ${GuideProgress.POINTS_ISSUE} puntos.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 Text("Leíste $readCount de ${block.count}", color = info.color, fontWeight = FontWeight.Bold)
-                PrimaryButton(if (readCount >= block.count) "Desmarcar todos" else "Marcar todos como leídos") { GuideProgress.toggle(ids) }
                 SecondaryButton(if (starts) "Tu ruta empieza acá" else "Empezar la ruta desde acá", Icons.Filled.SportsScore) {
                     if (!starts) GuideProgress.setStart(block.id, routeID)
                 }
-                Text("Los números que terminás en el lector se marcan solos (si su archivo tiene la ficha de Comic Vine).",
+                Text("Los números se marcan solos al terminarlos en el lector o al ponerlos como Leído en su ficha. Para desmarcar uno: Perfil → ⚙︎ → Leídos en las rutas.",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -1004,9 +961,9 @@ private fun GuideIssueRow(route: RouteData, index: Int, read: Set<Int>, color: C
     val mine = Library.byIssue(item.cvID)
     LaunchedEffect(item.cvID) { GuideCovers.want(item.cvID) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Marcar como leído",
+        Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Sin leer",
              tint = if (done) color else AppColors.ink2,
-             modifier = Modifier.size(40.dp).clip(CircleShape).clickable { GuideProgress.toggle(listOf(item.cvID)) }.padding(7.dp))
+             modifier = Modifier.size(40.dp).padding(7.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)
             .clickable { Nav.push(Route.Issue(item.cvID, CVText.issueTitle(name, item.number))) }) {
             RemoteCover(GuideCovers.url(item.cvID), Modifier.width(44.dp), gray = mine == null)

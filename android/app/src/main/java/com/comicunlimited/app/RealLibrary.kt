@@ -202,6 +202,8 @@ object RealLibrary {
         val e = entry.copy(updated = now, readDate = readDate)
         if (e.isEmpty) entries.remove(e.key) else entries[e.key] = e
         store()
+        // Pasó a Leído: vuelve a contar en las rutas aunque lo hubieras desmarcado.
+        if (e.isIssue && e.status == ReadStatus.READ && old?.status != ReadStatus.READ) GuideProgress.finishedAgain(listOf(e.id))
         // Si entraste a la comunidad, se sube (o se borra) allá.
         if (share) AppFiles.scope.launch { Community.push(entries[e.key], e.key) }
     }

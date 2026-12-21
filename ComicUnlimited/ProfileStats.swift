@@ -15,6 +15,8 @@ enum ProfileRoute: Hashable {
     case reviews
     case yearReview
     case list(RealLibrary.Status)
+    /// Configuración → Leídos en las rutas (para desmarcar).
+    case routeReads
 }
 
 struct ProfileDestination: View {
@@ -31,6 +33,7 @@ struct ProfileDestination: View {
             case .reviews: MyReviewsScreen()
             case .yearReview: YearReviewScreen()
             case .list(let status): ProfileListScreen(status: status)
+            case .routeReads: RouteReadsScreen()
             }
         }
         .toolbar(.visible, for: .navigationBar)

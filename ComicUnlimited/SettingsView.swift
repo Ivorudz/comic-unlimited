@@ -77,6 +77,17 @@ struct SettingsScreen: View {
             }
 
             Section {
+                NavigationLink(value: ProfileRoute.routeReads) {
+                    SettingsLabel(title: "Leídos en las rutas", detail: "Desmarcar un número que ya cuenta como leído",
+                                  icon: "map.fill", color: .mint)
+                }
+            } header: {
+                Text("Rutas")
+            } footer: {
+                Text("En las rutas, cada número se marca solo cuando lo terminás en el lector, lo ponés como Leído en su ficha o lo terminás en Marvel Comics.")
+            }
+
+            Section {
                 Toggle("Mandar a Metron lo que leo", isOn: $metronSync)
             } header: {
                 Text("Metron")
@@ -266,5 +277,101 @@ enum StorageFolders {
     static func empty(_ folder: URL) {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files { try? FileManager.default.removeItem(at: file) }
+    }
+}
+
+// MARK: - Leídos en las rutas
+
+/// Lo que cuenta como leído en las rutas, para desmarcar (solo acá: en las rutas se marca solo).
+struct RouteReadsScreen: View {
+    @State private var query = ""
+    private var progress: GuideProgress { .shared }
+
+    private struct Row: Identifiable {
+        let cvID: Int
+        let title: String
+        var id: Int { cvID }
+    }
+
+    private struct RouteRows: Identifiable {
+        let title: String
+        let rows: [Row]
+        var id: String { title }
+    }
+
+    var body: some View {
+        let read = progress.readSet()
+        let unmarked = progress.unmarkedIDs
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let sections = RouteInfo.all.compactMap { info -> RouteRows? in
+            guard let route = GuideRoutesStore.route(info.id) else { return nil }
+            var seen = Set<Int>()
+            let rows = route.items.compactMap { item -> Row? in
+                guard read.contains(item.cvID), seen.insert(item.cvID).inserted else { return nil }
+                let title = "\(route.series[item.series].label) #\(item.number)"
+                if !q.isEmpty && title.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) == nil { return nil }
+                return Row(cvID: item.cvID, title: title)
+            }
+            return rows.isEmpty ? nil : RouteRows(title: route.title, rows: rows)
+        }
+        let undone: [Row] = unmarked.sorted().map { id in Row(cvID: id, title: Self.title(for: id) ?? "Número \(id)") }
+        List {
+            Section {
+                Text("Los números se marcan solos en las rutas. Si uno no tendría que contar, desmarcalo acá: en tu Biblioteca y en Perfil sigue como Leído. Si lo volvés a terminar o a poner como Leído, vuelve a contar.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.ink2)
+            }
+            if !undone.isEmpty && q.isEmpty {
+                Section("Desmarcados") {
+                    ForEach(undone) { row in
+                        HStack {
+                            Text(row.title).foregroundStyle(Theme.ink2)
+                            Spacer()
+                            Button("Volver a marcar") { progress.remark(row.cvID) }
+                                .font(.subheadline.weight(.semibold))
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+            if sections.isEmpty {
+                Section {
+                    Text(q.isEmpty ? "Todavía no hay números leídos en las rutas." : "Ningún número leído se llama así.")
+                        .foregroundStyle(Theme.ink2)
+                }
+            }
+            ForEach(sections) { section in
+                Section("\(section.title) · \(section.rows.count)") {
+                    ForEach(section.rows) { row in
+                        HStack {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.magenta)
+                                .accessibilityHidden(true)
+                            Text(row.title).foregroundStyle(Theme.ink)
+                            Spacer()
+                            Button("Desmarcar") { progress.unmark(row.cvID) }
+                                .font(.subheadline.weight(.semibold))
+                                .buttonStyle(.borderless)
+                        }
+                        .swipeActions {
+                            Button("Desmarcar") { progress.unmark(row.cvID) }.tint(.orange)
+                        }
+                    }
+                }
+            }
+        }
+        .searchable(text: $query, prompt: "Buscar serie o número")
+        .tint(Theme.magenta)
+        .navigationTitle("Leídos en las rutas")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// "Iron Man (1998) #84" para un código de Comic Vine (lo busca en las rutas).
+    private static func title(for cvID: Int) -> String? {
+        for info in RouteInfo.all {
+            guard let route = GuideRoutesStore.route(info.id),
+                  let item = route.items.first(where: { $0.cvID == cvID }) else { continue }
+            return "\(route.series[item.series].label) #\(item.number)"
+        }
+        return nil
     }
 }

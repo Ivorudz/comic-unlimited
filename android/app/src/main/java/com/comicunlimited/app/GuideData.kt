@@ -209,7 +209,7 @@ object GuideProgress {
     fun showsWay(routeID: String): Boolean { load(); version; return formats[routeID] != "bloques" }
     fun setShowsWay(way: Boolean, routeID: String) { load(); formats[routeID] = if (way) "camino" else "bloques"; save() }
 
-    /** Leídos: tus archivos terminados con ficha de Comic Vine y los marcados a mano. */
+    /** Leídos: tus archivos terminados con ficha de Comic Vine, los números en Leído de tus listas y los marcados; menos los desmarcados en Configuración. */
     fun readSet(): Set<Int> {
         load()
         version
@@ -220,6 +220,8 @@ object GuideProgress {
             // Un TPB terminado cuenta todos los números que trae.
             c.contents?.forEach { set.add(it.cvID) }
         }
+        // Los números que pusiste como Leído en su ficha (o que leíste en Marvel Comics).
+        RealLibrary.entries.values.forEach { e -> if (e.isIssue && e.status == ReadStatus.READ && e.id > 0) set.add(e.id) }
         // Lo que desmarcaste a mano no cuenta, aunque su archivo esté terminado.
         set.removeAll(unmarked)
         return set
@@ -237,14 +239,20 @@ object GuideProgress {
         if (unmarked.removeAll(ids.toSet())) save()
     }
 
-    /** Marca (o desmarca, si ya estaban todos) estos números. Desmarcar también vale para los de archivos terminados. */
-    fun toggle(ids: List<Int>) {
-        val read = readSet()
-        if (ids.all { it in read }) {
-            marked.removeAll(ids.toSet()); unmarked.addAll(ids)
-        } else {
-            marked.addAll(ids); unmarked.removeAll(ids.toSet())
-        }
+    /** Los que desmarcaste en Configuración → Leídos en las rutas. */
+    val unmarkedIDs: Set<Int> get() { load(); version; return unmarked.toSet() }
+
+    /** Desmarcar (solo desde Configuración): deja de contar aunque su archivo esté terminado o esté en Leído. */
+    fun unmark(cvID: Int) {
+        load()
+        marked.remove(cvID); unmarked.add(cvID)
+        save()
+    }
+
+    /** Volver a marcar uno que desmarcaste. */
+    fun remark(cvID: Int) {
+        load()
+        unmarked.remove(cvID); marked.add(cvID)
         save()
     }
 
