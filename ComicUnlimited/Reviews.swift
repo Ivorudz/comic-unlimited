@@ -321,6 +321,9 @@ struct CommunityView: View {
     @State private var feed: [RemoteReview] = []
     @State private var feedError: String?
     @State private var loadingFeed = false
+    /// Para qué comunidad y cuenta se cargó lo que se ve, y cuándo (al volver a la pestaña no se borra).
+    @State private var loadedFor: String?
+    @State private var loadedAt = Date.distantPast
 
     var body: some View {
         TabStack(tab: .community) {
@@ -399,7 +402,10 @@ struct CommunityView: View {
                 .modifier(AppearIn(index: 0))
             }
             .background { ModernScreenBackground() }
-            .refreshable { await loadFeed() }
+            .refreshable {
+                await loadFeed()
+                loadedAt = Date()
+            }
             .appDestinations()
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
@@ -407,10 +413,24 @@ struct CommunityView: View {
                 SocialStore.shared.markRepliesSeen()
             }
             .task(id: "\(community.activeID)|\(community.me?.id ?? "")") {
-                feed = []
+                // Al volver a la pestaña (o atrás desde un comentario) se sigue viendo lo de antes:
+                // solo se borra si cambiaste de comunidad o de cuenta, y se actualiza por detrás
+                // si pasaron más de 3 minutos.
+                let key = "\(community.activeID)|\(community.me?.id ?? "")"
+                let sameSpace = loadedFor?.hasPrefix("\(community.activeID)|") == true
+                let wasSignedOut = loadedFor?.hasSuffix("|") == true
+                if loadedFor != key && !(sameSpace && wasSignedOut) {
+                    feed = []
+                    feedError = nil
+                } else if Date().timeIntervalSince(loadedAt) < 180 {
+                    return
+                }
                 await community.loadMe()
                 await library.fillMissingCovers()
                 await loadFeed()
+                guard !Task.isCancelled else { return }
+                loadedFor = "\(community.activeID)|\(community.me?.id ?? "")"
+                loadedAt = Date()
             }
         }
     }
@@ -455,7 +475,10 @@ struct CommunityView: View {
         do {
             feed = try await community.feed()
         } catch {
-            feedError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            // Si ya había comentarios en pantalla, se dejan (no se cambian por un error).
+            if feed.isEmpty {
+                feedError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
         }
         loadingFeed = false
         await SocialStore.shared.loadHome(feed: feed)

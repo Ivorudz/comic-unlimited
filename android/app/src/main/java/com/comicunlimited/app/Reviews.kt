@@ -381,6 +381,9 @@ private object CommunityFeed {
     var items by mutableStateOf<List<RemoteReview>>(emptyList())
     var error by mutableStateOf<String?>(null)
     var loading by mutableStateOf(false)
+    /** Para qué comunidad y cuenta se cargó lo que se ve, y cuándo (al volver a la pestaña no se borra). */
+    var loadedFor: String? = null
+    var loadedAt = 0L
 
     suspend fun load() {
         if (!Community.isLoggedIn || Community.needsUsername || loading) return
@@ -390,10 +393,29 @@ private object CommunityFeed {
         try {
             items = Community.feed()
         } catch (e: Exception) {
-            error = e.message
+            // Si ya había comentarios en pantalla, se dejan.
+            if (items.isEmpty()) error = e.message
         }
         loading = false
+        loadedAt = System.currentTimeMillis()
         Social.loadHome(items)
+    }
+
+    /** Al entrar a la pestaña: borra solo si cambiaste de comunidad o de cuenta; si no, actualiza por detrás cada 3 minutos. */
+    suspend fun enter() {
+        val key = "${Community.activeID}|${Community.me?.id ?: ""}"
+        val sameSpace = loadedFor?.startsWith("${Community.activeID}|") == true
+        val wasSignedOut = loadedFor?.endsWith("|") == true
+        if (loadedFor != key && !(sameSpace && wasSignedOut)) {
+            items = emptyList()
+            error = null
+        } else if (System.currentTimeMillis() - loadedAt < 180_000) {
+            return
+        }
+        Community.loadMe()
+        RealLibrary.fillMissingCovers()
+        load()
+        loadedFor = "${Community.activeID}|${Community.me?.id ?: ""}"
     }
 }
 
@@ -401,12 +423,7 @@ private object CommunityFeed {
 fun CommunityTab() {
     BrowsingAs(null)
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Community.activeID, Community.me?.id, Community.isLoggedIn) {
-        CommunityFeed.items = emptyList()
-        Community.loadMe()
-        RealLibrary.fillMissingCovers()
-        CommunityFeed.load()
-    }
+    LaunchedEffect(Community.activeID, Community.me?.id, Community.isLoggedIn) { CommunityFeed.enter() }
     LaunchedEffect(Unit) { Social.markRepliesSeen() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 18.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

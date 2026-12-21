@@ -5,6 +5,9 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.58.1 y Android 0.12.1 · Comunidad sin recargar
+- **Comunidad ya no se recarga cada vez que entrás**: al volver a la pestaña (o atrás desde un comentario) sigue mostrando lo que tenía, sin quedar en blanco. Se actualiza sola por detrás si pasaron más de 3 minutos; para actualizar ya, deslizá hacia abajo (en Android, el botón de recargar).
+
 ## 0.58 y Android 0.12 · Buscador con categorías, filtros y orden
 - **Antes de escribir**, el buscador muestra **tus búsquedas recientes** (tocá una para repetirla, la ✕ la saca, "Borrar todo") y **Categorías**: Series, Números, Personajes, Autores, Arcos y Rutas de lectura. Cada cuadro lleva una tapa de lo último de tus listas o la foto de tus favoritos.
 - **Elegí qué buscar**: arriba de los resultados, Series · Números · Personajes · Autores · Arcos.
