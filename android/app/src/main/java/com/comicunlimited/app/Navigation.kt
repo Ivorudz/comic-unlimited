@@ -20,6 +20,7 @@ sealed interface Route {
     data class Issue(val id: Int, val title: String) : Route
     data class Arc(val id: Int, val name: String) : Route
     data class Person(val id: Int, val name: String) : Route
+    data class Character(val id: Int, val name: String) : Route
     data class PersonWork(val personID: Int, val personName: String, val volumeID: Int, val volumeName: String) : Route
     data class MetronIssue(val id: Int) : Route
     data class LocalDetail(val comicID: String) : Route
@@ -151,6 +152,7 @@ fun RouteScreen(route: Route) {
             is Route.Issue -> IssueScreen(route.id, route.title)
             is Route.Arc -> ArcScreen(route.id, route.name)
             is Route.Person -> PersonScreen(route.id, route.name)
+            is Route.Character -> CharacterScreen(route.id, route.name)
             is Route.PersonWork -> PersonWorkScreen(route.personID, route.personName, route.volumeID, route.volumeName)
             is Route.MetronIssue -> MetronIssueScreen(route.id)
             is Route.LocalDetail -> {

@@ -199,6 +199,8 @@ object Library {
     private fun finishedHere(comic: LocalComic) {
         RealLibrary.updateFromReading(comic, finished = true)
         MarvelReading.finishedElsewhere(listOfNotNull(comic.cvIssueID) + comic.contents.orEmpty().map { it.cvID })
+        // Si lo habías desmarcado en una ruta, terminarlo de nuevo lo vuelve a contar.
+        GuideProgress.finishedAgain(listOfNotNull(comic.cvIssueID) + comic.contents.orEmpty().map { it.cvID })
     }
 
     fun setFinished(id: String, finished: Boolean) {

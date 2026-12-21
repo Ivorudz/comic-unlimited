@@ -309,7 +309,7 @@ struct CommunityView: View {
     @State private var loadingFeed = false
 
     var body: some View {
-        NavigationStack {
+        TabStack(tab: .community) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Comunidad")

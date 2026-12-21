@@ -274,6 +274,190 @@ struct PersonView: View {
     }
 }
 
+// MARK: - Personaje
+
+/// Ficha de un personaje: imagen, quién es, primera aparición, arcos y series donde aparece.
+struct CharacterView: View {
+    let id: Int
+    let name: String
+
+    @State private var detail: CVCharacterDetail?
+    @State private var volumes: [Int: CVVolumeSummary] = [:]
+    @State private var shown = 30
+    @State private var filter = ""
+    @State private var loading = true
+    @State private var errorText: String?
+
+    private static let pageSize = 30
+
+    /// Las series donde aparece, las más nuevas en Comic Vine primero.
+    private var works: [CVRef] {
+        let all = (detail?.volumeCredits ?? []).sorted { $0.id > $1.id }
+        let query = filter.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !query.isEmpty else { return all }
+        return all.filter { ($0.name ?? "").lowercased().contains(query) }
+    }
+
+    private var visible: [CVRef] { Array(works.prefix(shown)) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if ComicVineKey.current.isEmpty {
+                    AccountsLink()
+                } else if let detail {
+                    header(detail)
+                    if let first = detail.firstAppearedInIssue {
+                        NavigationLink(value: CVRoute.issue(id: first.id, title: firstText(first))) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "sparkles").foregroundStyle(Theme.magenta)
+                                Text("Primera aparición: \(firstText(first))")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.ink)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.bold))
+                                    .foregroundStyle(Theme.ink2)
+                            }
+                            .padding(12)
+                            .modernCard(cornerRadius: 12)
+                        }
+                        .buttonStyle(CardPressStyle())
+                        .padding(.top, 16)
+                    }
+                    ComicVineSummary(deck: detail.deck, description: detail.description)
+                        .padding(.top, 16)
+                    let arcs = (detail.storyArcCredits ?? []).sorted { $0.id > $1.id }
+                    if !arcs.isEmpty {
+                        SectionTitle("Arcos")
+                        ArcStrip(refs: Array(arcs.prefix(20)))
+                    }
+                    worksSection(detail)
+                    AttributionFooter(link: detail.siteDetailUrl.flatMap { URL(string: $0) })
+                } else if loading {
+                    LoadingRow(text: "Cargando…")
+                } else if let errorText {
+                    ErrorNotice(text: errorText) { Task { await load() } }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+        }
+        .background(ModernScreenBackground())
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .task { if detail == nil { await load() } }
+        .task(id: "\(detail != nil)|\(shown)|\(filter)") { await loadVolumes() }
+    }
+
+    private func firstText(_ first: CVFirstIssue) -> String {
+        let number = first.issueNumber.map { "#\($0)" }
+        let title = CVText.join([number, first.name])
+        return title.isEmpty ? "Ver el número" : title
+    }
+
+    private func header(_ d: CVCharacterDetail) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            RemoteCircle(url: d.image?.medium, name: d.name ?? name)
+                .frame(width: 104, height: 104)
+                .detailHeroGlow()
+            VStack(alignment: .leading, spacing: 6) {
+                Text(d.name ?? name)
+                    .font(.title2.weight(.black).width(Theme.titleWidth))
+                    .foregroundStyle(Theme.ink)
+                if let real = d.realName, !real.isEmpty, real != d.name {
+                    Text(real).font(.subheadline).foregroundStyle(Theme.ink2)
+                }
+                let appearances = d.countOfIssueAppearances ?? 0
+                let info = CVText.join([
+                    d.publisher?.name,
+                    appearances > 0 ? "Aparece en \(appearances) \(appearances == 1 ? "número" : "números")" : nil,
+                ])
+                if !info.isEmpty {
+                    Text(info).font(.subheadline).foregroundStyle(Theme.ink2)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func worksSection(_ d: CVCharacterDetail) -> some View {
+        let total = d.volumeCredits?.count ?? 0
+        SectionTitle("Series donde aparece")
+        if total == 0 {
+            Text("Comic Vine no tiene series cargadas para este personaje.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.ink2)
+        } else {
+            if total > 12 {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.ink2)
+                    TextField("Buscar en sus series", text: $filter)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.bottom, 14)
+            }
+            if works.isEmpty {
+                Text("Ninguna serie se llama así.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink2)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: Theme.coverColumns),
+                      alignment: .leading, spacing: 18) {
+                ForEach(visible, id: \.id) { ref in
+                    NavigationLink(value: CVRoute.series(id: ref.id, name: ref.name ?? "Serie")) {
+                        WorkCard(ref: ref, volume: volumes[ref.id], roles: [])
+                    }
+                    .buttonStyle(CardPressStyle())
+                }
+            }
+            if works.count > shown {
+                Button {
+                    shown += Self.pageSize
+                } label: {
+                    Text("Ver más series (\(works.count - shown) más)")
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .padding(12)
+                        .detailButtonBackground(.secondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 16)
+            }
+        }
+    }
+
+    private func load() async {
+        guard !ComicVineKey.current.isEmpty else { loading = false; return }
+        loading = true
+        errorText = nil
+        do {
+            detail = try await ComicVineKey.client.character(id: id)
+        } catch {
+            errorText = CVText.message(for: error)
+        }
+        loading = false
+    }
+
+    /// Año, editorial y tapa de las series que se ven (una consulta por tanda).
+    private func loadVolumes() async {
+        guard detail != nil else { return }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        let missing = visible.map(\.id).filter { volumes[$0] == nil }
+        guard !missing.isEmpty else { return }
+        guard let found = try? await ComicVineKey.client.volumes(ids: Array(missing.prefix(100))) else { return }
+        for volume in found { volumes[volume.id] = volume }
+    }
+}
+
 /// Tarjeta de una serie en la ficha de una persona: tapa, nombre, año y qué hizo (si ya se sabe).
 private struct WorkCard: View {
     let ref: CVRef
@@ -502,7 +686,7 @@ private struct FlowChips: View {
     }
 }
 
-private struct FlowLayout: Layout {
+struct FlowLayout: Layout {
     var spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

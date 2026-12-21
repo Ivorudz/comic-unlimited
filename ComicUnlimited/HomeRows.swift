@@ -9,6 +9,31 @@ enum AppTab: Hashable {
     case home, library, routes, community, profile
 }
 
+/// Avisa cuando tocás la pestaña en la que ya estás (para volver a su comienzo).
+@MainActor @Observable
+final class TabReselect {
+    static let shared = TabReselect()
+    private(set) var taps: [AppTab: Int] = [:]
+
+    func tapped(_ tab: AppTab) { taps[tab, default: 0] += 1 }
+}
+
+/// Pila de pantallas de una pestaña: tocar otra vez la pestaña en la que estás vuelve a su comienzo
+/// (por ejemplo, de una búsqueda o una ficha a Inicio).
+struct TabStack<Content: View>: View {
+    let tab: AppTab
+    @ViewBuilder let content: () -> Content
+    @State private var path = NavigationPath()
+
+    var body: some View {
+        NavigationStack(path: $path) { content() }
+            .onChange(of: TabReselect.shared.taps[tab, default: 0]) {
+                guard !path.isEmpty else { return }
+                path = NavigationPath()
+            }
+    }
+}
+
 private struct SelectTabKey: EnvironmentKey {
     static let defaultValue: (AppTab) -> Void = { _ in }
 }

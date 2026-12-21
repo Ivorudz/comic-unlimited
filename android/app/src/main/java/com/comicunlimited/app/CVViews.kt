@@ -248,10 +248,9 @@ fun IssueRow(issue: CVIssue, gray: Boolean = false, showSeries: Boolean = false,
     Divider()
 }
 
-/** Fila deslizable de personajes (foto redonda). Tocar uno abre su página en Comic Vine. */
+/** Fila deslizable de personajes (foto redonda). Tocar uno abre su ficha. */
 @Composable
 fun CharacterStrip(refs: List<CVRef>) {
-    val uri = LocalUriHandler.current
     val info by produceState(emptyMap<Int, CVImageItem>(), refs) {
         value = runCatching { ComicVine.characters(refs.map { it.id }) }.getOrDefault(emptyList()).associateBy { it.id }
     }
@@ -259,7 +258,7 @@ fun CharacterStrip(refs: List<CVRef>) {
             modifier = Modifier.bleed(18.dp).fillMaxWidth()) {
         items(refs, key = { it.id }) { ref ->
             Column(Modifier.width(84.dp).clip(RoundedCornerShape(10.dp))
-                       .clickable { info[ref.id]?.siteUrl?.let { runCatching { uri.openUri(it) } } },
+                       .clickable { Nav.push(Route.Character(ref.id, ref.name ?: "Personaje")) },
                    horizontalAlignment = Alignment.CenterHorizontally) {
                 RemoteCircle(info[ref.id]?.image?.small, ref.name ?: "?", 72.dp)
                 Text(ref.name ?: "", color = AppColors.ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,

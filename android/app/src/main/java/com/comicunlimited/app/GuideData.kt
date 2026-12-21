@@ -171,6 +171,8 @@ object GuideProgress {
     var version by mutableIntStateOf(0)
         private set
     private val marked = HashSet<Int>()
+    /** Desmarcados a mano aunque su archivo esté terminado. */
+    private val unmarked = HashSet<Int>()
     private val starts = HashMap<String, Int>()
     private val paths = HashMap<String, String>()
     private val formats = HashMap<String, String>()
@@ -182,6 +184,7 @@ object GuideProgress {
         loaded = true
         val o = AppFiles.readJson(file) ?: return
         o.optJSONArray("marked")?.let { a -> for (i in 0 until a.length()) marked += a.getInt(i) }
+        o.optJSONArray("unmarked")?.let { a -> for (i in 0 until a.length()) unmarked += a.getInt(i) }
         fun map(key: String, into: HashMap<String, String>) = o.optJSONObject(key)?.let { m -> m.keys().forEach { k -> into[k] = m.getString(k) } }
         o.optJSONObject("starts")?.let { m -> m.keys().forEach { k -> starts[k] = m.getInt(k) } }
         map("paths", paths)
@@ -192,6 +195,7 @@ object GuideProgress {
         version++
         AppFiles.writeJson(file, JSONObject().apply {
             put("marked", JSONArray(marked.toList()))
+            if (unmarked.isNotEmpty()) put("unmarked", JSONArray(unmarked.toList()))
             put("starts", JSONObject(starts as Map<*, *>))
             put("paths", JSONObject(paths as Map<*, *>))
             put("formats", JSONObject(formats as Map<*, *>))
@@ -216,14 +220,31 @@ object GuideProgress {
             // Un TPB terminado cuenta todos los números que trae.
             c.contents?.forEach { set.add(it.cvID) }
         }
+        // Lo que desmarcaste a mano no cuenta, aunque su archivo esté terminado.
+        set.removeAll(unmarked)
         return set
     }
 
-    fun markRead(cvID: Int) { load(); if (marked.add(cvID)) save() }
+    fun markRead(cvID: Int) {
+        load()
+        val changed = marked.add(cvID) or unmarked.remove(cvID)
+        if (changed) save()
+    }
 
+    /** Terminaste otra vez estos números en el lector: vuelven a contar aunque los hubieras desmarcado. */
+    fun finishedAgain(ids: List<Int>) {
+        load()
+        if (unmarked.removeAll(ids.toSet())) save()
+    }
+
+    /** Marca (o desmarca, si ya estaban todos) estos números. Desmarcar también vale para los de archivos terminados. */
     fun toggle(ids: List<Int>) {
         val read = readSet()
-        if (ids.all { it in read }) marked.removeAll(ids.toSet()) else marked.addAll(ids)
+        if (ids.all { it in read }) {
+            marked.removeAll(ids.toSet()); unmarked.addAll(ids)
+        } else {
+            marked.addAll(ids); unmarked.removeAll(ids.toSet())
+        }
         save()
     }
 

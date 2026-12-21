@@ -13,6 +13,8 @@ enum CVRoute: Hashable {
     case person(id: Int, name: String)
     /// Qué hizo una persona en una serie.
     case personWork(personID: Int, personName: String, volumeID: Int, volumeName: String)
+    /// Un personaje: quién es y dónde aparece.
+    case character(id: Int, name: String)
 }
 
 /// La clave de Comic Vine guardada en este iPhone (se carga en Perfil → Configuración → Cuentas).
@@ -40,254 +42,18 @@ struct CVDestination: View {
             PersonView(id: id, name: name)
         case .personWork(let personID, let personName, let volumeID, let volumeName):
             PersonWorkView(personID: personID, personName: personName, volumeID: volumeID, volumeName: volumeName)
+        case .character(let id, let name):
+            CharacterView(id: id, name: name)
         }
     }
 }
 
 // MARK: - Buscador
 
-struct SeriesSearchView: View {
-    static let pagedKey = "search.paged"
-    /// Por páginas (Perfil → Configuración) o todos seguidos.
-    @AppStorage(SeriesSearchView.pagedKey) private var paged = false
-    /// Por páginas: cuántas series trae cada página (lo que devolvió la primera).
-    @State private var perPage = 30
-    @State private var query = ""
-    @State private var results: [CVVolumeSummary]?
-    /// Cuántas series encontró Comic Vine en total y la última página que se pidió (se cargan más al bajar).
-    @State private var total = 0
-    @State private var page = 1
-    @State private var loadingMore = false
-    @State private var moreError = false
-    @State private var loading = false
-    @State private var errorText: String?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        ScrollViewReader { proxy in
-        ScrollView {
-            Color.clear.frame(height: 0).id("arriba")
-            // Lazy: las filas (y el "Cargando más…" del final) se arman recién cuando aparecen en pantalla.
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if ComicVineKey.current.isEmpty {
-                    NoKeyNotice()
-                } else {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.ink2)
-                        TextField("Buscar cómics", text: $query)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.search)
-                            .focused($focused)
-                            .onSubmit { Task { await search() } }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
-
-                    // Mientras escribís: tus cómics que coinciden (al instante, sin internet).
-                    let mine = localMatches
-                    if !mine.isEmpty {
-                        Text("En tu Biblioteca")
-                            .font(.footnote.weight(.bold))
-                            .foregroundStyle(Theme.ink2)
-                            .padding(.top, 16)
-                        ForEach(mine) { comic in
-                            // Con ficha de Comic Vine abre esa ficha; si no, la ficha simple del archivo.
-                            Group {
-                                if let cv = comic.cvIssueID {
-                                    NavigationLink(value: CVRoute.issue(id: cv, title: comic.displayTitle)) { LocalMatchRow(comic: comic) }
-                                } else {
-                                    NavigationLink(value: LibraryRoute.localComic(comic.id)) { LocalMatchRow(comic: comic) }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        Text("En Comic Vine")
-                            .font(.footnote.weight(.bold))
-                            .foregroundStyle(Theme.ink2)
-                            .padding(.top, 16)
-                    }
-
-                    if loading && (results ?? []).isEmpty {
-                        LoadingRow(text: "Buscando en Comic Vine…")
-                    } else if let errorText {
-                        ErrorNotice(text: errorText) { Task { await search() } }
-                    } else if let results {
-                        if results.isEmpty {
-                            Text("Sin resultados. Probá en inglés o con menos palabras.")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.ink2)
-                                .padding(.vertical, 20)
-                        } else {
-                            Text(countText(results))
-                                .font(.footnote)
-                                .foregroundStyle(Theme.ink2)
-                                .padding(.top, 12)
-                            ForEach(results) { series in
-                                NavigationLink(value: CVRoute.series(id: series.id, name: series.name ?? "Serie")) {
-                                    SeriesRow(series: series)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            if paged {
-                                if pageCount > 1 {
-                                    PageBar(page: page, pages: pageCount, busy: loadingMore) { target in
-                                        Task {
-                                            await goToPage(target)
-                                            withAnimation { proxy.scrollTo("arriba", anchor: .top) }
-                                        }
-                                    }
-                                    .padding(.top, 14)
-                                    if moreError {
-                                        Text("No se pudo cargar esa página. Probá de nuevo.")
-                                            .font(.footnote)
-                                            .foregroundStyle(Theme.magenta)
-                                            .padding(.top, 6)
-                                    }
-                                }
-                            }
-                            // Todo seguido: al llegar al final se piden las siguientes (de a una página por vez).
-                            else if results.count < total {
-                                if moreError {
-                                    Button { Task { await loadMore() } } label: {
-                                        Text("No se pudieron cargar más. Tocá para probar de nuevo.")
-                                            .font(.subheadline.weight(.semibold))
-                                            .frame(maxWidth: .infinity)
-                                            .padding(12)
-                                            .detailButtonBackground(.secondary)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(.top, 12)
-                                } else {
-                                    HStack(spacing: 8) {
-                                        ProgressView()
-                                        Text("Cargando más… (\(results.count) de \(total))")
-                                            .font(.footnote)
-                                            .foregroundStyle(Theme.ink2)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 16)
-                                    // Nuevo cada vez que llegan más: si sigue a la vista, pide la página siguiente.
-                                    .id(results.count)
-                                    .onAppear { Task { await loadMore() } }
-                                }
-                            }
-                        }
-                    }
-                }
-                if let results, !results.isEmpty {
-                    Text("Datos y portadas: Comic Vine.")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.ink2)
-                        .padding(.top, 20)
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-        }
-        .background(Theme.paper)
-        .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Buscar")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        }
-        .onAppear { if results == nil { focused = true } }
-        // Resultados mientras escribís: busca solo después de una pausa de 0,7 s y con 3 letras o más
-        // (Comic Vine permite unas 200 consultas por hora; las búsquedas repetidas salen de la memoria).
-        .task(id: query) {
-            let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            if q.isEmpty { results = nil; errorText = nil; return }
-            guard q.count >= 3, !ComicVineKey.current.isEmpty else { return }
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            await search(live: true)
-        }
-    }
-
-    /// Tus archivos cuyo nombre tiene lo que escribiste (hasta 5).
-    private var localMatches: [LocalComic] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard q.count >= 2 else { return [] }
-        return Array(LocalLibrary.shared.items.filter {
-            $0.displayTitle.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-        }.prefix(5))
-    }
-
-    /// `live`: mientras escribís (no esconde el teclado y deja los resultados anteriores hasta que lleguen los nuevos).
-    private func search(live: Bool = false) async {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return }
-        if !live { focused = false }
-        loading = true
-        errorText = nil
-        do {
-            let found = try await ComicVineKey.client.searchSeriesPage(q, page: 1)
-            // Si mientras tanto cambiaste lo escrito, esta respuesta ya no sirve.
-            if q == query.trimmingCharacters(in: .whitespacesAndNewlines) {
-                results = found.results
-                total = found.total
-                page = 1
-                perPage = max(found.results.count, 1)
-                moreError = false
-            }
-        } catch {
-            // Si se canceló porque seguiste escribiendo, no es un error.
-            if !Task.isCancelled && !(error is CancellationError) { errorText = CVText.message(for: error) }
-        }
-        loading = false
-    }
-
-    private var pageCount: Int { max((total + perPage - 1) / perPage, page) }
-
-    private func countText(_ results: [CVVolumeSummary]) -> String {
-        if paged && pageCount > 1 { return "\(total) series · página \(page) de \(pageCount)" }
-        if total > results.count { return "\(total) series · bajá para ver más" }
-        return results.count == 1 ? "1 serie" : "\(results.count) series"
-    }
-
-    /// Por páginas: muestra solo la página `target`.
-    private func goToPage(_ target: Int) async {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !loadingMore, !q.isEmpty, target >= 1 else { return }
-        loadingMore = true
-        moreError = false
-        defer { loadingMore = false }
-        do {
-            let found = try await ComicVineKey.client.searchSeriesPage(q, page: target)
-            guard q == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-            results = found.results
-            page = target
-            if found.total > 0 { total = found.total }
-        } catch {
-            moreError = true
-        }
-    }
-
-    /// La página siguiente de resultados, agregada abajo (sin repetir series).
-    private func loadMore() async {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !loadingMore, !q.isEmpty, let current = results, current.count < total else { return }
-        loadingMore = true
-        moreError = false
-        defer { loadingMore = false }
-        do {
-            let next = try await ComicVineKey.client.searchSeriesPage(q, page: page + 1)
-            guard q == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-            let seen = Set(current.map(\.id))
-            let fresh = next.results.filter { !seen.contains($0.id) }
-            page += 1
-            results = current + fresh
-            // Si Comic Vine ya no devuelve nada nuevo, no hay más para pedir.
-            if fresh.isEmpty { total = current.count }
-        } catch {
-            moreError = true
-        }
-    }
-}
+// La pantalla del buscador está en Search.swift.
 
 /// Botones de páginas: ‹ 1 … 4 5 6 … 20 › (la actual resaltada).
-private struct PageBar: View {
+struct PageBar: View {
     let page: Int
     let pages: Int
     let busy: Bool
@@ -325,7 +91,7 @@ private struct PageBar: View {
 }
 
 /// Un cómic tuyo entre los resultados del buscador.
-private struct LocalMatchRow: View {
+struct LocalMatchRow: View {
     let comic: LocalComic
 
     var body: some View {
@@ -352,7 +118,7 @@ private struct LocalMatchRow: View {
     }
 }
 
-private struct SeriesRow: View {
+struct SeriesRow: View {
     let series: CVVolumeSummary
 
     var body: some View {
@@ -717,7 +483,7 @@ struct ErrorNotice: View {
     }
 }
 
-private struct NoKeyNotice: View {
+struct NoKeyNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Falta tu clave de Comic Vine")

@@ -351,6 +351,8 @@ final class LocalLibrary {
             RealLibrary.shared.updateFromReading(comic, finished: true)
             // Si también lo empezaste en Marvel Comics, sale de "Seguir leyendo" (ya lo terminaste acá).
             MarvelReading.shared.finishedElsewhere([comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID))
+            // Si lo habías desmarcado en una ruta, terminarlo de nuevo lo vuelve a contar.
+            GuideProgress.shared.finishedAgain([comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID))
         }
     }
 

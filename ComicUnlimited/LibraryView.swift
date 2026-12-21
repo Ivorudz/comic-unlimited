@@ -47,7 +47,7 @@ struct LibraryView: View {
     @Namespace private var modeSlider
 
     var body: some View {
-        NavigationStack {
+        TabStack(tab: .library) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header

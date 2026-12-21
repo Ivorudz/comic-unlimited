@@ -9,19 +9,16 @@ import Translation
 
 // MARK: - Personajes
 
-/// Fila deslizable de personajes: imagen redonda y nombre. Al tocar uno se abre su página en Comic Vine.
+/// Fila deslizable de personajes: imagen redonda y nombre. Al tocar uno se abre su ficha.
 struct CharacterStrip: View {
     let refs: [CVRef]
-    @Environment(\.openURL) private var openURL
     @State private var info: [Int: CVImageItem] = [:]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 14) {
                 ForEach(refs, id: \.id) { ref in
-                    Button {
-                        if let link = info[ref.id]?.siteDetailUrl.flatMap({ URL(string: $0) }) { openURL(link) }
-                    } label: {
+                    NavigationLink(value: CVRoute.character(id: ref.id, name: ref.name ?? "Personaje")) {
                         VStack(spacing: 6) {
                             RemoteCircle(url: info[ref.id]?.image?.small, name: ref.name ?? "?")
                                 .frame(width: 72, height: 72)

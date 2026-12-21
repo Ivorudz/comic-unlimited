@@ -5,6 +5,15 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.58 y Android 0.12 · Buscador con categorías, filtros y orden
+- **Antes de escribir**, el buscador muestra **tus búsquedas recientes** (tocá una para repetirla, la ✕ la saca, "Borrar todo") y **Categorías**: Series, Números, Personajes, Autores, Arcos y Rutas de lectura. Cada cuadro lleva una tapa de lo último de tus listas o la foto de tus favoritos.
+- **Elegí qué buscar**: arriba de los resultados, Series · Números · Personajes · Autores · Arcos.
+- **Ordenar** según lo que buscás: Relevancia, Más nuevos, Más viejos, A–Z, Más números (series) o Más apariciones (personajes).
+- **Filtros** según lo que buscás: editorial (o serie, en los números), época (por décadas), "Solo editoriales de cómics" (saca el manga y las ediciones de otros países) y "Sin series de un solo número". Los filtros puestos se ven abajo con una ✕ para sacarlos. Para ordenar y filtrar se juntan solos hasta 150 resultados.
+- **Ficha de cada personaje**: foto, nombre real, editorial, en cuántos números aparece, su primera aparición, de qué se trata, sus arcos y las series donde aparece. Tocar un personaje en la ficha de un número ahora abre esta ficha (antes abría Comic Vine).
+- **Tocar la pestaña en la que ya estás** te lleva a su comienzo: por ejemplo, desde una búsqueda, tocar Inicio vuelve a Inicio (en Android ya era así).
+- Rutas: **"Desmarcar todos"** y la ✓ de cada número ahora sí desmarcan, también los números que cuentan porque terminaste su archivo (el archivo sigue como Leído en tu Biblioteca). Si lo terminás de nuevo en el lector, vuelve a contar.
+
 ## 0.57 y Android 0.11 · Perfil nuevo, estadísticas, aviso de versión nueva y buscador
 - **Perfil nuevo**: arriba tu perfil de la comunidad y tu **nivel de Rutas**; después **tus números del año** (cómics leídos, páginas, horas y días seguidos), botones a **Estadísticas, Medallas, Mis comentarios, Historial y Tu año en cómics**, tus **Favoritos** y tus listas (Leyendo, Quiero leer, Leídos) en **filas de tapas** con "Ver todo" (con buscador y orden).
 - **Configuración aparte**: el engranaje ⚙︎ de arriba en Perfil abre una pantalla ordenada por temas (Cuentas, Apariencia, Lector, Biblioteca, Buscador y textos, Metron, Espacio y Ayuda). Suma **"Opciones del lector"** (las de siempre, sin abrir un cómic) y **"Espacio"** (cuánto ocupan tus cómics, las portadas, las viñetas y las páginas de amigos, con botones para borrar las copias).

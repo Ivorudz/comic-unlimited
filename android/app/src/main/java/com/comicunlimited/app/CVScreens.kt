@@ -99,190 +99,11 @@ private fun LazyListScope.loadState(state: Load<*>, loading: String, retry: () -
     }
 }
 
-// MARK: - Buscador
-
-@Composable
-fun SearchScreen() {
-    var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf(ScreenMemory.get<List<CVVolume>>("buscar")) }
-    // Cuántas series encontró Comic Vine en total y la última página pedida (se cargan más al bajar).
-    var total by remember { mutableStateOf(ScreenMemory.get<Int>("buscar-total") ?: 0) }
-    var page by remember { mutableStateOf(ScreenMemory.get<Int>("buscar-pagina") ?: 1) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var moreError by remember { mutableStateOf(false) }
-    // Por páginas: cuántas series trae cada página (lo que devolvió la primera).
-    var perPage by remember { mutableStateOf(ScreenMemory.get<Int>("buscar-porpagina") ?: 30) }
-    val listState = rememberLazyListState()
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val focus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
-
-    /** `live`: mientras escribís (no esconde el teclado y deja los resultados anteriores hasta que lleguen los nuevos). */
-    suspend fun runSearch(live: Boolean) {
-        val q = query.trim()
-        if (q.isEmpty()) return
-        if (!live) focusManager.clearFocus()
-        loading = true; error = null
-        try {
-            val (found, count) = ComicVine.searchSeriesPage(q, 1)
-            // Si mientras tanto cambiaste lo escrito, esta respuesta ya no sirve.
-            if (q == query.trim()) {
-                results = found.also { ScreenMemory.put("buscar", it) }
-                total = count; page = 1; moreError = false
-                perPage = found.size.coerceAtLeast(1)
-                ScreenMemory.put("buscar-total", count); ScreenMemory.put("buscar-pagina", 1)
-                ScreenMemory.put("buscar-porpagina", perPage)
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = CVText.message(e)
-        } finally {
-            loading = false
-        }
-    }
-
-    fun search() { scope.launch { runSearch(live = false) } }
-
-    /** La página siguiente de resultados, agregada abajo (sin repetir series). */
-    suspend fun loadMore() {
-        val q = query.trim()
-        val current = results ?: return
-        if (loadingMore || q.isEmpty() || current.size >= total) return
-        loadingMore = true; moreError = false
-        try {
-            val (next, _) = ComicVine.searchSeriesPage(q, page + 1)
-            if (q != query.trim()) return
-            val seen = current.map { it.id }.toHashSet()
-            val fresh = next.filter { it.id !in seen }
-            page += 1
-            results = (current + fresh).also { ScreenMemory.put("buscar", it) }
-            // Si Comic Vine ya no devuelve nada nuevo, no hay más para pedir.
-            if (fresh.isEmpty()) total = current.size
-            ScreenMemory.put("buscar-total", total); ScreenMemory.put("buscar-pagina", page)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            moreError = true
-        } finally {
-            loadingMore = false
-        }
-    }
-
-    /** Por páginas: muestra solo la página [target] (vuelve arriba de la lista). */
-    suspend fun goToPage(target: Int) {
-        val q = query.trim()
-        if (loadingMore || q.isEmpty() || target < 1) return
-        loadingMore = true; moreError = false
-        try {
-            val (found, count) = ComicVine.searchSeriesPage(q, target)
-            if (q != query.trim()) return
-            results = found.also { ScreenMemory.put("buscar", it) }
-            page = target
-            if (count > 0) total = count
-            ScreenMemory.put("buscar-total", total); ScreenMemory.put("buscar-pagina", page)
-            listState.scrollToItem(0)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            moreError = true
-        } finally {
-            loadingMore = false
-        }
-    }
-
-    // Resultados mientras escribís: busca después de una pausa de 0,7 s y con 3 letras o más
-    // (Comic Vine permite unas 200 consultas por hora; las búsquedas repetidas salen de la memoria).
-    LaunchedEffect(query) {
-        val q = query.trim()
-        if (q.isEmpty()) { results = null; error = null; loading = false; return@LaunchedEffect }
-        if (q.length < 3 || !Settings.hasComicVine) return@LaunchedEffect
-        kotlinx.coroutines.delay(700)
-        runSearch(live = true)
-    }
-    // Tus cómics que coinciden (al instante, sin internet).
-    val q = query.trim()
-    val mine = if (q.length < 2) emptyList() else Library.comics.filter { it.displayTitle.contains(q, ignoreCase = true) }.take(5)
-
-    Page("Buscar", listState) {
-        if (!Settings.hasComicVine) {
-            item { NoKeyNotice() }
-            return@Page
-        }
-        item {
-            SearchField(query, "Buscar cómics", { query = it }, ::search, Modifier.padding(top = 4.dp).focusRequester(focus))
-            LaunchedEffect(Unit) { if (results == null) runCatching { focus.requestFocus() } }
-        }
-        if (mine.isNotEmpty()) {
-            item {
-                Text("En tu Biblioteca", color = AppColors.ink2, fontWeight = FontWeight.Bold,
-                     style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 14.dp))
-            }
-            items(mine, key = { "local-" + it.id }) { comic -> LocalMatchRow(comic) }
-            item {
-                Text("En Comic Vine", color = AppColors.ink2, fontWeight = FontWeight.Bold,
-                     style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 14.dp))
-            }
-        }
-        when {
-            loading && results.isNullOrEmpty() -> item { LoadingRow("Buscando en Comic Vine…") }
-            error != null -> item { ErrorNotice(error!!) { search() } }
-            results != null -> {
-                val list = results!!
-                if (list.isEmpty()) item {
-                    Text("Sin resultados. Probá en inglés o con menos palabras.", color = AppColors.ink2, modifier = Modifier.padding(vertical = 20.dp))
-                }
-                val paged = Settings.searchPaged
-                val pages = ((total + perPage - 1) / perPage).coerceAtLeast(page)
-                if (list.isNotEmpty()) item {
-                    Text(when {
-                            paged && pages > 1 -> "$total series · página $page de $pages"
-                            total > list.size -> "$total series · bajá para ver más"
-                            list.size == 1 -> "1 serie"
-                            else -> "${list.size} series"
-                         },
-                         color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                }
-                items(list, key = { it.id }) { s -> SeriesRow(s) { Nav.push(Route.Series(s.id, s.name ?: "Serie")) } }
-                if (paged) {
-                    if (pages > 1) item(key = "paginas") {
-                        Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PageBar(page, pages, busy = loadingMore) { scope.launch { goToPage(it) } }
-                            if (moreError) Text("No se pudo cargar esa página. Probá de nuevo.", color = AppColors.accent,
-                                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                // Todo seguido: al llegar al final se piden las siguientes (de a una página, solo cuando bajás hasta acá).
-                else if (list.size < total) item(key = "mas-${list.size}") {
-                    if (moreError) {
-                        OutlinedButton(onClick = { scope.launch { loadMore() } }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                            Text("No se pudieron cargar más. Tocá para probar de nuevo.", color = AppColors.ink)
-                        }
-                    } else {
-                        LaunchedEffect(Unit) { loadMore() }
-                        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.accent)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Cargando más… (${list.size} de $total)", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                if (list.isNotEmpty()) item {
-                    Text("Datos y portadas: Comic Vine.", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall,
-                         modifier = Modifier.padding(top = 20.dp))
-                }
-            }
-        }
-    }
-}
+// MARK: - Buscador (la pantalla está en Search.kt)
 
 /** Botones de páginas: ‹ 1 … 4 5 6 … 20 › (la actual resaltada). */
 @Composable
-private fun PageBar(page: Int, pages: Int, busy: Boolean, onGo: (Int) -> Unit) {
+internal fun PageBar(page: Int, pages: Int, busy: Boolean, onGo: (Int) -> Unit) {
     val shown = (listOf(1, pages) + (page - 1..page + 1)).filter { it in 1..pages }.distinct().sorted()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
@@ -311,7 +132,7 @@ private fun PageChip(text: String, enabled: Boolean, selected: Boolean = false, 
 
 /** Un cómic tuyo entre los resultados del buscador (abre su ficha de Comic Vine o la ficha simple). */
 @Composable
-private fun LocalMatchRow(comic: LocalComic) {
+internal fun LocalMatchRow(comic: LocalComic) {
     Row(Modifier.fillMaxWidth().clickable { Nav.showDetail(comic) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         LocalCover(comic, Modifier.width(40.dp), showProgress = false)
@@ -687,6 +508,100 @@ fun PersonScreen(id: Int, name: String) {
             }
             if (works.size > shown) full {
                 SecondaryButton("Ver más obras (${works.size - shown} más)") { shown += 30 }
+            }
+            full { AttributionFooter(d.siteUrl) }
+        }
+    }
+}
+
+// MARK: - Personaje
+
+/** Ficha de un personaje: foto, quién es, primera aparición, arcos y series donde aparece. */
+@Composable
+fun CharacterScreen(id: Int, name: String) {
+    val (state, retry) = rememberLoad("personaje-$id") { ComicVine.character(id) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    var shown by rememberSaveable { mutableStateOf(30) }
+    val volumes = remember(id) { mutableStateMapOf<Int, CVVolume>() }
+    val character = (state as? Load.Done)?.value
+    val works = (character?.volumeCredits ?: emptyList()).sortedByDescending { it.id }
+        .filter { filter.isBlank() || (it.name ?: "").lowercase().contains(filter.trim().lowercase()) }
+    val visible = works.take(shown)
+
+    // Año, editorial y tapa de las series que se ven (una consulta por tanda).
+    LaunchedEffect(character != null, shown, filter) {
+        if (character == null) return@LaunchedEffect
+        delay(400)
+        val missing = visible.map { it.id }.filter { it !in volumes }
+        if (missing.isEmpty()) return@LaunchedEffect
+        runCatching { ComicVine.volumes(missing.take(100)) }.getOrNull()?.forEach { volumes[it.id] = it }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        BackBar(name) { Nav.pop() }
+        val columns = Settings.coverSize.columns
+        LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().imePadding(),
+                         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
+                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            val full: (@Composable () -> Unit) -> Unit = { c -> item(span = { GridItemSpan(maxLineSpan) }) { c() } }
+            if (!Settings.hasComicVine) { full { NoKeyNotice() }; return@LazyVerticalGrid }
+            when (state) {
+                is Load.Loading -> full { LoadingRow("Cargando…") }
+                is Load.Failed -> full { ErrorNotice(state.message, retry) }
+                else -> {}
+            }
+            val d = character ?: return@LazyVerticalGrid
+            full {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                        RemoteCircle(d.image?.medium, d.name ?: name, 104.dp)
+                        Spacer(Modifier.width(16.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(d.name ?: name, color = AppColors.ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.headlineSmall)
+                            d.realName?.takeIf { it.isNotBlank() && it != d.name }?.let {
+                                Text(it, color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            val n = d.appearances ?: 0
+                            CVText.join(d.publisher?.name, if (n > 0) "Aparece en $n ${if (n == 1) "número" else "números"}" else null)
+                                .takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium) }
+                        }
+                    }
+                    d.firstIssue?.let { first ->
+                        val title = CVText.join(first.issueNumber?.let { "#$it" }, first.name).ifEmpty { "Ver el número" }
+                        Row(Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardColor())
+                                .clickable { Nav.push(Route.Issue(first.id, title)) }.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("Primera aparición: $title", color = AppColors.ink, fontWeight = FontWeight.SemiBold,
+                                 modifier = Modifier.weight(1f))
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = AppColors.ink2)
+                        }
+                    }
+                    if (hasSummary(d.deck, d.description)) Box(Modifier.padding(top = 16.dp)) { ComicVineSummary(d.deck, d.description) }
+                    if (d.arcCredits.isNotEmpty()) {
+                        SectionTitle("Arcos")
+                        ArcStrip(d.arcCredits.sortedByDescending { it.id }.take(20))
+                    }
+                    SectionTitle("Series donde aparece")
+                    if (d.volumeCredits.isEmpty()) {
+                        Text("Comic Vine no tiene series cargadas para este personaje.", color = AppColors.ink2)
+                    } else {
+                        if (d.volumeCredits.size > 12) SearchField(filter, "Buscar en sus series", { filter = it; shown = 30 })
+                        if (works.isEmpty()) Text("Ninguna serie se llama así.", color = AppColors.ink2, modifier = Modifier.padding(top = 10.dp))
+                    }
+                }
+            }
+            items(visible, key = { it.id }) { ref ->
+                val v = volumes[ref.id]
+                Column(Modifier.clip(RoundedCornerShape(8.dp)).clickable { Nav.push(Route.Series(ref.id, ref.name ?: "Serie")) }) {
+                    RemoteCover(v?.image?.small, Modifier.fillMaxWidth())
+                    Text(v?.name ?: ref.name ?: "Serie", color = AppColors.ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
+                         maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                    Text(CVText.join(v?.startYear, v?.publisher?.name).ifEmpty { " " }, color = AppColors.ink2,
+                         style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (works.size > shown) full {
+                SecondaryButton("Ver más series (${works.size - shown} más)") { shown += 30 }
             }
             full { AttributionFooter(d.siteUrl) }
         }

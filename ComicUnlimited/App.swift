@@ -59,7 +59,11 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TabView(selection: $tab) {
+        // Tocar la pestaña en la que ya estás vuelve a su comienzo (TabStack).
+        TabView(selection: Binding(get: { tab }, set: { new in
+            if new == tab { TabReselect.shared.tapped(new) }
+            tab = new
+        })) {
             HomeView(onRead: openReader, onReadLocal: openLocal)
                 .tabItem { Label("Inicio", systemImage: "house") }
                 .tag(AppTab.home)
@@ -68,7 +72,7 @@ struct RootView: View {
                 .tabItem { Label("Biblioteca", systemImage: "books.vertical") }
                 .tag(AppTab.library)
                 .toolbar(AppearanceSettings.floatingTabBar ? .hidden : .automatic, for: .tabBar)
-            NavigationStack {
+            TabStack(tab: .routes) {
                 StartGuideView(asTab: true)
                     .appDestinations()
                     .onAppear { BrowsingContext.current = nil }

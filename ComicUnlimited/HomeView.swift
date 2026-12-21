@@ -22,7 +22,7 @@ struct HomeView: View {
     private var appearance: AppearanceSettings { AppearanceSettings.shared }
 
     var body: some View {
-        NavigationStack {
+        TabStack(tab: .home) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header

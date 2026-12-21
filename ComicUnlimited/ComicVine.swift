@@ -177,6 +177,26 @@ struct ComicVineClient {
         return (response.results, response.numberOfTotalResults ?? response.results.count)
     }
 
+    /// Una página del buscador para un tipo de ficha ("volume", "issue", "character", "person" o "story_arc").
+    func searchPage(_ query: String, resource: String, page: Int) async throws -> (results: [CVSearchItem], total: Int) {
+        var params = [
+            "query": query,
+            "resources": resource,
+            "field_list": "id,name,start_year,count_of_issues,publisher,image,issue_number,cover_date,volume,real_name,count_of_issue_appearances,deck",
+            "limit": "30",
+        ]
+        if page > 1 { params["page"] = String(page) }
+        let response: CVResponse<CVSearchItem> = try await request("search", params, cached: true)
+        return (response.results, response.numberOfTotalResults ?? response.results.count)
+    }
+
+    /// Ficha de un personaje: imagen, quién es, primera aparición, series y arcos donde aparece.
+    func character(id: Int) async throws -> CVCharacterDetail {
+        try await requestObject("character/4005-\(id)", [
+            "field_list": "id,name,real_name,image,deck,description,publisher,first_appeared_in_issue,count_of_issue_appearances,site_detail_url,volume_credits,story_arc_credits",
+        ])
+    }
+
     /// Ficha de una serie.
     func series(id: Int) async throws -> CVVolumeDetail {
         try await requestObject("volume/4050-\(id)", [
@@ -569,6 +589,78 @@ struct CVIssue: Decodable {
     let image: CVImage?
     let siteDetailUrl: String?
     let volume: CVRef?
+}
+
+/// Un resultado del buscador (serie, número, personaje, autor o arco): cada tipo trae solo sus datos.
+struct CVSearchItem: Decodable, Identifiable {
+    let id: Int
+    let name: String?
+    let startYear: String?
+    let countOfIssues: Int?
+    let publisher: CVRef?
+    let image: CVImage?
+    let issueNumber: String?
+    let coverDate: String?
+    let volume: CVRef?
+    let realName: String?
+    let countOfIssueAppearances: Int?
+    let deck: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, startYear, countOfIssues, publisher, image, issueNumber, coverDate, volume, realName,
+             countOfIssueAppearances, deck
+    }
+
+    // Cada dato se lee aparte: si uno viene raro (por ejemplo un año como número), no se pierde el resultado.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        name = try? c.decode(String.self, forKey: .name)
+        if let text = try? c.decode(String.self, forKey: .startYear) {
+            startYear = text
+        } else if let number = try? c.decode(Int.self, forKey: .startYear) {
+            startYear = String(number)
+        } else {
+            startYear = nil
+        }
+        countOfIssues = try? c.decode(Int.self, forKey: .countOfIssues)
+        publisher = try? c.decode(CVRef.self, forKey: .publisher)
+        image = try? c.decode(CVImage.self, forKey: .image)
+        issueNumber = try? c.decode(String.self, forKey: .issueNumber)
+        coverDate = try? c.decode(String.self, forKey: .coverDate)
+        volume = try? c.decode(CVRef.self, forKey: .volume)
+        realName = try? c.decode(String.self, forKey: .realName)
+        countOfIssueAppearances = try? c.decode(Int.self, forKey: .countOfIssueAppearances)
+        deck = try? c.decode(String.self, forKey: .deck)
+    }
+
+    /// Año (de la serie o de la tapa del número).
+    var year: Int? {
+        if let y = startYear.flatMap({ Int($0.prefix(4)) }), y > 1800 { return y }
+        if let y = coverDate.flatMap({ Int($0.prefix(4)) }), y > 1800 { return y }
+        return nil
+    }
+}
+
+struct CVFirstIssue: Decodable {
+    let id: Int
+    let name: String?
+    let issueNumber: String?
+}
+
+struct CVCharacterDetail: Decodable {
+    let id: Int
+    let name: String?
+    let realName: String?
+    let image: CVImage?
+    let deck: String?
+    let description: String?
+    let publisher: CVRef?
+    let firstAppearedInIssue: CVFirstIssue?
+    let countOfIssueAppearances: Int?
+    let siteDetailUrl: String?
+    let volumeCredits: [CVRef]?
+    let storyArcCredits: [CVRef]?
 }
 
 struct CVImage: Decodable {

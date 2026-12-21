@@ -205,6 +205,8 @@ struct FloatingTabBar: View {
             ForEach(Self.items) { item in
                 let selected = selection == item.tab
                 Button {
+                    // Tocar la pestaña en la que ya estás vuelve a su comienzo (TabStack).
+                    if selection == item.tab { TabReselect.shared.tapped(item.tab) }
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selection = item.tab }
                 } label: {
                     VStack(spacing: 3) {

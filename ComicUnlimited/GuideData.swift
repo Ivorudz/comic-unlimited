@@ -211,6 +211,8 @@ final class GuideProgress {
     private struct Saved: Codable {
         /// Números marcados a mano como leídos (código de Comic Vine).
         var marked: Set<Int> = []
+        /// Números desmarcados a mano aunque su archivo esté terminado (0.58; opcional para leer lo guardado antes).
+        var unmarked: Set<Int>?
         /// Punto de partida de cada ruta (posición en la ruta).
         var starts: [String: Int] = [:]
         /// Camino y forma de ver elegidos en cada ruta.
@@ -249,33 +251,52 @@ final class GuideProgress {
 
     // MARK: Leídos
 
-    /// Lo que leíste: tus archivos terminados (y los números de tus TPB terminados) + lo marcado a mano.
+    /// Lo que leíste: tus archivos terminados (y los números de tus TPB terminados) + lo marcado a mano,
+    /// menos lo que desmarcaste a mano.
     func readSet() -> Set<Int> {
         var set = saved.marked
         for comic in LocalLibrary.shared.items where comic.isFinished {
             if let cv = comic.cvIssueID { set.insert(cv) }
             for issue in comic.contents ?? [] { set.insert(issue.cvID) }
         }
-        return set
+        return set.subtracting(saved.unmarked ?? [])
     }
 
     func isMarked(_ cvID: Int) -> Bool { saved.marked.contains(cvID) }
 
     /// Lo leíste fuera de tus archivos (por ejemplo, en Marvel Comics): cuenta como leído en las rutas.
     func markRead(_ cvID: Int) {
-        guard !saved.marked.contains(cvID) else { return }
+        guard !saved.marked.contains(cvID) || saved.unmarked?.contains(cvID) == true else { return }
         saved.marked.insert(cvID)
+        saved.unmarked?.remove(cvID)
         save()
     }
 
-    /// Marca (o desmarca, si ya estaban todos marcados) estos números.
+    /// Terminaste otra vez estos números en el lector: vuelven a contar aunque los hubieras desmarcado.
+    func finishedAgain(_ ids: [Int]) {
+        guard var unmarked = saved.unmarked, !ids.isEmpty, !unmarked.isDisjoint(with: ids) else { return }
+        unmarked.subtract(ids)
+        saved.unmarked = unmarked
+        save()
+    }
+
+    /// Marca (o desmarca, si ya estaban todos marcados) estos números. Desmarcar también vale para los que
+    /// cuentan porque terminaste su archivo (el archivo sigue como Leído en tu Biblioteca).
     func toggle(_ ids: [Int]) {
         let read = readSet()
+        var unmarked = saved.unmarked ?? []
         if ids.allSatisfy({ read.contains($0) }) {
-            for id in ids { saved.marked.remove(id) }
+            for id in ids {
+                saved.marked.remove(id)
+                unmarked.insert(id)
+            }
         } else {
-            for id in ids { saved.marked.insert(id) }
+            for id in ids {
+                saved.marked.insert(id)
+                unmarked.remove(id)
+            }
         }
+        saved.unmarked = unmarked.isEmpty ? nil : unmarked
         save()
     }
 

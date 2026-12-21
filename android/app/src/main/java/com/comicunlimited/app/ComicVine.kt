@@ -61,6 +61,25 @@ data class CVPerson(
     val volumeCredits: List<CVRef>, val issueCredits: List<CVRef>,
 )
 
+/** Un resultado del buscador (serie, número, personaje, autor o arco): cada tipo trae solo sus datos. */
+data class CVSearchItem(
+    val id: Int, val name: String?, val startYear: String?, val countOfIssues: Int?, val publisher: CVRef?,
+    val image: CVImage?, val issueNumber: String?, val coverDate: String?, val volume: CVRef?,
+    val realName: String?, val appearances: Int?, val deck: String?,
+) {
+    /** Año (de la serie o de la tapa del número). */
+    val year: Int?
+        get() = startYear?.take(4)?.toIntOrNull()?.takeIf { it > 1800 }
+            ?: coverDate?.take(4)?.toIntOrNull()?.takeIf { it > 1800 }
+}
+
+/** Ficha de un personaje: quién es, primera aparición, series y arcos donde aparece. */
+data class CVCharacter(
+    val id: Int, val name: String?, val realName: String?, val image: CVImage?, val deck: String?, val description: String?,
+    val publisher: CVRef?, val firstIssue: CVArcIssue?, val appearances: Int?, val siteUrl: String?,
+    val volumeCredits: List<CVRef>, val arcCredits: List<CVRef>,
+)
+
 /** Un cómic de una fecha (Recién salidos, Próximos), venga de Comic Vine o de Metron. */
 data class Release(
     val id: Int, val series: String, val number: String, val issueName: String?, val date: LocalDate,
@@ -289,6 +308,32 @@ object ComicVine {
         if (page > 1) params["page"] = page.toString()
         val result = list("search", params, cached = true)
         return result.results.map(::volume) to result.total
+    }
+
+    /** Una página del buscador para un tipo de ficha ("volume", "issue", "character", "person" o "story_arc"). */
+    suspend fun searchPage(query: String, resource: String, page: Int): Pair<List<CVSearchItem>, Int> {
+        val params = mutableMapOf("query" to query, "resources" to resource,
+            "field_list" to "id,name,start_year,count_of_issues,publisher,image,issue_number,cover_date,volume,real_name,count_of_issue_appearances,deck",
+            "limit" to "30")
+        if (page > 1) params["page"] = page.toString()
+        val result = list("search", params, cached = true)
+        return result.results.map { o ->
+            CVSearchItem(o.getInt("id"), o.str("name"), o.str("start_year"), o.int("count_of_issues"), o.ref("publisher"),
+                o.image(), o.str("issue_number"), o.str("cover_date"), o.ref("volume"), o.str("real_name"),
+                o.int("count_of_issue_appearances"), o.str("deck"))
+        } to result.total
+    }
+
+    /** Ficha de un personaje. */
+    suspend fun character(id: Int): CVCharacter {
+        val o = single("character/4005-$id", mapOf("field_list" to
+            "id,name,real_name,image,deck,description,publisher,first_appeared_in_issue,count_of_issue_appearances,site_detail_url,volume_credits,story_arc_credits"))
+        val first = o.optJSONObject("first_appeared_in_issue")?.let { f ->
+            f.int("id")?.let { CVArcIssue(it, f.str("name"), f.str("issue_number")) }
+        }
+        return CVCharacter(o.getInt("id"), o.str("name"), o.str("real_name"), o.image(), o.str("deck"), o.str("description"),
+            o.ref("publisher"), first, o.int("count_of_issue_appearances"), o.str("site_detail_url"),
+            o.refs("volume_credits"), o.refs("story_arc_credits"))
     }
 
     /**
