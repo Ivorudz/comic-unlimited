@@ -1,5 +1,10 @@
 package com.comicunlimited.app
 
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.runtime.DisposableEffect
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
@@ -351,12 +356,21 @@ fun MetronCommunityRating(cvID: Int?, known: Pair<Double, Int>? = null) {
 // MARK: - "Foto" (emoji o inicial)
 
 @Composable
-fun AvatarView(profile: CommunityProfile?, size: Dp = 40.dp) {
-    val isEmoji = !profile?.avatar.isNullOrEmpty()
-    Box(Modifier.size(size).clip(CircleShape).background(if (isEmoji) AppColors.chip else AppColors.accent),
+fun AvatarView(profile: CommunityProfile?, size: Dp = 40.dp, preview: ImageBitmap? = null) {
+    val isEmoji = profile?.avatar?.let { it.isNotEmpty() && !it.contains(':') } == true
+    // Foto subida o héroe de Comic Vine (ProfilePhoto.kt); si no se puede ver, queda la inicial.
+    var picture by remember(profile?.id, profile?.avatar) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(profile?.id, profile?.avatar) { picture = ProfilePhoto.image(profile) }
+    val shown = preview ?: picture
+    Box(Modifier.size(size).clip(CircleShape).background(if (isEmoji || shown != null) AppColors.chip else AppColors.accent),
         contentAlignment = Alignment.Center) {
-        Text(profile?.initial ?: "?", color = if (isEmoji) AppColors.ink else AppColors.onAccent, fontWeight = FontWeight.ExtraBold,
-             fontSize = (size.value * (if (isEmoji) 0.5f else 0.42f)).sp)
+        if (shown != null) {
+            androidx.compose.foundation.Image(shown, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                              modifier = Modifier.matchParentSize())
+        } else {
+            Text(profile?.initial ?: "?", color = if (isEmoji) AppColors.ink else AppColors.onAccent, fontWeight = FontWeight.ExtraBold,
+                 fontSize = (size.value * (if (isEmoji) 0.5f else 0.42f)).sp)
+        }
     }
 }
 
@@ -1000,9 +1014,23 @@ fun EditProfileScreen() {
     var avatar by rememberSaveable { mutableStateOf("") }
     var shareLists by rememberSaveable { mutableStateOf(true) }
     var loaded by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // Foto de la galería o de la cámara elegida (se sube al tocar Guardar).
+    var pendingPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var showHeroes by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { ProfilePhoto.decode(context, uri)?.let { pendingPhoto = it } }
+    }
+    var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val takePhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
+        val uri = cameraUri
+        if (ok && uri != null) scope.launch { ProfilePhoto.decode(context, uri)?.let { pendingPhoto = it } }
+    }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         Community.loadMe()
         if (!loaded) {
@@ -1016,20 +1044,35 @@ fun EditProfileScreen() {
             if (Community.needsDatabaseUpdate) DatabaseUpdateBanner()
             SectionTitle("Tu foto")
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                AvatarView(CommunityProfile("", Community.me?.username ?: "?", displayName = displayName, avatar = avatar), 72.dp)
+                AvatarView(CommunityProfile(Community.me?.id ?: "", Community.me?.username ?: "?", displayName = displayName, avatar = avatar),
+                           96.dp, preview = pendingPhoto?.asImageBitmap())
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton("Galería", Icons.Filled.PhotoLibrary, Modifier.weight(1f)) {
+                    pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                SecondaryButton("Cámara", Icons.Filled.PhotoCamera, Modifier.weight(1f)) {
+                    runCatching {
+                        val uri = ProfilePhoto.cameraUri(context)
+                        cameraUri = uri
+                        takePhoto.launch(uri)
+                    }
+                }
+                SecondaryButton("Héroe", Icons.Filled.Shield, Modifier.weight(1f)) { showHeroes = true }
             }
             Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("Inicial", color = AppColors.ink, fontWeight = FontWeight.SemiBold,
                      modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (avatar.isEmpty()) AppColors.accent.copy(alpha = 0.25f) else AppColors.chip)
-                         .clickable { avatar = "" }.padding(horizontal = 12.dp, vertical = 8.dp))
+                         .clickable { avatar = ""; pendingPhoto = null }.padding(horizontal = 12.dp, vertical = 8.dp))
                 AVATARS.forEach { emoji ->
                     Text(emoji, fontSize = 24.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .background(if (avatar == emoji) AppColors.accent.copy(alpha = 0.25f) else AppColors.paper)
-                        .clickable { avatar = emoji }.padding(6.dp))
+                        .clickable { avatar = emoji; pendingPhoto = null }.padding(6.dp))
                 }
             }
-            Text("Un emoji o la inicial de tu nombre.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall,
+            Text("Una foto de tu galería o de la cámara, un héroe de Comic Vine, un emoji o tu inicial. La ven tus amigos de la comunidad.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall,
                  modifier = Modifier.padding(top = 6.dp))
             SectionTitle("Nombre y bio")
             OutlinedTextField(displayName, { displayName = it.take(40) }, placeholder = { Text("Nombre para mostrar (opcional)") }, singleLine = true,
@@ -1049,7 +1092,11 @@ fun EditProfileScreen() {
                     saving = true
                     error = null
                     try {
-                        Community.updateProfile(displayName, bio, avatar, shareLists)
+                        val old = Community.me?.avatar
+                        val chosen = pendingPhoto?.let { Community.uploadProfilePhoto(it) } ?: avatar
+                        Community.updateProfile(displayName, bio, chosen, shareLists)
+                        // La foto anterior ya no se usa: se borra.
+                        if (old != null && old != chosen) Community.deleteProfilePhoto(old)
                         Nav.pop()
                     } catch (e: Exception) {
                         error = e.message
@@ -1060,6 +1107,13 @@ fun EditProfileScreen() {
             error?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
         }
     }
+    if (showHeroes) HeroPickerSheet({ id, url ->
+        ProfilePhoto.heroCode(id)?.let { code ->
+            HeroImages.remember(id, url)
+            avatar = code
+            pendingPhoto = null
+        }
+    }) { showHeroes = false }
 }
 
 // MARK: - Tarjeta en la pestaña Perfil

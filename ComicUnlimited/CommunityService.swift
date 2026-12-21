@@ -30,7 +30,8 @@ struct CommunityProfile: Codable, Identifiable, Hashable {
     }
 
     var initial: String {
-        if let avatar, !avatar.isEmpty { return avatar }
+        // "p:…" (foto) y "c:…" (héroe) no son emojis: sin foto se ve la inicial.
+        if let avatar, !avatar.isEmpty, !avatar.contains(":") { return avatar }
         return String((displayName?.first ?? username.first ?? "?")).uppercased()
     }
 }
@@ -599,6 +600,33 @@ final class Community {
         }
     }
 
+    // MARK: Foto de perfil (0.58)
+    // Va en la misma carpeta de Storage ("paginas/TUID/perfil-CODIGO.jpg"): la ven solo vos y tus amigos mutuos.
+
+    /// Sube tu foto (cuadrada, 512 px) y devuelve lo que va en `avatar` ("p:CODIGO").
+    func uploadProfilePhoto(_ image: UIImage) async throws -> String {
+        try? await refreshIfNeeded()
+        guard let base, let session else { throw CommunityError.notLoggedIn }
+        guard let data = ProfilePhoto.squareJPEG(image) else { throw CommunityError.server("No se pudo preparar la foto.") }
+        let code = String(Int(Date().timeIntervalSince1970) % 2_176_782_336, radix: 36)
+        let name = "perfil-\(code).jpg"
+        var request = Self.storageRequest(base, apiKey, session.accessToken, "POST",
+                                          "object/\(Self.bucket)/\(session.userID)/\(name)", body: data, contentType: "image/jpeg")
+        request?.setValue("true", forHTTPHeaderField: "x-upsert")
+        guard await Self.storageSend(request) != nil else {
+            throw CommunityError.server("No se pudo subir la foto. Si la comunidad es de antes de la versión 0.56, falta actualizar la base de datos (Comunidad → aviso de arriba).")
+        }
+        if let shown = UIImage(data: data) { SharedPages.store("\(session.userID)/\(name)", data: data, image: shown) }
+        return "p:" + code
+    }
+
+    /// Borra una foto de perfil que ya no usás.
+    func deleteProfilePhoto(_ avatar: String?) async {
+        guard let avatar, avatar.hasPrefix("p:"), let base, let session else { return }
+        let body = try? JSONSerialization.data(withJSONObject: ["prefixes": ["\(session.userID)/perfil-\(avatar.dropFirst(2)).jpg"]])
+        _ = await Self.storageSend(Self.storageRequest(base, apiKey, session.accessToken, "DELETE", "object/\(Self.bucket)", body: body))
+    }
+
     /// Al borrar tu cuenta: todas tus imágenes de esta comunidad.
     private func deleteMyPageImages() async {
         try? await refreshIfNeeded()
@@ -681,7 +709,7 @@ final class Community {
         _ = try await rest("PATCH", "profiles?id=eq.\(session.userID)", body: [
             "display_name": displayName.trimmingCharacters(in: .whitespacesAndNewlines),
             "bio": bio.trimmingCharacters(in: .whitespacesAndNewlines),
-            "avatar": String(avatar.trimmingCharacters(in: .whitespaces).prefix(2)),
+            "avatar": ProfilePhoto.clean(avatar),
             "share_lists": shareLists,
         ] as [String: Any], prefer: "return=minimal")
         await loadMe()

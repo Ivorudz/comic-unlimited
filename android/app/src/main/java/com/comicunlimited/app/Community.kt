@@ -36,7 +36,8 @@ data class CommunityProfile(
 ) {
     /** Nombre para mostrar: el elegido, o el @usuario. */
     val name get() = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "@$username"
-    val initial get() = avatar?.takeIf { it.isNotEmpty() } ?: ((displayName?.firstOrNull() ?: username.firstOrNull() ?: '?').toString().uppercase())
+    // "p:…" (foto) y "c:…" (héroe) no son emojis: sin foto se ve la inicial.
+    val initial get() = avatar?.takeIf { it.isNotEmpty() && !it.contains(':') } ?: ((displayName?.firstOrNull() ?: username.firstOrNull() ?: '?').toString().uppercase())
 
     fun toJson() = JSONObject().apply {
         put("id", id); put("username", username)
@@ -528,7 +529,7 @@ object Community {
         val sharingChanged = (me?.shareLists ?: true) != shareLists
         rest("PATCH", "profiles?id=eq.${s.userID}", JSONObject()
             .put("display_name", displayName.trim()).put("bio", bio.trim())
-            .put("avatar", avatar.trim().take(2)).put("share_lists", shareLists), prefer = "return=minimal")
+            .put("avatar", ProfilePhoto.clean(avatar)).put("share_lists", shareLists), prefer = "return=minimal")
         loadMe()
         if (sharingChanged) syncAfterLogin()
     }
@@ -859,6 +860,31 @@ object Community {
             }
             saveUploaded(space.id, done)
         }
+    }
+
+    // MARK: Foto de perfil (0.12)
+    // Va en la misma carpeta de Storage ("paginas/TUID/perfil-CODIGO.jpg"): la ven solo vos y tus amigos mutuos.
+
+    /** Sube tu foto (cuadrada, 512 px) y devuelve lo que va en `avatar` ("p:CODIGO"). */
+    suspend fun uploadProfilePhoto(bitmap: android.graphics.Bitmap): String {
+        runCatching { refreshIfNeeded() }
+        val b = base ?: throw notLoggedIn()
+        val s = session ?: throw notLoggedIn()
+        val data = ProfilePhoto.squareJpeg(bitmap) ?: throw CommunityException("No se pudo preparar la foto.")
+        val code = ((System.currentTimeMillis() / 1000) % 2_176_782_336L).toString(36)
+        val name = "perfil-$code.jpg"
+        storage("POST", "$b/storage/v1/object/$BUCKET/${s.userID}/$name", apiKey, s.accessToken, data, "image/jpeg", upsert = true)
+            ?: throw CommunityException("No se pudo subir la foto. Si la comunidad es de antes de la versión 0.10, falta actualizar la base de datos (Comunidad → aviso de arriba).")
+        SharedPages.store("${s.userID}/$name", data)
+        return "p:$code"
+    }
+
+    /** Borra una foto de perfil que ya no usás. */
+    suspend fun deleteProfilePhoto(avatar: String?) {
+        if (avatar == null || !avatar.startsWith("p:")) return
+        val b = base ?: return
+        val s = session ?: return
+        storage("DELETE", "$b/storage/v1/object/$BUCKET/${s.userID}/perfil-${avatar.drop(2)}.jpg", apiKey, s.accessToken)
     }
 
     /** Al borrar tu cuenta: todas tus imágenes de esta comunidad. */

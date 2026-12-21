@@ -32,7 +32,7 @@ targets:
         # "Ver en la compu" (WebShare.swift): permiso para la red local y audio en segundo plano
         # (un silencio que mantiene la app despierta con el teléfono bloqueado).
         # Escanear el código QR de una invitación a la comunidad (0.56).
-        NSCameraUsageDescription: "Para escanear el código QR de una invitación a la comunidad."
+        NSCameraUsageDescription: "Para escanear el código QR de una invitación a la comunidad y sacar tu foto de perfil."
         NSLocalNetworkUsageDescription: "Para que la compu pueda leer tus cómics por tu Wi-Fi (Ver en la compu)."
         UIBackgroundModes:
           - audio

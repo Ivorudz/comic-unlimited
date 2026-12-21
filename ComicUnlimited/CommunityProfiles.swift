@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PhotosUI
 
 // Perfiles de la comunidad (0.30): tu perfil (nombre, bio, emoji, si compartís tus listas)
 // y el perfil de cada amigo (sus números, comentarios y listas). Todo lo ven solo tus amigos.
@@ -9,17 +10,30 @@ import UIKit
 struct AvatarView: View {
     let profile: CommunityProfile?
     var size: CGFloat = 40
+    /// Una foto elegida que todavía no se guardó (en Editar perfil).
+    var preview: UIImage? = nil
+    @State private var picture: UIImage?
 
     var body: some View {
         let text = profile?.initial ?? "?"
-        let isEmoji = profile?.avatar?.isEmpty == false
+        let isEmoji = profile?.avatar.map { !$0.isEmpty && !$0.contains(":") } ?? false
         ZStack {
-            Circle().fill(isEmoji ? Theme.chip : Theme.magenta)
-            Text(text)
-                .font(.system(size: size * (isEmoji ? 0.55 : 0.45), weight: .heavy))
-                .foregroundStyle(isEmoji ? Theme.ink : .white)
+            if let shown = preview ?? picture {
+                Image(uiImage: shown).resizable().scaledToFill()
+            } else {
+                Circle().fill(isEmoji ? Theme.chip : Theme.magenta)
+                Text(text)
+                    .font(.system(size: size * (isEmoji ? 0.55 : 0.45), weight: .heavy))
+                    .foregroundStyle(isEmoji ? Theme.ink : .white)
+            }
         }
         .frame(width: size, height: size)
+        .clipShape(Circle())
+        // Foto subida o héroe de Comic Vine (ProfilePhoto.swift); si no se puede ver, queda la inicial.
+        .task(id: "\(profile?.id ?? "")|\(profile?.avatar ?? "")") {
+            picture = nil
+            picture = await ProfilePhoto.image(for: profile)
+        }
     }
 }
 
@@ -250,6 +264,11 @@ struct EditProfileView: View {
     @State private var displayName = ""
     @State private var bio = ""
     @State private var avatar = ""
+    /// Foto de la galería o de la cámara elegida (se sube al tocar Guardar).
+    @State private var pendingPhoto: UIImage?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showCamera = false
+    @State private var showHeroes = false
     @State private var shareLists = true
     @State private var saving = false
     @State private var errorText: String?
@@ -265,16 +284,34 @@ struct EditProfileView: View {
             Section {
                 HStack {
                     Spacer()
-                    AvatarView(profile: CommunityProfile(id: "", username: community.me?.username ?? "?",
-                                                         displayName: displayName, avatar: avatar), size: 72)
+                    AvatarView(profile: CommunityProfile(id: community.me?.id ?? "", username: community.me?.username ?? "?",
+                                                         displayName: displayName, avatar: avatar), size: 96,
+                               preview: pendingPhoto)
                     Spacer()
                 }
+                HStack(spacing: 8) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label("Galería", systemImage: "photo.on.rectangle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    if CameraPicker.isAvailable {
+                        Button { showCamera = true } label: {
+                            Label("Cámara", systemImage: "camera").frame(maxWidth: .infinity)
+                        }
+                    }
+                    Button { showHeroes = true } label: {
+                        Label("Héroe", systemImage: "bolt.shield").frame(maxWidth: .infinity)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .font(.subheadline.weight(.semibold))
+                .labelStyle(.titleAndIcon)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        Button("Inicial") { avatar = "" }
+                        Button("Inicial") { avatar = ""; pendingPhoto = nil }
                             .buttonStyle(.bordered)
                         ForEach(emojis, id: \.self) { emoji in
-                            Button(emoji) { avatar = emoji }
+                            Button { avatar = emoji; pendingPhoto = nil } label: { Text(emoji) }
                                 .font(.title2)
                                 .padding(4)
                                 .background(avatar == emoji ? Theme.magenta.opacity(0.25) : .clear,
@@ -285,7 +322,7 @@ struct EditProfileView: View {
             } header: {
                 Text("Tu foto")
             } footer: {
-                Text("Un emoji o la inicial de tu nombre.")
+                Text("Una foto de tu galería o de la cámara, un héroe de Comic Vine, un emoji o tu inicial. La ven tus amigos de la comunidad.")
             }
 
             Section("Nombre y bio") {
@@ -313,6 +350,26 @@ struct EditProfileView: View {
             }
         }
         .tint(Theme.magenta)
+        .onChange(of: photoItem) {
+            guard let item = photoItem else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    pendingPhoto = image
+                }
+                photoItem = nil
+            }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { image in pendingPhoto = image }.ignoresSafeArea()
+        }
+        .sheet(isPresented: $showHeroes) {
+            HeroPickerSheet { id, url in
+                guard let code = ProfilePhoto.heroCode(id) else { return }
+                HeroImages.remember(id, url: url)
+                avatar = code
+                pendingPhoto = nil
+            }
+        }
         .navigationTitle("Editar perfil")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -329,9 +386,14 @@ struct EditProfileView: View {
         saving = true
         errorText = nil
         do {
+            let old = community.me?.avatar
+            var chosen = avatar
+            if let pendingPhoto { chosen = try await community.uploadProfilePhoto(pendingPhoto) }
             try await community.updateProfile(displayName: String(displayName.prefix(40)),
                                               bio: String(bio.prefix(200)),
-                                              avatar: avatar, shareLists: shareLists)
+                                              avatar: chosen, shareLists: shareLists)
+            // La foto anterior ya no se usa: se borra.
+            if let old, old != chosen { await community.deleteProfilePhoto(old) }
             dismiss()
         } catch {
             errorText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

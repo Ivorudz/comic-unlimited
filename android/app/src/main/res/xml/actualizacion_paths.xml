@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Solo la carpeta donde queda la versión nueva bajada (AppUpdates.kt). -->
+<!-- Solo la carpeta donde queda la versión nueva bajada (AppUpdates.kt) y la de la foto de perfil que saca la cámara (ProfilePhoto.kt). -->
 <paths>
     <cache-path name="actualizacion" path="actualizacion/" />
+    <cache-path name="foto" path="foto-perfil/" />
 </paths>
