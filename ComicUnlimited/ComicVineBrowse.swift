@@ -72,7 +72,31 @@ struct SeriesSearchView: View {
                     .padding(.vertical, 10)
                     .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
 
-                    if loading {
+                    // Mientras escribís: tus cómics que coinciden (al instante, sin internet).
+                    let mine = localMatches
+                    if !mine.isEmpty {
+                        Text("En tu Biblioteca")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(Theme.ink2)
+                            .padding(.top, 16)
+                        ForEach(mine) { comic in
+                            // Con ficha de Comic Vine abre esa ficha; si no, la ficha simple del archivo.
+                            Group {
+                                if let cv = comic.cvIssueID {
+                                    NavigationLink(value: CVRoute.issue(id: cv, title: comic.displayTitle)) { LocalMatchRow(comic: comic) }
+                                } else {
+                                    NavigationLink(value: LibraryRoute.localComic(comic.id)) { LocalMatchRow(comic: comic) }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Text("En Comic Vine")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(Theme.ink2)
+                            .padding(.top, 16)
+                    }
+
+                    if loading && (results ?? []).isEmpty {
                         LoadingRow(text: "Buscando en Comic Vine…")
                     } else if let errorText {
                         ErrorNotice(text: errorText) { Task { await search() } }
@@ -108,20 +132,71 @@ struct SeriesSearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .onAppear { if results == nil { focused = true } }
+        // Resultados mientras escribís: busca solo después de una pausa de 0,7 s y con 3 letras o más
+        // (Comic Vine permite unas 200 consultas por hora; las búsquedas repetidas salen de la memoria).
+        .task(id: query) {
+            let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if q.isEmpty { results = nil; errorText = nil; return }
+            guard q.count >= 3, !ComicVineKey.current.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            await search(live: true)
+        }
     }
 
-    private func search() async {
+    /// Tus archivos cuyo nombre tiene lo que escribiste (hasta 5).
+    private var localMatches: [LocalComic] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 2 else { return [] }
+        return Array(LocalLibrary.shared.items.filter {
+            $0.displayTitle.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }.prefix(5))
+    }
+
+    /// `live`: mientras escribís (no esconde el teclado y deja los resultados anteriores hasta que lleguen los nuevos).
+    private func search(live: Bool = false) async {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        focused = false
+        if !live { focused = false }
         loading = true
         errorText = nil
         do {
-            results = try await ComicVineKey.client.searchSeries(q)
+            let found = try await ComicVineKey.client.searchSeries(q)
+            // Si mientras tanto cambiaste lo escrito, esta respuesta ya no sirve.
+            if q == query.trimmingCharacters(in: .whitespacesAndNewlines) { results = found }
         } catch {
-            errorText = CVText.message(for: error)
+            // Si se canceló porque seguiste escribiendo, no es un error.
+            if !Task.isCancelled && !(error is CancellationError) { errorText = CVText.message(for: error) }
         }
         loading = false
+    }
+}
+
+/// Un cómic tuyo entre los resultados del buscador.
+private struct LocalMatchRow: View {
+    let comic: LocalComic
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            LocalCover(comic: comic).frame(width: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(comic.displayTitle)
+                    .font(.callout.weight(.bold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(comic.isFinished ? "Leído" : "En tu Biblioteca")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.magenta)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(Theme.ink2)
+        }
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .contentShape(Rectangle())
     }
 }
 

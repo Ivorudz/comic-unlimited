@@ -155,6 +155,7 @@ fun ProfileScreen() {
             }
             SettingsRow(Icons.Filled.NetworkCheck, "Revisar conexión", "Prueba Metron y Comic Vine y arma un texto para copiar") { Nav.push(Route.Diagnostics) }
             SettingsRow(Icons.Filled.WavingHand, "Ver la bienvenida otra vez") { Settings.setWelcome(false) }
+            AppUpdateRow()
             Text("Cómic Unlimited para Android · versión $version", color = AppColors.ink2,
                  style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 18.dp))
         }

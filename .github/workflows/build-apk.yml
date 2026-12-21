@@ -75,11 +75,14 @@ jobs:
         run: |
           VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
           TAG="android-v${VERSION}.${{ github.run_number }}"
+          # Novedades de Android: la primera parte del historial que nombra "Android X" (la app las muestra en el aviso).
+          ANOV=$(awk '/^## /{ if (n) exit; if ($0 ~ /Android [0-9]/) n=1; next } n' ../CHANGELOG.md)
+          printf '%s\n\n## Novedades\n%s\n' "Archivo para instalar en Android. Rama: ${{ github.ref_name }}. Descargá ComicUnlimited.apk desde el teléfono Android y abrilo (la primera vez, Android pide permiso para instalar apps de esa fuente)." "$ANOV" > "$RUNNER_TEMP/notas.md"
           gh release create "$TAG" ComicUnlimited.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "Cómic Unlimited para Android ${VERSION} (compilación ${{ github.run_number }})" \
-            --notes "Archivo para instalar en Android. Rama: ${{ github.ref_name }}. Descargá ComicUnlimited.apk desde el teléfono Android y abrilo (la primera vez, Android pide permiso para instalar apps de esa fuente)." \
+            --notes-file "$RUNNER_TEMP/notas.md" \
             --latest=false
 
       # Si el mismo cambio también arma la versión del iPhone, el .apk se suma a esa
@@ -109,9 +112,12 @@ jobs:
           IOS_NAME=$(gh api "repos/$REPO/releases/tags/$IOS_TAG" --jq .name)
           IV=$(echo "$IOS_NAME" | sed -n 's/^Cómic Unlimited \([0-9.]*\).*/\1/p')
           RUN=$(echo "$IOS_TAG" | sed 's/.*\.//')
+          # Novedades del iPhone (la app del iPhone las muestra en su aviso de versión nueva).
+          NOV=$(awk '/^## /{ if (n) exit; if ($2 ~ /^[0-9]/) n=1; next } n' ../CHANGELOG.md)
+          printf '%s\n\n## Novedades\n%s\n' "iPhone: descargá ComicUnlimited.ipa desde Safari y abrilo con LiveContainer. Android: descargá ComicUnlimited.apk desde el teléfono Android y tocalo para instalar. Rama: ${{ github.ref_name }}." "$NOV" > "$RUNNER_TEMP/notas-iphone.md"
           gh release edit "$IOS_TAG" --repo "$REPO" \
             --title "Cómic Unlimited ${IV} · Android ${VERSION} (compilación ${RUN})" \
-            --notes "iPhone: descargá ComicUnlimited.ipa desde Safari y abrilo con LiveContainer. Android: descargá ComicUnlimited.apk desde el teléfono Android y tocalo para instalar. Rama: ${{ github.ref_name }}."
+            --notes-file "$RUNNER_TEMP/notas-iphone.md"
 
       # Link fijo que siempre baja la versión más nueva:
       # https://github.com/<dueño>/<repo>/releases/download/android/ComicUnlimited.apk
@@ -123,6 +129,9 @@ jobs:
           VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
           TITLE="Cómic Unlimited para Android · siempre la última (ahora ${VERSION}, compilación ${{ github.run_number }})"
           NOTES="Este link baja siempre la versión más nueva para Android: https://github.com/${{ github.repository }}/releases/download/android/ComicUnlimited.apk — Abrilo desde el navegador del teléfono Android, bajá ComicUnlimited.apk y tocalo para instalar o actualizar."
+          # Novedades de Android: la primera parte del historial que nombra "Android X" (la app las muestra en el aviso).
+          ANOV=$(awk '/^## /{ if (n) exit; if ($0 ~ /Android [0-9]/) n=1; next } n' ../CHANGELOG.md)
+          NOTES=$(printf '%s\n\n## Novedades\n%s\n' "$NOTES" "$ANOV")
           if gh release view android --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload android ComicUnlimited.apk --repo "${{ github.repository }}" --clobber
             gh release edit android --repo "${{ github.repository }}" --title "$TITLE" --notes "$NOTES" --latest=false

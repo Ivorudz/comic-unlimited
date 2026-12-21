@@ -1,5 +1,6 @@
 package com.comicunlimited.app
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.background
 
 import androidx.compose.foundation.layout.height
@@ -107,20 +108,39 @@ fun SearchScreen() {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    fun search() {
+    /** `live`: mientras escribís (no esconde el teclado y deja los resultados anteriores hasta que lleguen los nuevos). */
+    suspend fun runSearch(live: Boolean) {
         val q = query.trim()
         if (q.isEmpty()) return
-        focusManager.clearFocus()
-        scope.launch {
-            loading = true; error = null
-            try {
-                results = ComicVine.searchSeries(q).also { ScreenMemory.put("buscar", it) }
-            } catch (e: Exception) {
-                error = CVText.message(e)
-            }
+        if (!live) focusManager.clearFocus()
+        loading = true; error = null
+        try {
+            val found = ComicVine.searchSeries(q)
+            // Si mientras tanto cambiaste lo escrito, esta respuesta ya no sirve.
+            if (q == query.trim()) results = found.also { ScreenMemory.put("buscar", it) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = CVText.message(e)
+        } finally {
             loading = false
         }
     }
+
+    fun search() { scope.launch { runSearch(live = false) } }
+
+    // Resultados mientras escribís: busca después de una pausa de 0,7 s y con 3 letras o más
+    // (Comic Vine permite unas 200 consultas por hora; las búsquedas repetidas salen de la memoria).
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.isEmpty()) { results = null; error = null; loading = false; return@LaunchedEffect }
+        if (q.length < 3 || !Settings.hasComicVine) return@LaunchedEffect
+        kotlinx.coroutines.delay(700)
+        runSearch(live = true)
+    }
+    // Tus cómics que coinciden (al instante, sin internet).
+    val q = query.trim()
+    val mine = if (q.length < 2) emptyList() else Library.comics.filter { it.displayTitle.contains(q, ignoreCase = true) }.take(5)
 
     Page("Buscar") {
         if (!Settings.hasComicVine) {
@@ -131,8 +151,19 @@ fun SearchScreen() {
             SearchField(query, "Buscar cómics", { query = it }, ::search, Modifier.padding(top = 4.dp).focusRequester(focus))
             LaunchedEffect(Unit) { if (results == null) runCatching { focus.requestFocus() } }
         }
+        if (mine.isNotEmpty()) {
+            item {
+                Text("En tu Biblioteca", color = AppColors.ink2, fontWeight = FontWeight.Bold,
+                     style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 14.dp))
+            }
+            items(mine, key = { "local-" + it.id }) { comic -> LocalMatchRow(comic) }
+            item {
+                Text("En Comic Vine", color = AppColors.ink2, fontWeight = FontWeight.Bold,
+                     style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 14.dp))
+            }
+        }
         when {
-            loading -> item { LoadingRow("Buscando en Comic Vine…") }
+            loading && results.isNullOrEmpty() -> item { LoadingRow("Buscando en Comic Vine…") }
             error != null -> item { ErrorNotice(error!!) { search() } }
             results != null -> {
                 val list = results!!
@@ -147,6 +178,23 @@ fun SearchScreen() {
             }
         }
     }
+}
+
+/** Un cómic tuyo entre los resultados del buscador (abre su ficha de Comic Vine o la ficha simple). */
+@Composable
+private fun LocalMatchRow(comic: LocalComic) {
+    Row(Modifier.fillMaxWidth().clickable { Nav.showDetail(comic) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        LocalCover(comic, Modifier.width(40.dp), showProgress = false)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(comic.displayTitle, color = AppColors.ink, fontWeight = FontWeight.Bold, maxLines = 2)
+            Text(if (comic.finished) "Leído" else "En tu Biblioteca", color = AppColors.accent,
+                 style = MaterialTheme.typography.bodySmall)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = AppColors.ink2)
+    }
+    Divider()
 }
 
 // MARK: - Ficha de una serie

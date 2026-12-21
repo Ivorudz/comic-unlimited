@@ -151,6 +151,10 @@ struct ProfileView: View {
 
                         Divider().padding(.vertical, 8)
 
+                        AppUpdateRow()
+
+                        Divider().padding(.vertical, 8)
+
                         NavigationLink(value: LibraryRoute.readingProfiles) {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {

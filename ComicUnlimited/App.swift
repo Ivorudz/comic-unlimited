@@ -112,9 +112,14 @@ struct RootView: View {
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: SocialStore.shared.newsBanner)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await SocialStore.shared.checkNews() } }
+            if phase == .active {
+                Task { await SocialStore.shared.checkNews() }
+                Task { await AppUpdates.shared.check() }
+            }
         }
         .task { await SocialStore.shared.checkNews() }
+        // ¿Hay una versión nueva en GitHub? (como mucho una vez cada 6 horas; AppUpdates.swift)
+        .task { await AppUpdates.shared.check() }
         .tint(Theme.magenta)
         // Modo claro u oscuro elegido en Personalizar (Automático = el del iPhone).
         .preferredColorScheme(AppearanceSettings.shared.scheme.colorScheme)

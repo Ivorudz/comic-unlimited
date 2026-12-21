@@ -14,6 +14,8 @@ struct HomeView: View {
     @State private var genres = GenreModel()
     /// Un cómic de "Seguir leyendo" que se lee en Marvel Comics.
     @State private var marvelOpen: MarvelReading.Entry?
+    /// Hoja de la versión nueva (AppUpdates.swift).
+    @State private var updateOpen: AppUpdates.Release?
     @AppStorage(MarvelFeature.key) private var marvelOn = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.selectTab) private var selectTab
@@ -24,6 +26,11 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header
+                    if AppUpdates.shared.showBanner, let release = AppUpdates.shared.available {
+                        UpdateBanner(release: release) { updateOpen = release }
+                            .padding(.top, 10)
+                            .transition(.opacity)
+                    }
                     searchBar
                     // Las partes de Inicio en el orden elegido en Personalizar (las apagadas no se ven).
                     let sections = appearance.visibleHomeSections
@@ -58,6 +65,7 @@ struct HomeView: View {
             }
             .navigationTitle("Inicio")
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(item: $updateOpen) { UpdateSheet(release: $0) }
             .onAppear {
                 BrowsingContext.current = nil
                 if appearance.isVisible(.genres) { genres.start() }

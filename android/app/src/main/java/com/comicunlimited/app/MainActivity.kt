@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
         Library.init(applicationContext)
         PanelStore.init(applicationContext)
         AppFiles.init(applicationContext)
+        AppUpdates.init(applicationContext)
         RealLibrary.init()
         MetronSync.init()
         Community.init()
@@ -99,6 +100,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { DiscoverModel.refreshIfStale() }
         // Novedades de la comunidad (respuestas, recomendaciones, pedidos): aviso arriba y número en la pestaña.
         lifecycleScope.launch { runCatching { Social.checkNews() } }
+        // ¿Hay una versión nueva en GitHub? (como mucho una vez cada 6 horas; AppUpdates.kt)
+        lifecycleScope.launch { AppUpdates.check() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -273,6 +276,7 @@ private fun HomeScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
         Column(Modifier.padding(horizontal = 18.dp).appearIn(0), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BigTitle("Inicio")
+            AppUpdates.available?.takeIf { AppUpdates.showBanner }?.let { UpdateBanner(it) }
             HomeSearchBar()
         }
         // "Descubrir" va antes de la primera fila que no sea Seguir leyendo.

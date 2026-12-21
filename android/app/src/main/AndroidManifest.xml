@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Aviso de versión nueva: abrir el instalador de Android con la versión bajada (siempre pide confirmar). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -18,6 +20,16 @@
         android:theme="@style/Theme.ComicUnlimited">
         <!-- El escáner de QR de Google se baja junto con la app (si no, la primera vez). -->
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
+        <!-- Le pasa al instalador de Android la versión nueva bajada (solo esa carpeta). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.actualizacion"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/actualizacion_paths" />
+        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true"

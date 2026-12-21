@@ -129,7 +129,7 @@ object Api {
     /** Colección pública de listas .cbl: el índice (API de GitHub) y los archivos. */
     val cblTree get() = Settings.debugOverride("debug.cblTree") ?: "https://api.github.com/repos/DieselTech/CBL-ReadingLists/git/trees/main?recursive=1"
     val cblRaw get() = Settings.debugOverride("debug.cblRaw") ?: "https://raw.githubusercontent.com/DieselTech/CBL-ReadingLists/main/"
-    const val AGENT = "ComicUnlimited-Android/0.10.1 (app personal, uso no comercial)"
+    const val AGENT = "ComicUnlimited-Android/0.11 (app personal, uso no comercial)"
 
     fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
 

@@ -63,6 +63,7 @@ sealed interface Route {
     data object ReadingProfiles : Route
     data object Diagnostics : Route
     data object HomeOrder : Route
+    data object AppUpdate : Route
 }
 
 /** Hacia dónde ir: pestaña elegida, pantallas abiertas en cada pestaña, lector e importación. */
@@ -184,6 +185,7 @@ fun RouteScreen(route: Route) {
             Route.ReadingProfiles -> ReadingProfilesScreen()
             Route.Diagnostics -> DiagnosticsScreen()
             Route.HomeOrder -> HomeOrderScreen()
+            Route.AppUpdate -> AppUpdateScreen()
         }
     }
 }

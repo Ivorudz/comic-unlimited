@@ -5,7 +5,9 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
-## 0.56.1 y Android 0.10.1 · Arreglos
+## 0.57 y Android 0.11 · Aviso de versión nueva, buscador y arreglos
+- **Aviso de versión nueva**: al abrir la app se fija (como mucho cada 6 horas) si salió una versión nueva y la muestra arriba en Inicio, con lo que trae. En Android, "Actualizar" la baja adentro de la app y Android pregunta si la instalás. En el iPhone, "Copiar el link" para pegarlo en LiveContainer (＋ → Instalar desde URL) o "Bajarlo con Safari". También en Perfil → Configuración → Versión de la app ("Buscar").
+- **El buscador muestra resultados mientras escribís** (sin tocar Buscar), y arriba tus propios cómics que coinciden ("En tu Biblioteca").
 - Si empezaste un cómic en Marvel Comics y después lo **terminaste en tu Biblioteca**, ya no queda en "Seguir leyendo" como "En Marvel Comics" (lo que ya estaba así se limpia solo).
 - La foto de una página comentada se ve **entera, del tamaño de la pantalla**, sobre negro (antes se abría con mucho zoom). Tocar o la X cierra. Mantener apretada la página abre "Abrir en mi copia" si tenés el cómic.
 - En Comunidad, **tus comentarios van mezclados con los de tus amigos** en "Comentarios" (ya no hay una parte aparte "Mis comentarios"; siguen todos juntos en Perfil).
