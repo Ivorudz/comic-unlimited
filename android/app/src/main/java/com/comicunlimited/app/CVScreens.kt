@@ -527,19 +527,86 @@ fun CharacterScreen(id: Int, name: String) {
     val (state, retry) = rememberLoad("personaje-$id") { ComicVine.character(id) }
     var filter by rememberSaveable { mutableStateOf("") }
     var shown by rememberSaveable { mutableStateOf(30) }
+    var order by rememberSaveable { mutableStateOf(0) } // 0 Principales, 1 Más viejas, 2 Más nuevas
+    var allEditions by rememberSaveable { mutableStateOf(false) }
     val volumes = remember(id) { mutableStateMapOf<Int, CVVolume>() }
+    // Series ya pedidas a Comic Vine (aunque no hayan vuelto), para no pedirlas de nuevo.
+    val checked = remember(id) { mutableStateMapOf<Int, Boolean>() }
+    var checking by remember(id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val character = (state as? Load.Done)?.value
-    val works = (character?.volumeCredits ?: emptyList()).sortedByDescending { it.id }
-        .filter { filter.isBlank() || (it.name ?: "").lowercase().contains(filter.trim().lowercase()) }
-    val visible = works.take(shown)
 
-    // Año, editorial y tapa de las series que se ven (una consulta por tanda).
-    LaunchedEffect(character != null, shown, filter) {
-        if (character == null) return@LaunchedEffect
+    // 2 = la serie lleva el nombre del personaje ("Doctor Strange"); 1 = una palabra fuerte del nombre ("Strange Tales").
+    val characterName = character?.name?.lowercase()
+    val strongWords = remember(characterName) {
+        val common = setOf("doctor", "captain", "mister", "miss", "the", "man", "woman", "girl", "boy", "king", "queen",
+                           "lady", "lord", "kid", "big", "little", "black", "white", "red")
+        characterName.orEmpty().split(Regex("[^\\p{L}]+")).filter { it.length >= 4 && it !in common }
+    }
+    fun nameScore(ref: CVRef): Int {
+        val series = ref.name?.lowercase() ?: return 0
+        if (characterName.isNullOrEmpty()) return 0
+        if (series.contains(characterName)) return 2
+        return if (strongWords.any { series.contains(it) }) 1 else 0
+    }
+    fun year(ref: CVRef) = volumes[ref.id]?.startYear?.take(4)?.toIntOrNull()
+
+    // Comic Vine junta todas las ediciones del mundo: de entrada solo las de editoriales de cómics,
+    // primero las del propio personaje y las más largas.
+    val works = (character?.volumeCredits ?: emptyList())
+        .filter { ref -> allEditions || volumes[ref.id]?.let { ComicPublishers.isComics(it.publisher?.name) } == true }
+        .filter { filter.isBlank() || (it.name ?: "").lowercase().contains(filter.trim().lowercase()) }
+        .sortedWith(Comparator { a, b ->
+            val ka = volumes[a.id] != null; val kb = volumes[b.id] != null
+            if (ka != kb) return@Comparator if (ka) -1 else 1
+            when (order) {
+                0 -> {
+                    val sa = nameScore(a); val sb = nameScore(b)
+                    if (sa != sb) return@Comparator sb - sa
+                    val ia = volumes[a.id]?.countOfIssues ?: 0; val ib = volumes[b.id]?.countOfIssues ?: 0
+                    if (ia != ib) return@Comparator ib - ia
+                }
+                else -> {
+                    val ya = year(a); val yb = year(b)
+                    if (ya != null && yb != null && ya != yb) return@Comparator if (order == 1) ya - yb else yb - ya
+                }
+            }
+            a.id - b.id
+        })
+    val visible = works.take(shown)
+    val unchecked = (character?.volumeCredits ?: emptyList()).filter { it.id !in checked }
+        .sortedWith(compareByDescending<CVRef> { nameScore(it) }.thenBy { it.id })
+
+    /** Revisa (de a 100 por consulta) las series que faltan, para saber su editorial, año y tapa. */
+    suspend fun checkMore(limit: Int) {
+        if (checking || character == null) return
+        val ids = unchecked.take(limit).map { it.id }
+        if (ids.isEmpty()) return
+        checking = true
+        try {
+            for (chunk in ids.chunked(100)) {
+                val found = runCatching { ComicVine.volumes(chunk) }.getOrNull() ?: break
+                chunk.forEach { checked[it] = true }
+                found.forEach { volumes[it.id] = it }
+            }
+        } finally {
+            checking = false
+        }
+    }
+
+    LaunchedEffect(character != null) { if (character != null && checked.isEmpty()) checkMore(500) }
+
+    // Con "otros países" prendido: año, editorial y tapa de las series que se ven (una consulta por tanda).
+    LaunchedEffect(character != null, shown, filter, allEditions, order) {
+        if (character == null || !allEditions) return@LaunchedEffect
         delay(400)
-        val missing = visible.map { it.id }.filter { it !in volumes }
+        val missing = visible.map { it.id }.filter { it !in volumes && it !in checked }
         if (missing.isEmpty()) return@LaunchedEffect
-        runCatching { ComicVine.volumes(missing.take(100)) }.getOrNull()?.forEach { volumes[it.id] = it }
+        val ids = missing.take(100)
+        runCatching { ComicVine.volumes(ids) }.getOrNull()?.let { found ->
+            ids.forEach { checked[it] = true }
+            found.forEach { volumes[it.id] = it }
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -590,8 +657,16 @@ fun CharacterScreen(id: Int, name: String) {
                     if (d.volumeCredits.isEmpty()) {
                         Text("Comic Vine no tiene series cargadas para este personaje.", color = AppColors.ink2)
                     } else {
+                        ChoiceChips(listOf(0, 1, 2), order, { listOf("Principales", "Más viejas", "Más nuevas")[it] }) { order = it; shown = 30 }
+                        Box(Modifier.padding(vertical = 6.dp)) {
+                            SwitchLine("Ver también ediciones de otros países", allEditions) { allEditions = it; shown = 30 }
+                        }
                         if (d.volumeCredits.size > 12) SearchField(filter, "Buscar en sus series", { filter = it; shown = 30 })
-                        if (works.isEmpty()) Text("Ninguna serie se llama así.", color = AppColors.ink2, modifier = Modifier.padding(top = 10.dp))
+                        if (works.isEmpty()) {
+                            if (checking || checked.isEmpty()) LoadingRow("Buscando sus series…")
+                            else Text(if (filter.isBlank()) "No hay series de editoriales de cómics entre las revisadas." else "Ninguna serie se llama así.",
+                                      color = AppColors.ink2, modifier = Modifier.padding(top = 10.dp))
+                        }
                     }
                 }
             }
@@ -607,6 +682,16 @@ fun CharacterScreen(id: Int, name: String) {
             }
             if (works.size > shown) full {
                 SecondaryButton("Ver más series (${works.size - shown} más)") { shown += 30 }
+            }
+            if (checking && works.isNotEmpty()) full { LoadingRow("Buscando más series…") }
+            else if (unchecked.isNotEmpty() && !allEditions && d.volumeCredits.isNotEmpty()) full {
+                SecondaryButton("Revisar ${minOf(unchecked.size, 300)} series más (faltan ${unchecked.size})") {
+                    scope.launch { checkMore(300) }
+                }
+            }
+            if (d.volumeCredits.isNotEmpty()) full {
+                Text("Comic Vine junta todas las ediciones del mundo. De entrada se ven solo las de editoriales de cómics (Marvel, DC, Image…), con las del personaje primero.",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
             full { AttributionFooter(d.siteUrl) }
         }

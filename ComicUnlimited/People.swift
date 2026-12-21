@@ -161,8 +161,11 @@ struct PersonView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .task { if detail == nil { await load() } }
-        .task(id: "\(detail != nil)|\(shown)|\(filter)") { await loadVolumes() }
+        .task {
+            if detail == nil { await load() }
+            if checked.isEmpty { await checkMore(Self.firstCheck) }
+        }
+        .task(id: "\(detail != nil)|\(shown)|\(filter)|\(allEditions)|\(order)") { await loadVolumes() }
     }
 
     private func header(_ d: CVPersonDetail) -> some View {
@@ -283,19 +286,80 @@ struct CharacterView: View {
 
     @State private var detail: CVCharacterDetail?
     @State private var volumes: [Int: CVVolumeSummary] = [:]
+    /// Series ya pedidas a Comic Vine (aunque no hayan vuelto), para no pedirlas de nuevo.
+    @State private var checked: Set<Int> = []
+    @State private var checking = false
+    @State private var order: WorksOrder = .main
+    @State private var allEditions = false
     @State private var shown = 30
     @State private var filter = ""
     @State private var loading = true
     @State private var errorText: String?
 
     private static let pageSize = 30
+    /// Cuántas series se revisan de entrada (de a 100 por consulta) y en cada "Revisar más".
+    private static let firstCheck = 500
+    private static let moreCheck = 300
 
-    /// Las series donde aparece, las más nuevas en Comic Vine primero.
+    enum WorksOrder: String, CaseIterable, Identifiable {
+        case main, oldest, newest
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .main: return "Principales"
+            case .oldest: return "Más viejas"
+            case .newest: return "Más nuevas"
+            }
+        }
+    }
+
+    /// 2 = la serie lleva el nombre del personaje ("Doctor Strange"); 1 = una palabra fuerte del nombre ("Strange Tales").
+    private func nameScore(_ ref: CVRef) -> Int {
+        guard let character = detail?.name?.lowercased(), let series = ref.name?.lowercased() else { return 0 }
+        if series.contains(character) { return 2 }
+        let common: Set<String> = ["doctor", "captain", "mister", "miss", "the", "man", "woman", "girl", "boy",
+                                   "king", "queen", "lady", "lord", "kid", "big", "little", "black", "white", "red"]
+        let words = character.split(whereSeparator: { !$0.isLetter }).map(String.init)
+            .filter { $0.count >= 4 && !common.contains($0) }
+        return words.contains { series.contains($0) } ? 1 : 0
+    }
+
+    private func year(_ ref: CVRef) -> Int? {
+        volumes[ref.id]?.startYear.flatMap { Int($0.prefix(4)) }
+    }
+
+    /// Las series donde aparece: solo de editoriales de cómics (sin ediciones de otros países),
+    /// salvo que se pida ver todas; primero las del propio personaje y las más largas.
     private var works: [CVRef] {
-        let all = (detail?.volumeCredits ?? []).sorted { $0.id > $1.id }
+        var all = detail?.volumeCredits ?? []
+        if !allEditions {
+            all = all.filter { ref in volumes[ref.id].map { ComicPublishers.isComics($0.publisher?.name) } ?? false }
+        }
         let query = filter.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return all }
-        return all.filter { ($0.name ?? "").lowercased().contains(query) }
+        if !query.isEmpty { all = all.filter { ($0.name ?? "").lowercased().contains(query) } }
+        return all.sorted { a, b in
+            let knownA = volumes[a.id] != nil, knownB = volumes[b.id] != nil
+            if knownA != knownB { return knownA }
+            switch order {
+            case .main:
+                let sa = nameScore(a), sb = nameScore(b)
+                if sa != sb { return sa > sb }
+                let ia = volumes[a.id]?.countOfIssues ?? 0, ib = volumes[b.id]?.countOfIssues ?? 0
+                if ia != ib { return ia > ib }
+            case .oldest, .newest:
+                if let ya = year(a), let yb = year(b), ya != yb { return order == .oldest ? ya < yb : ya > yb }
+            }
+            return a.id < b.id
+        }
+    }
+
+    /// Las que faltan revisar, en el orden en que conviene pedirlas: las del personaje y las más viejas en Comic Vine primero.
+    private var unchecked: [CVRef] {
+        (detail?.volumeCredits ?? []).filter { !checked.contains($0.id) }
+            .sorted { a, b in
+                let sa = nameScore(a), sb = nameScore(b)
+                return sa != sb ? sa > sb : a.id < b.id
+            }
     }
 
     private var visible: [CVRef] { Array(works.prefix(shown)) }
@@ -385,12 +449,22 @@ struct CharacterView: View {
     @ViewBuilder
     private func worksSection(_ d: CVCharacterDetail) -> some View {
         let total = d.volumeCredits?.count ?? 0
+        let list = works
         SectionTitle("Series donde aparece")
         if total == 0 {
             Text("Comic Vine no tiene series cargadas para este personaje.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.ink2)
         } else {
+            Picker("Orden", selection: $order) {
+                ForEach(WorksOrder.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.bottom, 10)
+            Toggle("Ver también ediciones de otros países", isOn: $allEditions)
+                .font(.subheadline)
+                .tint(Theme.magenta)
+                .padding(.bottom, 10)
             if total > 12 {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.ink2)
@@ -404,25 +478,29 @@ struct CharacterView: View {
                 .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
                 .padding(.bottom, 14)
             }
-            if works.isEmpty {
-                Text("Ninguna serie se llama así.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.ink2)
+            if list.isEmpty {
+                if checking || checked.isEmpty {
+                    LoadingRow(text: "Buscando sus series…")
+                } else {
+                    Text(filter.isEmpty ? "No hay series de editoriales de cómics entre las revisadas." : "Ninguna serie se llama así.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink2)
+                }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: Theme.coverColumns),
                       alignment: .leading, spacing: 18) {
-                ForEach(visible, id: \.id) { ref in
+                ForEach(Array(list.prefix(shown)), id: \.id) { ref in
                     NavigationLink(value: CVRoute.series(id: ref.id, name: ref.name ?? "Serie")) {
                         WorkCard(ref: ref, volume: volumes[ref.id], roles: [])
                     }
                     .buttonStyle(CardPressStyle())
                 }
             }
-            if works.count > shown {
+            if list.count > shown {
                 Button {
                     shown += Self.pageSize
                 } label: {
-                    Text("Ver más series (\(works.count - shown) más)")
+                    Text("Ver más series (\(list.count - shown) más)")
                         .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(12)
@@ -431,6 +509,26 @@ struct CharacterView: View {
                 .buttonStyle(.plain)
                 .padding(.top, 16)
             }
+            let pending = unchecked.count
+            if checking && !list.isEmpty {
+                LoadingRow(text: "Buscando más series…").padding(.top, 12)
+            } else if pending > 0 && !allEditions {
+                Button {
+                    Task { await checkMore(Self.moreCheck) }
+                } label: {
+                    Text("Revisar \(min(pending, Self.moreCheck)) series más (faltan \(pending))")
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .padding(12)
+                        .detailButtonBackground(.secondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 12)
+            }
+            Text("Comic Vine junta todas las ediciones del mundo. De entrada se ven solo las de editoriales de cómics (Marvel, DC, Image…), con las del personaje primero.")
+                .font(.caption)
+                .foregroundStyle(Theme.ink2)
+                .padding(.top, 10)
         }
     }
 
@@ -446,15 +544,34 @@ struct CharacterView: View {
         loading = false
     }
 
-    /// Año, editorial y tapa de las series que se ven (una consulta por tanda).
+    /// Año, editorial y tapa de las series que se ven con "otros países" prendido (una consulta por tanda).
     private func loadVolumes() async {
-        guard detail != nil else { return }
+        guard detail != nil, allEditions else { return }
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
-        let missing = visible.map(\.id).filter { volumes[$0] == nil }
+        let missing = visible.map(\.id).filter { volumes[$0] == nil && !checked.contains($0) }
         guard !missing.isEmpty else { return }
-        guard let found = try? await ComicVineKey.client.volumes(ids: Array(missing.prefix(100))) else { return }
+        let ids = Array(missing.prefix(100))
+        guard let found = try? await ComicVineKey.client.volumes(ids: ids) else { return }
+        checked.formUnion(ids)
         for volume in found { volumes[volume.id] = volume }
+    }
+
+    /// Revisa (de a 100 por consulta) las series que faltan, para saber su editorial, año y tapa.
+    private func checkMore(_ limit: Int) async {
+        guard !checking, detail != nil else { return }
+        let ids = unchecked.prefix(limit).map(\.id)
+        guard !ids.isEmpty else { return }
+        checking = true
+        defer { checking = false }
+        var start = 0
+        while start < ids.count {
+            let chunk = Array(ids[start..<min(start + 100, ids.count)])
+            start += 100
+            guard let found = try? await ComicVineKey.client.volumes(ids: chunk) else { break }
+            checked.formUnion(chunk)
+            for volume in found { volumes[volume.id] = volume }
+        }
     }
 }
 
