@@ -73,7 +73,8 @@ jobs:
           TAG="v${VERSION}.${{ github.run_number }}"
           # Novedades: la primera parte del historial que empieza con un número de versión (la app las muestra en el aviso).
           NOV=$(awk '/^## /{ if (n) exit; if ($2 ~ /^[0-9]/) n=1; next } n' CHANGELOG.md)
-          printf '%s\n\n## Novedades\n%s\n' "Archivo para instalar con LiveContainer. Rama: ${{ github.ref_name }}. Descargá ComicUnlimited.ipa desde Safari y abrilo con LiveContainer." "$NOV" > "$RUNNER_TEMP/notas.md"
+          CAMBIOS=$(.github/scripts/cambios.sh v)
+          printf '%s\n\n## Cambios en esta compilación\n%s\n\n## Novedades\n%s\n' "Archivo para instalar con LiveContainer. Rama: ${{ github.ref_name }}. Descargá ComicUnlimited.ipa desde Safari y abrilo con LiveContainer." "$CAMBIOS" "$NOV" > "$RUNNER_TEMP/notas.md"
           gh release create "$TAG" ComicUnlimited.ipa \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
@@ -99,7 +100,8 @@ jobs:
           AV=$(gh api "repos/$REPO/releases/tags/$APK_TAG" --jq .name | sed -n 's/.*Android \([0-9.]*\) .*/\1/p')
           # Novedades: la primera parte del historial que empieza con un número de versión (la app las muestra en el aviso).
           NOV=$(awk '/^## /{ if (n) exit; if ($2 ~ /^[0-9]/) n=1; next } n' CHANGELOG.md)
-          printf '%s\n\n## Novedades\n%s\n' "iPhone: descargá ComicUnlimited.ipa desde Safari y abrilo con LiveContainer. Android: descargá ComicUnlimited.apk desde el teléfono Android y tocalo para instalar. Rama: ${{ github.ref_name }}." "$NOV" > "$RUNNER_TEMP/notas.md"
+          CAMBIOS=$(.github/scripts/cambios.sh v)
+          printf '%s\n\n## Cambios en esta compilación\n%s\n\n## Novedades\n%s\n' "iPhone: descargá ComicUnlimited.ipa desde Safari y abrilo con LiveContainer. Android: descargá ComicUnlimited.apk desde el teléfono Android y tocalo para instalar. Rama: ${{ github.ref_name }}." "$CAMBIOS" "$NOV" > "$RUNNER_TEMP/notas.md"
           gh release edit "$TAG" --repo "$REPO" \
             --title "Cómic Unlimited ${VERSION} · Android ${AV} (compilación ${{ github.run_number }})" \
             --notes-file "$RUNNER_TEMP/notas.md"
