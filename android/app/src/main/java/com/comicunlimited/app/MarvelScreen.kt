@@ -890,6 +890,9 @@ private fun MarvelTopBar(
             // Marcador: guarda una captura de esta página para sumarla a tu comentario (MarvelBookmarks.kt).
             ReaderRoundButton(Icons.Filled.BookmarkBorder, "Guardar esta página", onBookmark)
             Spacer(Modifier.width(6.dp))
+            // Smart Panel de Marvel: leer viñeta por viñeta.
+            ReaderRoundButton(Icons.Filled.GridView, "Viñeta por viñeta (Smart Panel)") { model.toggleSmartPanel() }
+            Spacer(Modifier.width(6.dp))
             ReaderRoundButton(if (rotationLocked) Icons.Filled.ScreenLockRotation else Icons.Filled.ScreenRotation,
                               if (rotationLocked) "Destrabar el giro" else "Trabar el giro", onRotation)
             Spacer(Modifier.width(6.dp))
@@ -916,8 +919,6 @@ private fun MarvelTopBar(
                     )
                 if (reading) {
                     item("Páginas guardadas ($marksCount)", action = onMarks)
-                    // Smart Panel de Marvel (su viñeta por viñeta) y zoom.
-                    item("Viñeta por viñeta (Smart Panel)") { model.toggleSmartPanel() }
                     item("Zoom") { model.toggleZoom() }
                     item("Modo nocturno", ReaderPrefs.night) { ReaderPrefs.changeNight(!ReaderPrefs.night) }
                     item("Hora y batería", ReaderPrefs.clock) { ReaderPrefs.changeClock(!ReaderPrefs.clock) }

@@ -910,19 +910,23 @@ struct MarvelWebScreen: View {
     }
 
     /// En el lector: casi igual a la barra de nuestro lector (LocalReader.swift): ✕, título, marcador,
-    /// candado de giro, páginas guardadas y ⚙︎ con el resto de las opciones.
+    /// Smart Panel, candado de giro, páginas guardadas y ⚙︎ con el resto de las opciones.
     private var readerBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button { dismiss() } label: { readerIcon("xmark") }
                 .accessibilityLabel("Cerrar lector")
             Text(query.title)
                 .font(.system(size: 15, weight: .bold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
             if model.loading { ProgressView().tint(.white) }
             // Marcador: guarda una captura de esta página para sumarla a tu comentario (MarvelBookmarks.swift).
             Button { saveBookmark() } label: { readerIcon("bookmark") }
                 .accessibilityLabel("Guardar esta página")
+            // Smart Panel de Marvel: leer viñeta por viñeta.
+            Button { model.toggleSmartPanel() } label: { readerIcon("rectangle.split.2x2") }
+                .accessibilityLabel("Viñeta por viñeta (Smart Panel)")
             Button {
                 rotationLocked.toggle()
                 AppOrientation.lockRotation(rotationLocked)
@@ -978,10 +982,6 @@ struct MarvelWebScreen: View {
     @ViewBuilder
     private var menuItems: some View {
         if reading {
-            // Smart Panel de Marvel (su viñeta por viñeta) y zoom.
-            Button { model.toggleSmartPanel() } label: {
-                Label("Viñeta por viñeta (Smart Panel)", systemImage: "rectangle.split.2x2")
-            }
             Button { model.toggleZoom() } label: { Label("Zoom", systemImage: "plus.magnifyingglass") }
             Toggle(isOn: $night) { Label("Modo nocturno", systemImage: "moon") }
             Toggle(isOn: $showClock) { Label("Hora y batería", systemImage: "clock") }
