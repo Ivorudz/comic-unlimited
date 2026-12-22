@@ -1103,33 +1103,47 @@ struct MedalsScreen: View {
     }
 }
 
-/// Cada medalla con sus propios colores (dos tonos para el degradado).
+/// Cada medalla con sus propios colores (claro → oscuro, para la gema) y su nivel de dificultad (1 a 6).
 extension Medal {
     var colors: [Color] {
         let pair: (UInt32, UInt32)
         switch id {
-        case "leidos-1": pair = (0x60A5FA, 0x22D3EE)
-        case "leidos-10": pair = (0x3B82F6, 0x06B6D4)
-        case "leidos-50": pair = (0x2563EB, 0x7C3AED)
-        case "leidos-100": pair = (0x7C3AED, 0xEC4899)
-        case "leidos-250": pair = (0xF59E0B, 0xEF4444)
-        case "leidos-500": pair = (0xFACC15, 0xF97316)
+        case "leidos-1": pair = (0x93C5FD, 0x3B82F6)
+        case "leidos-10": pair = (0x60A5FA, 0x1D4ED8)
+        case "leidos-50": pair = (0xA5B4FC, 0x6D28D9)
+        case "leidos-100": pair = (0xD8B4FE, 0x9333EA)
+        case "leidos-250": pair = (0xF9A8D4, 0xDB2777)
+        case "leidos-500": pair = (0xFDE68A, 0xF59E0B)
         case "racha-3": pair = (0xFDBA74, 0xF97316)
-        case "racha-7": pair = (0xFB923C, 0xEF4444)
-        case "racha-30": pair = (0xF43F5E, 0xB91C1C)
-        case "maraton": pair = (0x4ADE80, 0x0D9488)
-        case "noche": pair = (0x6366F1, 0x8B5CF6)
-        case "manana": pair = (0xFDE047, 0xFB923C)
-        case "serie": pair = (0x2DD4BF, 0x0EA5E9)
-        case "comentarista": pair = (0xF472B6, 0xDB2777)
-        case "critico": pair = (0xFCD34D, 0xF59E0B)
-        case "explorador": pair = (0x38BDF8, 0x10B981)
-        case "meta": pair = (0xF87171, 0xEC4899)
-        case "era": pair = (0xC084FC, 0x6366F1)
-        case "ruta": pair = (0xFB7185, 0xF97316)
-        default: pair = (0xA78BFA, 0xEC4899)
+        case "racha-7": pair = (0xFDBA74, 0xEF4444)
+        case "racha-30": pair = (0xFCA5A5, 0xDC2626)
+        case "maraton": pair = (0x86EFAC, 0x16A34A)
+        case "noche": pair = (0xA5B4FC, 0x7C3AED)
+        case "manana": pair = (0xFDE68A, 0xF97316)
+        case "serie": pair = (0x5EEAD4, 0x0D9488)
+        case "comentarista": pair = (0xF9A8D4, 0xDB2777)
+        case "critico": pair = (0xFDE68A, 0xF59E0B)
+        case "explorador": pair = (0x6EE7B7, 0x059669)
+        case "meta": pair = (0xFCA5A5, 0xE11D48)
+        case "era": pair = (0xC4B5FD, 0x7C3AED)
+        case "ruta": pair = (0xFDBA74, 0xEA580C)
+        default: pair = (0xC4B5FD, 0xDB2777)
         }
         return [Color(hex: pair.0), Color(hex: pair.1)]
+    }
+
+    /// 1 = gema sola, 2 = marco de bronce, 3 = plata, 4 = oro con gema doble,
+    /// 5 = gema estrella en oro con rayos, 6 = diamante arcoíris en platino con corona.
+    var tier: Int {
+        switch id {
+        case "leidos-1": return 1
+        case "leidos-10", "racha-3", "noche", "manana": return 2
+        case "leidos-50", "racha-7", "maraton", "serie", "comentarista", "critico", "explorador": return 3
+        case "leidos-100", "meta", "era": return 4
+        case "leidos-250", "racha-30": return 5
+        case "leidos-500", "ruta": return 6
+        default: return 3
+        }
     }
 }
 
@@ -1139,7 +1153,7 @@ struct MedalCard: View {
     var body: some View {
         let colors = medal.colors
         VStack(spacing: 8) {
-            MedalBadge(medal: medal, size: 62)
+            MedalBadge(medal: medal, size: 84)
                 .padding(.top, 4)
             Text(medal.title)
                 .font(.subheadline.weight(.bold))
@@ -1185,38 +1199,214 @@ struct MedalCard: View {
     }
 }
 
-/// El círculo de la medalla: ganada = degradado con sus colores, aro claro y brillo; si falta = gris con un aro punteado de su color.
+/// La medalla: una joya tallada que mejora con su nivel (`Medal.tier`). Sin ganar: gris, con marco y remaches.
 struct MedalBadge: View {
     let medal: Medal
-    var size: CGFloat = 62
+    var size: CGFloat = 84
 
     var body: some View {
+        let tier = medal.earned ? medal.tier : 0
         let colors = medal.colors
-        ZStack {
-            if medal.earned {
-                Circle()
-                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .shadow(color: colors[1].opacity(0.55), radius: 8, y: 3)
-                // Brillo arriba, como metal pulido.
-                Circle()
-                    .fill(LinearGradient(colors: [.white.opacity(0.45), .clear], startPoint: .top, endPoint: .center))
-                    .padding(3)
-                Circle().strokeBorder(.white.opacity(0.7), lineWidth: 2).padding(4)
-                Image(systemName: medal.icon)
-                    .font(.system(size: size * 0.4, weight: .bold))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-            } else {
-                Circle().fill(Theme.line.opacity(0.5))
-                Circle()
-                    .strokeBorder(colors[0].opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
-                Image(systemName: medal.icon)
-                    .font(.system(size: size * 0.4, weight: .bold))
-                    .foregroundStyle(Theme.ink2.opacity(0.7))
-            }
+        Canvas { context, canvas in
+            let scale = canvas.width / MedalArt.width
+            context.translateBy(x: canvas.width / 2, y: canvas.height / 2)
+            context.scaleBy(x: scale, y: scale)
+            MedalArt.draw(in: &context, tier: tier, light: colors[0], dark: colors[1])
         }
-        .frame(width: size, height: size)
+        .frame(width: size, height: size * MedalArt.height / MedalArt.width)
+        .overlay {
+            Image(systemName: medal.icon)
+                .font(.system(size: size * (tier == 5 ? 0.15 : 0.2), weight: .bold))
+                .foregroundStyle(tier == 6 ? colors[1] : (medal.earned ? Color.white : Color(hex: 0xA3A8B5)))
+                .shadow(color: .black.opacity(tier == 6 || !medal.earned ? 0 : 0.35), radius: 1.5, y: 1)
+        }
         .accessibilityHidden(true)
+    }
+}
+
+/// El dibujo de las medallas (coordenadas de -80 a 80 de ancho y -84 a 84 de alto, centro en 0,0).
+enum MedalArt {
+    static let width: CGFloat = 160
+    static let height: CGFloat = 168
+
+    private static let bronze = [Color(hex: 0xF6D2B0), Color(hex: 0xB0703C), Color(hex: 0x6E3F1C)]
+    private static let silver = [Color(hex: 0xFFFFFF), Color(hex: 0xC3CAD6), Color(hex: 0x6B7584)]
+    private static let gold = [Color(hex: 0xFFF4C2), Color(hex: 0xF2B705), Color(hex: 0x9A6A00)]
+    private static let platinum = [Color(hex: 0xFFFFFF), Color(hex: 0xDDE4EE), Color(hex: 0x7D8797)]
+    private static let grayMetal = [Color(hex: 0x9AA0AD), Color(hex: 0x5B606C), Color(hex: 0x3A3E48)]
+    private static let grayGem = (Color(hex: 0x7A7F8E), Color(hex: 0x3F4350))
+
+    static func draw(in context: inout GraphicsContext, tier: Int, light a: Color, dark b: Color) {
+        switch tier {
+        case 0:  // sin ganar
+            frame(&context, grayMetal, radius: 50, rivets: true)
+            jewel(&context, grayGem.0, grayGem.1, radius: 42, bright: false)
+        case 1:
+            glow(&context, b, radius: 48)
+            jewel(&context, a, b, radius: 44)
+            sparkle(&context, CGPoint(x: 30, y: -34), 6)
+        case 2:
+            glow(&context, b, radius: 50)
+            frame(&context, bronze, radius: 50, rivets: false)
+            jewel(&context, a, b, radius: 42)
+            sparkle(&context, CGPoint(x: 30, y: -34), 6)
+        case 3:
+            glow(&context, b, radius: 52)
+            frame(&context, silver, radius: 50, rivets: true)
+            jewel(&context, a, b, radius: 42)
+            sparkle(&context, CGPoint(x: 30, y: -34), 6)
+            sparkle(&context, CGPoint(x: -36, y: 30), 4)
+        case 4:  // gema dentro de otra gema, en oro
+            glow(&context, b, radius: 60)
+            frame(&context, gold, radius: 52, rivets: true)
+            jewel(&context, a, b, radius: 44)
+            jewel(&context, b, a, radius: 24)
+            sparkle(&context, CGPoint(x: 32, y: -36), 6)
+            sparkle(&context, CGPoint(x: -38, y: 30), 4)
+        case 5:  // gema en forma de estrella, engarzada en oro, con rayos
+            rays(&context, b, count: 12, radius: 74, spread: 5)
+            glow(&context, b, radius: 60)
+            let outer = (0..<12).map { point(-90 + Double($0) * 30, $0 % 2 == 0 ? 66 : 46) }
+            context.fill(polygon(outer), with: metal(gold, 66))
+            context.stroke(polygon(outer), with: .color(gold[2]), style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
+            let inner = (0..<12).map { point(-90 + Double($0) * 30, $0 % 2 == 0 ? 56 : 40) }
+            context.fill(polygon(inner), with: .linearGradient(Gradient(colors: [a, b]), startPoint: CGPoint(x: -56, y: -56), endPoint: CGPoint(x: 56, y: 56)))
+            let shades = [0.35, 0.2, 0.05, -0.1, -0.2, -0.25, -0.2, -0.1, 0.05, 0.2, 0.3, 0.4]
+            for k in 0..<12 {
+                context.fill(polygon([.zero, inner[k], inner[(k + 1) % 12]]), with: .color(shade(shades[k])))
+            }
+            context.stroke(polygon(inner), with: .color(.white), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
+            jewel(&context, a, b, radius: 22)
+            sparkle(&context, CGPoint(x: 36, y: -40), 6)
+            sparkle(&context, CGPoint(x: -42, y: 34), 4)
+        default:  // 6: diamante arcoíris en platino con corona
+            rays(&context, .white, count: 16, radius: 80, spread: 3)
+            context.fill(Path(ellipseIn: CGRect(x: -66, y: -66, width: 132, height: 132)),
+                         with: .radialGradient(Gradient(stops: [.init(color: Color(hex: 0xC7F9FF).opacity(0.9), location: 0.4),
+                                                                .init(color: Color(hex: 0xF0ABFC).opacity(0.4), location: 0.7),
+                                                                .init(color: Color(hex: 0xF0ABFC).opacity(0), location: 1)]),
+                                               center: .zero, startRadius: 0, endRadius: 66))
+            frame(&context, platinum, radius: 54, rivets: true)
+            let v = hexagon(45), t = hexagon(23)
+            let rainbow = [0xFFE4F3, 0xC7F9FF, 0xFFF6C2, 0xD9CCFF, 0xC9FFE0, 0xFFD6E0].map { Color(hex: UInt32($0)) }
+            context.fill(polygon(v), with: .linearGradient(Gradient(colors: rainbow), startPoint: CGPoint(x: -45, y: -45), endPoint: CGPoint(x: 45, y: 45)))
+            let tints = [0xFBCFE8, 0xBAE6FD, 0xFEF08A, 0xDDD6FE, 0xBBF7D0, 0xFECACA].map { Color(hex: UInt32($0)) }
+            for k in 0..<6 {
+                context.fill(polygon([v[k], v[(k + 1) % 6], t[(k + 1) % 6], t[k]]), with: .color(tints[k].opacity(0.55)))
+                context.fill(polygon([v[k], t[(k + 1) % 6], t[k]]), with: .color(.white.opacity(0.35)))
+            }
+            context.fill(polygon(t), with: .color(.white.opacity(0.85)))
+            context.stroke(polygon(v), with: .color(.white), lineWidth: 1.8)
+            crown(&context, platinum, a, b, y: -66, scale: 1.3)
+            sparkle(&context, CGPoint(x: 36, y: -38), 7)
+            sparkle(&context, CGPoint(x: -40, y: 30), 5)
+            sparkle(&context, CGPoint(x: 42, y: 26), 3.5)
+        }
+    }
+
+    // MARK: Piezas
+
+    static func point(_ degrees: Double, _ radius: Double, _ center: CGPoint = .zero) -> CGPoint {
+        CGPoint(x: center.x + radius * cos(degrees * .pi / 180), y: center.y + radius * sin(degrees * .pi / 180))
+    }
+
+    static func hexagon(_ radius: Double, _ center: CGPoint = .zero) -> [CGPoint] {
+        (0..<6).map { point(-90 + 60 * Double($0), radius, center) }
+    }
+
+    static func polygon(_ points: [CGPoint]) -> Path {
+        var path = Path()
+        path.addLines(points)
+        path.closeSubpath()
+        return path
+    }
+
+    /// Luz (positivo, blanco) o sombra (negativo, azul muy oscuro) de una cara de la gema.
+    private static func shade(_ value: Double) -> Color {
+        value > 0 ? .white.opacity(value) : Color(red: 0, green: 0, blue: 0.12).opacity(-value)
+    }
+
+    private static func metal(_ tones: [Color], _ radius: Double) -> GraphicsContext.Shading {
+        .linearGradient(Gradient(stops: [.init(color: tones[0], location: 0), .init(color: tones[1], location: 0.5), .init(color: tones[2], location: 1)]),
+                        startPoint: CGPoint(x: -radius, y: -radius), endPoint: CGPoint(x: radius, y: radius))
+    }
+
+    /// Gema hexagonal tallada como un diamante: caras con luz y sombra, mesa en el centro y borde claro.
+    static func jewel(_ context: inout GraphicsContext, _ a: Color, _ b: Color, radius r: Double,
+                      center c: CGPoint = .zero, bright: Bool = true) {
+        let v = hexagon(r, c), t = hexagon(r * 0.52, c)
+        let m = (0..<6).map { k in
+            CGPoint(x: c.x + ((v[k].x - c.x) + (v[(k + 1) % 6].x - c.x)) / 2 * 0.78,
+                    y: c.y + ((v[k].y - c.y) + (v[(k + 1) % 6].y - c.y)) / 2 * 0.78)
+        }
+        let fill = GraphicsContext.Shading.radialGradient(Gradient(colors: [a, b]), center: CGPoint(x: c.x - r * 0.2, y: c.y - r * 0.3),
+                                                          startRadius: 0, endRadius: r * 1.3)
+        context.fill(polygon(v), with: fill)
+        let light = [0.42, 0.22, 0.0, -0.25, -0.12, 0.3]
+        for k in 0..<6 {
+            let n = (k + 1) % 6
+            context.fill(polygon([v[k], m[k], t[k]]), with: .color(shade(light[k])))
+            context.fill(polygon([m[k], v[n], t[n]]), with: .color(shade(light[k] - 0.08)))
+            context.fill(polygon([t[k], m[k], t[n]]), with: .color(shade(light[k] + 0.1)))
+        }
+        var table = context
+        table.opacity = 0.85
+        table.fill(polygon(t), with: fill)
+        context.fill(polygon([t[5], t[0], t[1], c]), with: .color(.white.opacity(0.28)))
+        context.stroke(polygon(v), with: .color(.white.opacity(bright ? 0.9 : 0.3)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
+    }
+
+    /// Marco hexagonal de metal (bronce, plata, oro, platino), con remaches en las puntas.
+    private static func frame(_ context: inout GraphicsContext, _ tones: [Color], radius r: Double, rivets: Bool) {
+        context.fill(polygon(hexagon(r)), with: metal(tones, r))
+        context.stroke(polygon(hexagon(r)), with: .color(tones[2]), style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
+        context.stroke(polygon(hexagon(r - 4)), with: .color(.white.opacity(0.55)), lineWidth: 1)
+        context.fill(polygon(hexagon(r - 7)), with: .color(tones[2].opacity(0.7)))
+        guard rivets else { return }
+        for k in 0..<6 {
+            let p = point(-90 + 60 * Double(k), r - 5)
+            let dot = Path(ellipseIn: CGRect(x: p.x - 3.6, y: p.y - 3.6, width: 7.2, height: 7.2))
+            context.fill(dot, with: metal(tones, r))
+            context.stroke(dot, with: .color(tones[2]), lineWidth: 0.8)
+        }
+    }
+
+    private static func glow(_ context: inout GraphicsContext, _ color: Color, radius r: Double) {
+        context.fill(Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)),
+                     with: .radialGradient(Gradient(stops: [.init(color: color.opacity(0.75), location: 0.45),
+                                                            .init(color: color.opacity(0), location: 1)]),
+                                           center: .zero, startRadius: 0, endRadius: r))
+    }
+
+    private static func rays(_ context: inout GraphicsContext, _ color: Color, count: Int, radius r: Double, spread: Double) {
+        let shading = GraphicsContext.Shading.radialGradient(Gradient(colors: [color.opacity(0.85), color.opacity(0)]),
+                                                             center: .zero, startRadius: 0, endRadius: r)
+        for k in 0..<count {
+            let angle = Double(k) * 360 / Double(count)
+            context.fill(polygon([.zero, point(angle - spread, r), point(angle + spread, r)]), with: shading)
+        }
+    }
+
+    /// Destello de cuatro puntas.
+    private static func sparkle(_ context: inout GraphicsContext, _ center: CGPoint, _ size: Double) {
+        let points = (0..<8).map { k in point(Double(k) * 45, k % 2 == 0 ? size : size * 0.32, center) }
+        context.fill(polygon(points), with: .color(.white))
+    }
+
+    /// Corona de metal con una gemita arriba.
+    private static func crown(_ context: inout GraphicsContext, _ tones: [Color], _ a: Color, _ b: Color, y: Double, scale: Double) {
+        var c = context
+        c.translateBy(x: 0, y: y)
+        c.scaleBy(x: scale, y: scale)
+        let shape = polygon([CGPoint(x: -16, y: 8), CGPoint(x: -12, y: -8), CGPoint(x: -5, y: 1), CGPoint(x: 0, y: -12),
+                             CGPoint(x: 5, y: 1), CGPoint(x: 12, y: -8), CGPoint(x: 16, y: 8)])
+        c.fill(shape, with: metal(tones, 16))
+        c.stroke(shape, with: .color(tones[2]), style: StrokeStyle(lineWidth: 1.2, lineJoin: .round))
+        let band = Path(roundedRect: CGRect(x: -16, y: 6, width: 32, height: 5), cornerRadius: 1.5)
+        c.fill(band, with: metal(tones, 16))
+        c.stroke(band, with: .color(tones[2]), lineWidth: 1)
+        for x in [-12.0, 12.0] { c.fill(Path(ellipseIn: CGRect(x: x - 1.8, y: -9.8, width: 3.6, height: 3.6)), with: .color(.white)) }
+        jewel(&c, a, b, radius: 4.2, center: CGPoint(x: 0, y: -12))
     }
 }
 

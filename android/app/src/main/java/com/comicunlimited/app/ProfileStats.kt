@@ -67,6 +67,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -805,32 +810,45 @@ fun MedalsScreen() {
     }
 }
 
-/** Cada medalla con sus propios colores (dos tonos para el degradado), los mismos que en el iPhone. */
+/** Cada medalla con sus propios colores (claro → oscuro, para la gema), los mismos que en el iPhone. */
 val Medal.colors: List<Color>
     get() {
         val pair = when (id) {
-            "leidos-1" -> 0xFF60A5FA to 0xFF22D3EE
-            "leidos-10" -> 0xFF3B82F6 to 0xFF06B6D4
-            "leidos-50" -> 0xFF2563EB to 0xFF7C3AED
-            "leidos-100" -> 0xFF7C3AED to 0xFFEC4899
-            "leidos-250" -> 0xFFF59E0B to 0xFFEF4444
-            "leidos-500" -> 0xFFFACC15 to 0xFFF97316
+            "leidos-1" -> 0xFF93C5FD to 0xFF3B82F6
+            "leidos-10" -> 0xFF60A5FA to 0xFF1D4ED8
+            "leidos-50" -> 0xFFA5B4FC to 0xFF6D28D9
+            "leidos-100" -> 0xFFD8B4FE to 0xFF9333EA
+            "leidos-250" -> 0xFFF9A8D4 to 0xFFDB2777
+            "leidos-500" -> 0xFFFDE68A to 0xFFF59E0B
             "racha-3" -> 0xFFFDBA74 to 0xFFF97316
-            "racha-7" -> 0xFFFB923C to 0xFFEF4444
-            "racha-30" -> 0xFFF43F5E to 0xFFB91C1C
-            "maraton" -> 0xFF4ADE80 to 0xFF0D9488
-            "noche" -> 0xFF6366F1 to 0xFF8B5CF6
-            "manana" -> 0xFFFDE047 to 0xFFFB923C
-            "serie" -> 0xFF2DD4BF to 0xFF0EA5E9
-            "comentarista" -> 0xFFF472B6 to 0xFFDB2777
-            "critico" -> 0xFFFCD34D to 0xFFF59E0B
-            "explorador" -> 0xFF38BDF8 to 0xFF10B981
-            "meta" -> 0xFFF87171 to 0xFFEC4899
-            "era" -> 0xFFC084FC to 0xFF6366F1
-            "ruta" -> 0xFFFB7185 to 0xFFF97316
-            else -> 0xFFA78BFA to 0xFFEC4899
+            "racha-7" -> 0xFFFDBA74 to 0xFFEF4444
+            "racha-30" -> 0xFFFCA5A5 to 0xFFDC2626
+            "maraton" -> 0xFF86EFAC to 0xFF16A34A
+            "noche" -> 0xFFA5B4FC to 0xFF7C3AED
+            "manana" -> 0xFFFDE68A to 0xFFF97316
+            "serie" -> 0xFF5EEAD4 to 0xFF0D9488
+            "comentarista" -> 0xFFF9A8D4 to 0xFFDB2777
+            "critico" -> 0xFFFDE68A to 0xFFF59E0B
+            "explorador" -> 0xFF6EE7B7 to 0xFF059669
+            "meta" -> 0xFFFCA5A5 to 0xFFE11D48
+            "era" -> 0xFFC4B5FD to 0xFF7C3AED
+            "ruta" -> 0xFFFDBA74 to 0xFFEA580C
+            else -> 0xFFC4B5FD to 0xFFDB2777
         }
         return listOf(Color(pair.first), Color(pair.second))
+    }
+
+/** 1 = gema sola, 2 = marco de bronce, 3 = plata, 4 = oro con gema doble, 5 = gema estrella en oro con rayos,
+ *  6 = diamante arcoíris en platino con corona (igual que en el iPhone). */
+val Medal.tier: Int
+    get() = when (id) {
+        "leidos-1" -> 1
+        "leidos-10", "racha-3", "noche", "manana" -> 2
+        "leidos-50", "racha-7", "maraton", "serie", "comentarista", "critico", "explorador" -> 3
+        "leidos-100", "meta", "era" -> 4
+        "leidos-250", "racha-30" -> 5
+        "leidos-500", "ruta" -> 6
+        else -> 3
     }
 
 @Composable
@@ -844,7 +862,7 @@ private fun MedalCard(medal: Medal, modifier: Modifier) {
     Column(modifier.heightIn(min = 180.dp).clip(shape).background(cardColor()).then(tinted).padding(12.dp)
                .semantics(mergeDescendants = true) {},
            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        MedalBadge(medal, 62.dp)
+        MedalBadge(medal, 84.dp)
         Text(medal.title, color = if (medal.earned) AppColors.ink else AppColors.ink2, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Text(medal.detail, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         medal.progress?.let { Text(it, color = colors[1], style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
@@ -859,33 +877,147 @@ private fun MedalCard(medal: Medal, modifier: Modifier) {
     }
 }
 
-/** El círculo de la medalla: ganada = degradado con sus colores, aro claro y brillo; si falta = gris con un aro punteado de su color. */
+/** La medalla: una joya tallada que mejora con su nivel ([Medal.tier]). Sin ganar: gris, con marco y remaches. */
 @Composable
 fun MedalBadge(medal: Medal, size: androidx.compose.ui.unit.Dp) {
+    val tier = if (medal.earned) medal.tier else 0
     val colors = medal.colors
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        if (medal.earned) {
-            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-                val r = this.size.minDimension / 2
-                drawCircle(Brush.radialGradient(listOf(colors[1].copy(alpha = 0.45f), Color.Transparent), radius = r * 1.0f), radius = r)
-                drawCircle(Brush.linearGradient(colors, start = androidx.compose.ui.geometry.Offset.Zero,
-                                                end = androidx.compose.ui.geometry.Offset(this.size.width, this.size.height)), radius = r * 0.92f)
-                // Brillo arriba, como metal pulido.
-                drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent), startY = 0f, endY = this.size.height / 2),
-                           radius = r * 0.86f)
-                drawCircle(Color.White.copy(alpha = 0.7f), radius = r * 0.78f, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+    Box(Modifier.size(size, size * MedalArt.HEIGHT / MedalArt.WIDTH), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val k = this.size.width / MedalArt.WIDTH
+            translate(this.size.width / 2, this.size.height / 2) {
+                scale(k, k, pivot = Offset.Zero) { MedalArt.draw(this, tier, colors[0], colors[1]) }
             }
-            Icon(medal.icon, null, tint = Color.White, modifier = Modifier.size(size * 0.42f))
-        } else {
-            val ring = colors[0].copy(alpha = 0.6f)
-            val fill = AppColors.line.copy(alpha = 0.5f)
-            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-                val r = this.size.minDimension / 2
-                drawCircle(fill, radius = r)
-                drawCircle(ring, radius = r - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = 2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
+        }
+        Icon(medal.icon, null,
+             tint = when { tier == 6 -> colors[1]; medal.earned -> Color.White; else -> Color(0xFFA3A8B5) },
+             modifier = Modifier.size(size * (if (tier == 5) 0.17f else 0.23f)))
+    }
+}
+
+/** El dibujo de las medallas (como `MedalArt` del iPhone): de -80 a 80 de ancho y -84 a 84 de alto, centro en 0,0. */
+object MedalArt {
+    const val WIDTH = 160f
+    const val HEIGHT = 168f
+    private val BRONZE = listOf(Color(0xFFF6D2B0), Color(0xFFB0703C), Color(0xFF6E3F1C))
+    private val SILVER = listOf(Color(0xFFFFFFFF), Color(0xFFC3CAD6), Color(0xFF6B7584))
+    private val GOLD = listOf(Color(0xFFFFF4C2), Color(0xFFF2B705), Color(0xFF9A6A00))
+    private val PLATINUM = listOf(Color(0xFFFFFFFF), Color(0xFFDDE4EE), Color(0xFF7D8797))
+    private val GRAY_METAL = listOf(Color(0xFF9AA0AD), Color(0xFF5B606C), Color(0xFF3A3E48))
+
+    fun draw(d: DrawScope, tier: Int, a: Color, b: Color) = with(d) {
+        when (tier) {
+            0 -> { frame(GRAY_METAL, 50f, true); jewel(Color(0xFF7A7F8E), Color(0xFF3F4350), 42f, bright = false) }
+            1 -> { glow(b, 48f); jewel(a, b, 44f); sparkle(Offset(30f, -34f), 6f) }
+            2 -> { glow(b, 50f); frame(BRONZE, 50f, false); jewel(a, b, 42f); sparkle(Offset(30f, -34f), 6f) }
+            3 -> { glow(b, 52f); frame(SILVER, 50f, true); jewel(a, b, 42f); sparkle(Offset(30f, -34f), 6f); sparkle(Offset(-36f, 30f), 4f) }
+            4 -> {
+                glow(b, 60f); frame(GOLD, 52f, true); jewel(a, b, 44f); jewel(b, a, 24f)
+                sparkle(Offset(32f, -36f), 6f); sparkle(Offset(-38f, 30f), 4f)
             }
-            Icon(medal.icon, null, tint = AppColors.ink2.copy(alpha = 0.7f), modifier = Modifier.size(size * 0.42f))
+            5 -> {
+                rays(b, 12, 74f, 5f); glow(b, 60f)
+                val outer = (0 until 12).map { point(-90f + it * 30f, if (it % 2 == 0) 66f else 46f) }
+                drawPath(polygon(outer), metal(GOLD, 66f))
+                drawPath(polygon(outer), GOLD[2], style = Stroke(1.3f, join = StrokeJoin.Round))
+                val inner = (0 until 12).map { point(-90f + it * 30f, if (it % 2 == 0) 56f else 40f) }
+                drawPath(polygon(inner), Brush.linearGradient(listOf(a, b), Offset(-56f, -56f), Offset(56f, 56f)))
+                val shades = listOf(.35f, .2f, .05f, -.1f, -.2f, -.25f, -.2f, -.1f, .05f, .2f, .3f, .4f)
+                for (k in 0 until 12) drawPath(polygon(listOf(Offset.Zero, inner[k], inner[(k + 1) % 12])), shade(shades[k]))
+                drawPath(polygon(inner), Color.White, style = Stroke(1.4f, join = StrokeJoin.Round))
+                jewel(a, b, 22f)
+                sparkle(Offset(36f, -40f), 6f); sparkle(Offset(-42f, 34f), 4f)
+            }
+            else -> {
+                rays(Color.White, 16, 80f, 3f)
+                drawCircle(Brush.radialGradient(0.4f to Color(0xE6C7F9FF), 0.7f to Color(0x66F0ABFC), 1f to Color(0x00F0ABFC),
+                                                center = Offset.Zero, radius = 66f), radius = 66f, center = Offset.Zero)
+                frame(PLATINUM, 54f, true)
+                val v = hexagon(45f); val t = hexagon(23f)
+                val rainbow = listOf(0xFFFFE4F3, 0xFFC7F9FF, 0xFFFFF6C2, 0xFFD9CCFF, 0xFFC9FFE0, 0xFFFFD6E0).map { Color(it) }
+                drawPath(polygon(v), Brush.linearGradient(rainbow, Offset(-45f, -45f), Offset(45f, 45f)))
+                val tints = listOf(0xFFFBCFE8, 0xFFBAE6FD, 0xFFFEF08A, 0xFFDDD6FE, 0xFFBBF7D0, 0xFFFECACA).map { Color(it) }
+                for (k in 0 until 6) {
+                    drawPath(polygon(listOf(v[k], v[(k + 1) % 6], t[(k + 1) % 6], t[k])), tints[k].copy(alpha = 0.55f))
+                    drawPath(polygon(listOf(v[k], t[(k + 1) % 6], t[k])), Color.White.copy(alpha = 0.35f))
+                }
+                drawPath(polygon(t), Color.White.copy(alpha = 0.85f))
+                drawPath(polygon(v), Color.White, style = Stroke(1.8f))
+                crown(PLATINUM, a, b, -66f, 1.3f)
+                sparkle(Offset(36f, -38f), 7f); sparkle(Offset(-40f, 30f), 5f); sparkle(Offset(42f, 26f), 3.5f)
+            }
+        }
+    }
+
+    private fun point(deg: Float, r: Float, c: Offset = Offset.Zero): Offset {
+        val rad = Math.toRadians(deg.toDouble())
+        return Offset(c.x + r * kotlin.math.cos(rad).toFloat(), c.y + r * kotlin.math.sin(rad).toFloat())
+    }
+    private fun hexagon(r: Float, c: Offset = Offset.Zero) = (0 until 6).map { point(-90f + 60f * it, r, c) }
+    private fun polygon(p: List<Offset>) = Path().apply { moveTo(p[0].x, p[0].y); p.drop(1).forEach { lineTo(it.x, it.y) }; close() }
+    private fun shade(v: Float) = if (v > 0) Color.White.copy(alpha = v) else Color(0f, 0f, 0.12f, -v)
+    private fun metal(t: List<Color>, r: Float) = Brush.linearGradient(0f to t[0], 0.5f to t[1], 1f to t[2], start = Offset(-r, -r), end = Offset(r, r))
+
+    /** Gema hexagonal tallada: caras con luz y sombra, mesa en el centro y borde claro. */
+    private fun DrawScope.jewel(a: Color, b: Color, r: Float, c: Offset = Offset.Zero, bright: Boolean = true) {
+        val v = hexagon(r, c); val t = hexagon(r * 0.52f, c)
+        val m = (0 until 6).map { k ->
+            Offset(c.x + ((v[k].x - c.x) + (v[(k + 1) % 6].x - c.x)) / 2 * 0.78f, c.y + ((v[k].y - c.y) + (v[(k + 1) % 6].y - c.y)) / 2 * 0.78f)
+        }
+        val fill = Brush.radialGradient(listOf(a, b), center = Offset(c.x - r * 0.2f, c.y - r * 0.3f), radius = r * 1.3f)
+        drawPath(polygon(v), fill)
+        val light = listOf(.42f, .22f, 0f, -.25f, -.12f, .3f)
+        for (k in 0 until 6) {
+            val n = (k + 1) % 6
+            drawPath(polygon(listOf(v[k], m[k], t[k])), shade(light[k]))
+            drawPath(polygon(listOf(m[k], v[n], t[n])), shade(light[k] - .08f))
+            drawPath(polygon(listOf(t[k], m[k], t[n])), shade(light[k] + .1f))
+        }
+        drawPath(polygon(t), fill, alpha = 0.85f)
+        drawPath(polygon(listOf(t[5], t[0], t[1], c)), Color.White.copy(alpha = 0.28f))
+        drawPath(polygon(v), Color.White.copy(alpha = if (bright) 0.9f else 0.3f), style = Stroke(1.4f, join = StrokeJoin.Round))
+    }
+
+    /** Marco hexagonal de metal, con remaches en las puntas. */
+    private fun DrawScope.frame(t: List<Color>, r: Float, rivets: Boolean) {
+        drawPath(polygon(hexagon(r)), metal(t, r))
+        drawPath(polygon(hexagon(r)), t[2], style = Stroke(1.3f, join = StrokeJoin.Round))
+        drawPath(polygon(hexagon(r - 4)), Color.White.copy(alpha = 0.55f), style = Stroke(1f))
+        drawPath(polygon(hexagon(r - 7)), t[2].copy(alpha = 0.7f))
+        if (!rivets) return
+        for (k in 0 until 6) {
+            val p = point(-90f + 60f * k, r - 5)
+            drawCircle(metal(t, r), radius = 3.6f, center = p)
+            drawCircle(t[2], radius = 3.6f, center = p, style = Stroke(0.8f))
+        }
+    }
+
+    private fun DrawScope.glow(color: Color, r: Float) =
+        drawCircle(Brush.radialGradient(0.45f to color.copy(alpha = 0.75f), 1f to color.copy(alpha = 0f), center = Offset.Zero, radius = r),
+                   radius = r, center = Offset.Zero)
+
+    private fun DrawScope.rays(color: Color, count: Int, r: Float, spread: Float) {
+        val brush = Brush.radialGradient(listOf(color.copy(alpha = 0.85f), color.copy(alpha = 0f)), center = Offset.Zero, radius = r)
+        for (k in 0 until count) {
+            val angle = k * 360f / count
+            drawPath(polygon(listOf(Offset.Zero, point(angle - spread, r), point(angle + spread, r))), brush)
+        }
+    }
+
+    private fun DrawScope.sparkle(c: Offset, s: Float) =
+        drawPath(polygon((0 until 8).map { point(it * 45f, if (it % 2 == 0) s else s * 0.32f, c) }), Color.White)
+
+    /** Corona de metal con una gemita arriba. */
+    private fun DrawScope.crown(t: List<Color>, a: Color, b: Color, y: Float, s: Float) {
+        translate(0f, y) {
+            scale(s, s, pivot = Offset.Zero) {
+                val shape = polygon(listOf(Offset(-16f, 8f), Offset(-12f, -8f), Offset(-5f, 1f), Offset(0f, -12f), Offset(5f, 1f), Offset(12f, -8f), Offset(16f, 8f)))
+                drawPath(shape, metal(t, 16f))
+                drawPath(shape, t[2], style = Stroke(1.2f, join = StrokeJoin.Round))
+                drawRoundRect(metal(t, 16f), Offset(-16f, 6f), androidx.compose.ui.geometry.Size(32f, 5f), androidx.compose.ui.geometry.CornerRadius(1.5f))
+                drawCircle(Color.White, 1.8f, Offset(-12f, -8f)); drawCircle(Color.White, 1.8f, Offset(12f, -8f))
+                jewel(a, b, 4.2f, Offset(0f, -12f))
+            }
         }
     }
 }
