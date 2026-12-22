@@ -8,6 +8,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## 0.58.1 y Android 0.12.1 · Comunidad sin recargar
 - **Comunidad ya no se recarga cada vez que entrás**: al volver a la pestaña (o atrás desde un comentario) sigue mostrando lo que tenía, sin quedar en blanco. Se actualiza sola por detrás si pasaron más de 3 minutos; para actualizar ya, deslizá hacia abajo (en Android, el botón de recargar).
 - **Ficha de un personaje → "Series donde aparece" corregida**: antes salían primero ediciones de otros países (Brasil, España…) en un orden sin sentido. Ahora se ven solo las series de editoriales de cómics (Marvel, DC, Image…), primero **las del propio personaje** (por ejemplo, Doctor Strange o Strange Tales) y las más largas. Arriba se puede ordenar por **Principales / Más viejas / Más nuevas**, y un interruptor muestra también las ediciones de otros países. Si el personaje tiene muchísimas series, abajo aparece "Revisar N series más".
+- **Aviso de versión nueva cada vez que abrís la app**: si la app estaba cerrada, al abrirla siempre se fija si hay una versión nueva (antes, como mucho una vez cada 6 horas). Al volver a la app desde otra, sigue siendo como mucho cada 6 horas.
 - **La barra de abajo ya no tapa lo último de cada pantalla** (iPhone, con el Estilo moderno): al bajar hasta el final queda un espacio libre arriba de la barra, en todas las pestañas y en las pantallas que se abren desde ellas. En Android ya era así.
 
 ## 0.58 y Android 0.12 · Buscador con categorías, filtros y orden

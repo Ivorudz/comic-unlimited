@@ -92,6 +92,9 @@ class MainActivity : ComponentActivity() {
             AppTheme { Root() }
         }
         handleOpen(intent)
+        // ¿Hay una versión nueva en GitHub? Siempre al abrir la app (estaba cerrada); al volver a ella,
+        // como mucho una vez cada 6 horas (onResume).
+        if (savedInstanceState == null) lifecycleScope.launch { AppUpdates.check(force = true) }
     }
 
     override fun onResume() {

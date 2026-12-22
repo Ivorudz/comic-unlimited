@@ -122,8 +122,9 @@ struct RootView: View {
             }
         }
         .task { await SocialStore.shared.checkNews() }
-        // ¿Hay una versión nueva en GitHub? (como mucho una vez cada 6 horas; AppUpdates.swift)
-        .task { await AppUpdates.shared.check() }
+        // ¿Hay una versión nueva en GitHub? Siempre al abrir la app (estaba cerrada); al volver a ella,
+        // como mucho una vez cada 6 horas (AppUpdates.swift).
+        .task { await AppUpdates.shared.check(force: true) }
         .tint(Theme.magenta)
         // Modo claro u oscuro elegido en Personalizar (Automático = el del iPhone).
         .preferredColorScheme(AppearanceSettings.shared.scheme.colorScheme)
