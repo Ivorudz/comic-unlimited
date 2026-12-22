@@ -961,6 +961,13 @@ fun FriendProfileScreen(userID: String) {
                     if (Community.isMuted(userID)) Text("🔇 Silenciado", color = AppColors.ink2, fontWeight = FontWeight.SemiBold,
                                                         style = MaterialTheme.typography.bodySmall)
                 }
+                shared?.featured?.let { medal ->
+                    Column(Modifier.width(90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        MedalBadge(medal, 56.dp)
+                        Text(medal.title, color = AppColors.ink2, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall,
+                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
                 if (profile != null && !isMe) Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Más opciones", tint = AppColors.ink2) }
                     DropdownMenu(menu, { menu = false }) {

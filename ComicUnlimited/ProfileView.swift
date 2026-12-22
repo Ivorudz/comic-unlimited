@@ -138,7 +138,14 @@ private struct ProfileHeader: View {
     let score: GuideProgress.Score?
     private var community: Community { Community.shared }
 
+    /// La medalla que elegiste mostrar (si la seguís teniendo).
+    private var featuredMedal: Medal? {
+        guard FeaturedMedal.shared.id != nil else { return nil }
+        return FeaturedMedal.shared.medal(in: Medals.all(ReadingStats.current(), route: score))
+    }
+
     var body: some View {
+        let featured = featuredMedal
         VStack(alignment: .leading, spacing: 10) {
             if community.isLoggedIn, let me = community.me {
                 NavigationLink(value: CommunityRoute.editProfile) {
@@ -153,6 +160,10 @@ private struct ProfileHeader: View {
                             }
                         }
                         Spacer(minLength: 0)
+                        if let featured {
+                            MedalBadge(medal: featured, size: 50)
+                                .accessibilityLabel("Medalla en tu perfil: \(featured.title)")
+                        }
                         Text("Editar")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(Theme.magenta)
@@ -171,6 +182,11 @@ private struct ProfileHeader: View {
                         Text("Tu perfil").font(.title3.weight(.heavy)).foregroundStyle(Theme.ink)
                         Text("Entrá a la pestaña Comunidad para tener nombre, foto y amigos.")
                             .font(.caption).foregroundStyle(Theme.ink2)
+                    }
+                    Spacer(minLength: 0)
+                    if let featured {
+                        MedalBadge(medal: featured, size: 50)
+                            .accessibilityLabel("Medalla en tu perfil: \(featured.title)")
                     }
                 }
             }

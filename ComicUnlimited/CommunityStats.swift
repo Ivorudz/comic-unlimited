@@ -28,6 +28,8 @@ struct SharedStats: Codable, Equatable {
     var medals: [String]
     var favorites: [Favorite]
     var topSeries: [Top]
+    /// La medalla que eligió mostrar en su perfil.
+    var featuredMedal: String? = nil
 }
 
 @MainActor
@@ -52,7 +54,8 @@ enum SharedStatsStore {
             favorites: ProfileFavorites.shared.items.map {
                 SharedStats.Favorite(kind: $0.kind.rawValue, id: $0.cvID, name: String($0.name.prefix(80)), image: $0.image)
             },
-            topSeries: stats.top(.series, year: year, limit: 3).map { SharedStats.Top(name: String($0.name.prefix(80)), count: $0.count) })
+            topSeries: stats.top(.series, year: year, limit: 3).map { SharedStats.Top(name: String($0.name.prefix(80)), count: $0.count) },
+            featuredMedal: FeaturedMedal.shared.id.flatMap { medals.contains($0) ? $0 : nil })
     }
 
     /// Sube tus números si cambiaron (o los borra si dejaste de compartirlos).
@@ -95,6 +98,16 @@ enum SharedStatsStore {
 }
 
 // MARK: - En el perfil de un amigo
+
+extension SharedStats {
+    /// La medalla que eligió mostrar (con su dibujo), si la tiene.
+    var featured: Medal? {
+        guard let featuredMedal, medals.contains(featuredMedal) else { return nil }
+        return Medals.all(ReadingStats(reads: [], sessions: []), route: GuideProgress.Score())
+            .first { $0.id == featuredMedal }
+            .map { Medal(id: $0.id, icon: $0.icon, title: $0.title, detail: $0.detail, earned: true) }
+    }
+}
 
 /// Su año en cómics, sus medallas (tocá una para ver cómo se gana) y sus favoritos.
 struct FriendStatsSection: View {

@@ -82,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
@@ -790,23 +791,74 @@ private fun TopList(kind: ReadingStats.TopKind, items: List<ReadingStats.Count>)
 
 // MARK: - Medallas
 
+/** La medalla que elegiste para mostrar en tu perfil (la ven tus amigos si compartís tus estadísticas). */
+object FeaturedMedal {
+    private const val KEY = "profile.featuredMedal"
+    var id by mutableStateOf<String?>(null)
+        private set
+    private var loaded = false
+
+    fun load() {
+        if (loaded) return
+        loaded = true
+        id = Settings.prefs.getString(KEY, null)
+    }
+
+    fun set(newID: String?) {
+        load()
+        id = newID
+        Settings.prefs.edit().putString(KEY, newID).apply()
+        AppFiles.scope.launch { SharedStatsStore.sync() }
+    }
+
+    /** La medalla elegida, solo si la seguís teniendo. */
+    fun medal(medals: List<Medal>): Medal? {
+        load()
+        val wanted = id ?: return null
+        return medals.firstOrNull { it.id == wanted && it.earned }
+    }
+}
+
 @Composable
 fun MedalsScreen() {
     val score = GuideProgress.total(GuideProgress.readSet())
     val medals = Medals.all(ReadingStats.current(), score)
+    FeaturedMedal.load()
+    var choosing by remember { mutableStateOf<Medal?>(null) }
     BackBar("Medallas") { Nav.pop() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("${medals.count { it.earned }} de ${medals.size} medallas", color = AppColors.ink, fontWeight = FontWeight.ExtraBold,
              style = MaterialTheme.typography.titleMedium)
+        if (medals.any { it.earned }) {
+            Text("Tocá una medalla ganada para mostrarla en tu perfil.", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+        }
         medals.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { MedalCard(it, Modifier.weight(1f)) }
+                pair.forEach { medal ->
+                    val tap = if (medal.earned) Modifier.clip(RoundedCornerShape(14.dp)).clickable { choosing = medal } else Modifier
+                    MedalCard(medal, Modifier.weight(1f).then(tap), featured = FeaturedMedal.id == medal.id)
+                }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        Text("Las medallas salen de lo que leés en la app (tus listas, tus archivos y el historial) y de las Rutas. Quedan solo en este teléfono.",
+        Text("Las medallas salen de lo que leés en la app (tus listas, tus archivos y el historial) y de las Rutas. La que elegís para tu perfil (y las demás, si compartís tus estadísticas) la ven tus amigos de la comunidad.",
              color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp, bottom = 24.dp))
+    }
+    choosing?.let { medal ->
+        val isFeatured = FeaturedMedal.id == medal.id
+        AlertDialog(
+            onDismissRequest = { choosing = null }, containerColor = AppColors.card,
+            title = { Text(medal.title, color = AppColors.ink) },
+            text = { Text("Se ve al lado de tu nombre en tu perfil, y tus amigos la ven en el tuyo.", color = AppColors.ink2) },
+            confirmButton = {
+                TextButton(onClick = { FeaturedMedal.set(if (isFeatured) null else medal.id); choosing = null }) {
+                    Text(if (isFeatured) "Sacar de mi perfil" else "Mostrar en mi perfil",
+                         color = if (isFeatured) AppColors.danger else AppColors.accent)
+                }
+            },
+            dismissButton = { TextButton(onClick = { choosing = null }) { Text("Cancelar", color = AppColors.ink2) } },
+        )
     }
 }
 
@@ -852,7 +904,7 @@ val Medal.tier: Int
     }
 
 @Composable
-private fun MedalCard(medal: Medal, modifier: Modifier) {
+private fun MedalCard(medal: Medal, modifier: Modifier, featured: Boolean = false) {
     val colors = medal.colors
     val shape = RoundedCornerShape(14.dp)
     val tinted = if (medal.earned)
@@ -868,7 +920,10 @@ private fun MedalCard(medal: Medal, modifier: Modifier) {
         medal.progress?.let { Text(it, color = colors[1], style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                                    textAlign = TextAlign.Center) }
         Spacer(Modifier.weight(1f, fill = false))
-        if (medal.earned) {
+        if (featured) {
+            Text("★ En tu perfil", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
+                 modifier = Modifier.clip(CircleShape).background(Brush.horizontalGradient(colors)).padding(horizontal = 10.dp, vertical = 3.dp))
+        } else if (medal.earned) {
             Text("Ganada", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
                  modifier = Modifier.clip(CircleShape).background(Brush.horizontalGradient(colors)).padding(horizontal = 10.dp, vertical = 3.dp))
         } else {

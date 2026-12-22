@@ -45,13 +45,22 @@ import org.json.JSONObject
 data class SharedStats(
     val year: Int, val yearReads: Int, val totalReads: Int, val yearPages: Int, val yearSeconds: Int,
     val bestStreak: Int, val goal: Int, val medals: List<String>, val favorites: List<Favorite>, val topSeries: List<Top>,
+    /** La medalla que eligió mostrar en su perfil. */
+    val featuredMedal: String? = null,
 ) {
+    /** La medalla que eligió mostrar (con su dibujo), si la tiene. */
+    val featured: Medal?
+        get() = featuredMedal?.takeIf { it in medals }?.let { id ->
+            Medals.all(ReadingStats(emptyList(), emptyList()), GuideProgress.Score()).firstOrNull { it.id == id }?.copy(earned = true)
+        }
+
     data class Favorite(val kind: String, val id: Int, val name: String, val image: String?)
     data class Top(val name: String, val count: Int)
 
     /** Mismo JSON que el iPhone (claves en orden alfabético, para saber si cambió). */
     fun toJson(): JSONObject = JSONObject()
         .put("bestStreak", bestStreak)
+        .apply { featuredMedal?.let { put("featuredMedal", it) } }
         .put("favorites", JSONArray(favorites.map { f ->
             JSONObject().put("id", f.id).apply { f.image?.let { put("image", it) } }.put("kind", f.kind).put("name", f.name)
         }))
@@ -78,7 +87,8 @@ data class SharedStats(
             }
             val medals = list("medals").let { a -> (0 until a.length()).map { a.optString(it) } }
             return SharedStats(o.optInt("year"), o.optInt("yearReads"), o.optInt("totalReads"), o.optInt("yearPages"),
-                               o.optInt("yearSeconds"), o.optInt("bestStreak"), o.optInt("goal"), medals, favorites, top)
+                               o.optInt("yearSeconds"), o.optInt("bestStreak"), o.optInt("goal"), medals, favorites, top,
+                               if (o.isNull("featuredMedal")) null else o.optString("featuredMedal").ifEmpty { null })
         }
     }
 }
@@ -103,6 +113,7 @@ object SharedStatsStore {
             medals = medals,
             favorites = ProfileFavorites.items.map { SharedStats.Favorite(it.kind.raw, it.cvID, it.name.take(80), it.image) },
             topSeries = stats.top(ReadingStats.TopKind.SERIES, year, 3).map { SharedStats.Top(it.name.take(80), it.count) },
+            featuredMedal = FeaturedMedal.let { it.load(); it.id }?.takeIf { it in medals },
         )
     }
 

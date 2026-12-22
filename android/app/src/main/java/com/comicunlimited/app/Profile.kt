@@ -174,6 +174,7 @@ private fun Shortcut(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
 @Composable
 private fun ProfileHeader(score: GuideProgress.Score) {
     val me = Community.me
+    val featured = FeaturedMedal.medal(Medals.all(ReadingStats.current(), score))
     if (Community.isLoggedIn && me != null) LaunchedEffect(me.id) { Community.loadMe(); Community.loadFriends() }
     Card {
         if (Community.isLoggedIn && me != null) {
@@ -185,6 +186,7 @@ private fun ProfileHeader(score: GuideProgress.Score) {
                     Text("@${me.username} · $n ${if (n == 1) "amigo" else "amigos"}", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                     me.bio?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, maxLines = 2) }
                 }
+                featured?.let { Box(Modifier.padding(end = 10.dp)) { MedalBadge(it, 50.dp) } }
                 Text("Editar", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
             }
         } else {
@@ -192,10 +194,11 @@ private fun ProfileHeader(score: GuideProgress.Score) {
                 Box(Modifier.size(60.dp).clip(CircleShape).background(AppColors.chip), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Person, null, tint = AppColors.ink2, modifier = Modifier.size(30.dp))
                 }
-                Column(Modifier.padding(start = 12.dp)) {
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text("Tu perfil", color = AppColors.ink, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
                     Text("Entrá a la pestaña Comunidad para tener nombre, foto y amigos.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 }
+                featured?.let { MedalBadge(it, 50.dp) }
             }
         }
         val level = GuideProgress.level(score.points)

@@ -1072,8 +1072,31 @@ struct TopList: View {
 
 // MARK: - Medallas
 
+/// La medalla que elegiste para mostrar en tu perfil (la ven tus amigos si compartís tus estadísticas).
+@MainActor @Observable
+final class FeaturedMedal {
+    static let shared = FeaturedMedal()
+    private static let key = "profile.featuredMedal"
+
+    private(set) var id: String? = UserDefaults.standard.string(forKey: key)
+
+    func set(_ newID: String?) {
+        id = newID
+        UserDefaults.standard.set(newID, forKey: Self.key)
+        Task { await SharedStatsStore.sync() }
+    }
+
+    /// La medalla elegida, solo si la seguís teniendo.
+    func medal(in medals: [Medal]) -> Medal? {
+        guard let id else { return nil }
+        return medals.first { $0.id == id && $0.earned }
+    }
+}
+
 struct MedalsScreen: View {
     private var score: ProfileRouteScore { ProfileRouteScore.shared }
+    private var featured: FeaturedMedal { FeaturedMedal.shared }
+    @State private var choosing: Medal?
 
     var body: some View {
         let medals = Medals.all(ReadingStats.current(), route: score.score)
@@ -1084,11 +1107,27 @@ struct MedalsScreen: View {
                     .font(.title3.weight(.heavy))
                     .foregroundStyle(Theme.ink)
                     .padding(.top, 12)
+                if earned > 0 {
+                    Text("Tocá una medalla ganada para mostrarla en tu perfil.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink2)
+                        .padding(.top, 4)
+                }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(medals) { medal in MedalCard(medal: medal) }
+                    ForEach(medals) { medal in
+                        if medal.earned {
+                            Button { choosing = medal } label: {
+                                MedalCard(medal: medal, featured: featured.id == medal.id)
+                            }
+                            .buttonStyle(CardPressStyle())
+                            .accessibilityHint(featured.id == medal.id ? "Está en tu perfil" : "Mostrar en tu perfil")
+                        } else {
+                            MedalCard(medal: medal)
+                        }
+                    }
                 }
                 .padding(.top, 14)
-                Text("Las medallas salen de lo que leés en la app (tus listas, tus archivos y el historial) y de las Rutas. Quedan solo en este iPhone.")
+                Text("Las medallas salen de lo que leés en la app (tus listas, tus archivos y el historial) y de las Rutas. La que elegís para tu perfil (y las demás, si compartís tus estadísticas) la ven tus amigos de la comunidad.")
                     .font(.footnote)
                     .foregroundStyle(Theme.ink2)
                     .padding(.top, 20)
@@ -1100,6 +1139,18 @@ struct MedalsScreen: View {
         .navigationTitle("Medallas")
         .navigationBarTitleDisplayMode(.inline)
         .task { await score.refresh() }
+        .confirmationDialog(choosing?.title ?? "", isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }),
+                            titleVisibility: .visible) {
+            if let medal = choosing {
+                if featured.id == medal.id {
+                    Button("Sacar de mi perfil", role: .destructive) { featured.set(nil) }
+                } else {
+                    Button("Mostrar en mi perfil") { featured.set(medal.id) }
+                }
+            }
+        } message: {
+            Text("Se ve al lado de tu nombre en tu perfil, y tus amigos la ven en el tuyo.")
+        }
     }
 }
 
@@ -1149,6 +1200,7 @@ extension Medal {
 
 struct MedalCard: View {
     let medal: Medal
+    var featured = false
 
     var body: some View {
         let colors = medal.colors
@@ -1171,7 +1223,14 @@ struct MedalCard: View {
                     .multilineTextAlignment(.center)
             }
             Spacer(minLength: 0)
-            if medal.earned {
+            if featured {
+                Label("En tu perfil", systemImage: "star.fill")
+                    .font(.caption2.weight(.heavy))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)))
+            } else if medal.earned {
                 Text("Ganada")
                     .font(.caption2.weight(.heavy))
                     .foregroundStyle(.white)
@@ -1195,7 +1254,7 @@ struct MedalCard: View {
         }
         .shadow(color: medal.earned ? colors[1].opacity(0.3) : .clear, radius: 10, y: 4)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(medal.earned ? "Ganada" : "Todavía no")
+        .accessibilityValue(featured ? "Ganada, en tu perfil" : (medal.earned ? "Ganada" : "Todavía no"))
     }
 }
 

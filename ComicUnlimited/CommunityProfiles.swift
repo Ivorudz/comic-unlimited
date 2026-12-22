@@ -142,6 +142,19 @@ struct FriendProfileView: View {
                             Text("@\(profile.username)").font(.subheadline).foregroundStyle(Theme.ink2)
                         }
                     }
+                    Spacer(minLength: 0)
+                    if let medal = shared?.featured {
+                        VStack(spacing: 2) {
+                            MedalBadge(medal: medal, size: 56)
+                            Text(medal.title)
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(Theme.ink2)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: 90)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Medalla destacada: \(medal.title)")
+                    }
                 }
                 .padding(.top, 10)
 
