@@ -5,6 +5,9 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.59.1 y Android 0.13.1 · Seguir leyendo: una tarjeta por ruta
+- **"Seguir leyendo" muestra una sola tarjeta por ruta, lista o arco**: la del cómic que va más adelante en ese orden. Por ejemplo, si en la ruta Avengers ya abriste Iron Man #84 (que va después de Spectacular Spider-Man #20), Spider-Man #20 deja de aparecer. Vale para tus archivos y para lo que leés en Marvel Comics. Los cómics de distintas rutas o listas se siguen viendo todos.
+
 ## 0.59 y Android 0.13 · Descargar los que faltan
 - **Descargar los que faltan**: en la pantalla de un **arco** (por ejemplo, Avengers Disassembled) y en cada una de **Mis listas** aparece el botón "Descargar los que faltan (N)". Busca cada número que no tenés en tus catálogos de Fuentes (por serie, número y año, para no confundir series con el mismo nombre de otra época), te muestra cuáles encontró y cuáles no, y con "Descargar los N" los baja de a uno a la Biblioteca. Podés cerrar la ventana y siguen bajando; "Cancelar los que esperan" frena los que todavía no empezaron. Tu página WordPress no entra acá: para los que no encontró, abrí su ficha → Descargar.
 - **Comunidad ya no se recarga cada vez que entrás**: al volver a la pestaña (o atrás desde un comentario) sigue mostrando lo que tenía, sin quedar en blanco. Se actualiza sola por detrás si pasaron más de 3 minutos; para actualizar ya, deslizá hacia abajo (en Android, el botón de recargar).
