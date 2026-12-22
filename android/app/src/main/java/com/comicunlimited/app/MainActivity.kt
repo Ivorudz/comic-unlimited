@@ -363,35 +363,16 @@ private fun continueItems(): List<RecentItem> {
     return oneCardPerContext(all.filter { item -> item.issueID?.let { seen.add(it) } ?: true })
 }
 
-/** Una sola tarjeta por ruta, lista o arco: la que va más adelante en ese orden (si estás en Iron Man #84
- *  de la ruta Avengers, Spider-Man #20, que va antes, no se muestra). Sin orden conocido, la más reciente.
- *  [items]: lo más reciente primero. */
+/** Una sola tarjeta por ruta, lista o arco: la del cómic que abriste último (si volvés a uno más viejo
+ *  de la ruta, la tarjeta vuelve con vos). [items]: lo más reciente primero. */
 private fun oneCardPerContext(items: List<RecentItem>): List<RecentItem> {
     fun contextOf(item: RecentItem) = when (item) {
         is RecentItem.File -> item.comic.lastContext
         is RecentItem.Marvel -> item.entry.context
     }
-    fun idsOf(item: RecentItem): Set<Int> = when (item) {
-        is RecentItem.File -> (listOfNotNull(item.comic.cvIssueID) + item.comic.contents.orEmpty().map { it.cvID }).toSet()
-        is RecentItem.Marvel -> setOf(item.entry.id)
-    }
+    // La que abriste último (la primera: van de la más reciente a la más vieja).
     val groups = items.indices.groupBy { i -> contextOf(items[i])?.takeIf { it.kind != ReadContext.Kind.SERIES }?.let { it.kind to it.id } }
-    val hidden = HashSet<Int>()
-    for ((context, indices) in groups) {
-        if (context == null || indices.size < 2) continue
-        val (kind, id) = context
-        val order: List<Int>? = when (kind) {
-            ReadContext.Kind.ROUTE -> RouteInfo.all.getOrNull(id)?.let { GuideRoutesStore.route(it.id) }?.items?.map { it.cvID }
-            ReadContext.Kind.LIST -> CustomListStore.list(id)?.items?.mapNotNull { it.cvID }
-            ReadContext.Kind.ARC -> if (ReadingOrderStore.usesOrder(id)) ReadingOrderStore.order(id)?.items?.mapNotNull { it.cvID } else null
-            ReadContext.Kind.SERIES -> null
-        }
-        if (order == null) { hidden += indices.drop(1); continue }
-        fun position(i: Int): Int { val ids = idsOf(items[i]); return order.indexOfLast { it in ids } }
-        // La que va más adelante; si empatan, la más reciente.
-        val keep = indices.maxWithOrNull(compareBy<Int> { position(it) }.thenByDescending { it })
-        hidden += indices.filter { it != keep }
-    }
+    val hidden = groups.filterKeys { it != null }.values.flatMap { it.drop(1) }.toSet()
     return items.filterIndexed { i, _ -> i !in hidden }
 }
 

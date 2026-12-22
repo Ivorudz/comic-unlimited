@@ -6,6 +6,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
 ## 0.60.1 y Android 0.14.1 · Una medalla en tu perfil
+- **"Seguir leyendo" vuelve con vos en la ruta**: la tarjeta de una ruta, lista o arco ahora muestra **el último cómic que abriste** de ese orden (antes, el que iba más adelante). Si leíste uno más adelante y después volvés a uno más viejo, la tarjeta pasa a ese. Sigue habiendo una sola tarjeta por ruta, y lo que leíste fuera de orden igual cuenta como leído en la ruta.
 - **Elegí una medalla para mostrar en tu perfil**: en Perfil → Medallas, tocá una que ganaste → "Mostrar en mi perfil". Se ve al lado de tu nombre arriba en Perfil, y tus amigos la ven en tu perfil de la comunidad, al lado de tu nombre y con su título. Tocándola otra vez → "Sacar de mi perfil". La ven tus amigos si tenés prendido "Compartir mis estadísticas, medallas y favoritos". Si alguna vez dejás de tener esa medalla, no se muestra.
 
 ## 0.60 y Android 0.14 · Medallas nuevas y compartir tus logros con tus amigos

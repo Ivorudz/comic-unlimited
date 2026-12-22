@@ -345,9 +345,8 @@ private enum RecentItem: Identifiable {
         }
     }
 
-    /// Una sola tarjeta por ruta, lista o arco: la que va más adelante en ese orden
-    /// (si estás en Iron Man #84 de la ruta Avengers, Spider-Man #20, que va antes, no se muestra).
-    /// Si no se puede saber el orden, queda la más reciente. `items`: lo más reciente primero.
+    /// Una sola tarjeta por ruta, lista o arco: la del cómic que abriste último
+    /// (si volvés a uno más viejo de la ruta, la tarjeta vuelve con vos). `items`: lo más reciente primero.
     @MainActor
     static func oneCardPerContext(_ items: [RecentItem]) -> [RecentItem] {
         var groups: [ReadContext: [Int]] = [:]
@@ -355,44 +354,9 @@ private enum RecentItem: Identifiable {
             guard let context = item.context, context.kind != .series else { continue }
             groups[ReadContext(kind: context.kind, id: context.id, name: ""), default: []].append(index)
         }
-        var hidden = Set<Int>()
-        for (context, indices) in groups where indices.count > 1 {
-            guard let order = readingOrder(context) else {
-                // Sin orden conocido: la más reciente (la primera).
-                hidden.formUnion(indices.dropFirst())
-                continue
-            }
-            func position(_ index: Int) -> Int {
-                let ids = items[index].issueIDs
-                return order.lastIndex { ids.contains($0) } ?? -1
-            }
-            // La que va más adelante; si empatan, la más reciente.
-            let keep = indices.max { a, b in
-                let pa = position(a), pb = position(b)
-                return pa != pb ? pa < pb : a > b
-            }
-            hidden.formUnion(indices.filter { $0 != keep })
-        }
+        // La que abriste último (la primera: van de la más reciente a la más vieja).
+        let hidden = Set(groups.values.flatMap { $0.dropFirst() })
         return items.enumerated().filter { !hidden.contains($0.offset) }.map(\.element)
-    }
-
-    /// Los números de una ruta, lista o arco (con orden de lectura elegido), en orden.
-    @MainActor
-    private static func readingOrder(_ context: ReadContext) -> [Int]? {
-        switch context.kind {
-        case .route:
-            guard RouteInfo.all.indices.contains(context.id),
-                  let route = GuideRoutesStore.route(RouteInfo.all[context.id].id) else { return nil }
-            return route.items.map(\.cvID)
-        case .list:
-            return CustomListStore.shared.list(context.id)?.items.compactMap(\.cvID)
-        case .arc:
-            let store = ReadingOrderStore.shared
-            guard let order = store.orders[context.id], !store.byDate.contains(context.id) else { return nil }
-            return order.items.compactMap(\.cvID)
-        case .series:
-            return nil
-        }
     }
 
     /// Si un cómic está dos veces (tu archivo y Marvel Comics), queda solo la tarjeta del que abriste último.
