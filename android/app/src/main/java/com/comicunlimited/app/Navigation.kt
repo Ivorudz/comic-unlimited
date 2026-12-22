@@ -53,6 +53,8 @@ sealed interface Route {
     data class Source(val url: String) : Route
     /** "Descargar" de una ficha: busca serie y número en tus fuentes. */
     data class FindInSources(val series: String, val number: String?) : Route
+    /** "Descargar los que faltan" de un arco o una lista (BulkDownload.kt). */
+    data class MissingDownload(val name: String, val wanted: List<WantedIssue>) : Route
     data object WordPress : Route
     data class WordPressPost(val post: WPPost) : Route
     data class FriendProfile(val userID: String) : Route
@@ -179,6 +181,7 @@ fun RouteScreen(route: Route) {
             Route.Sources -> SourcesScreen()
             is Route.Source -> SourceDetailScreen(route.url)
             is Route.FindInSources -> FindInSourcesScreen(route.series, route.number)
+            is Route.MissingDownload -> MissingDownloadScreen(route.name, route.wanted)
             Route.WordPress -> WordPressScreen()
             is Route.WordPressPost -> WordPressPostScreen(route.post)
             Route.CommunitySettings -> CommunitySettingsScreen()

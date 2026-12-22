@@ -406,6 +406,14 @@ fun ArcScreen(id: Int, name: String) {
         }
         item { RealLibraryControls(RealEntry.of(arc)) }
         item { ReadingOrderControls(id, arc.name ?: name) }
+        // Bajar de tus catálogos todos los números que te faltan (BulkDownload.kt).
+        item {
+            val wanted = (issues + extra).filter { it.id > 0 && !Library.owns(it.id) }.distinctBy { it.id }.mapNotNull { i ->
+                val series = i.volume?.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                WantedIssue.of(i.id, series, i.issueNumber, i.coverDate ?: i.storeDate)
+            }
+            Box(Modifier.padding(top = 8.dp)) { MissingDownloadButton(arc.name ?: name, wanted) }
+        }
         // Club de lectura con amigos (los números en el orden que se está usando).
         item {
             CreateClubButton("arc", "$id", arc.name ?: name, arc.image?.medium) {

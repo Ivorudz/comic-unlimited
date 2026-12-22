@@ -187,6 +187,10 @@ struct ArcFolderView: View {
 
                 readingOrderControls
 
+                // Bajar de tus catálogos todos los números que te faltan (BulkDownload.swift).
+                MissingDownloadButton(name: arc?.name ?? name, wanted: wantedIssues())
+                    .padding(.top, 8)
+
                 // Club de lectura con amigos (los números en el orden que estás usando).
                 CreateClubButton(kind: "arc", target: "\(arcID)", name: arc?.name ?? name,
                                  cover: arc?.image?.mediumUrl ?? arc?.image?.smallUrl) { clubItems() }
@@ -296,6 +300,33 @@ struct ArcFolderView: View {
                 }
             }
         }
+    }
+
+    /// Los números que te faltan (ni sueltos ni en un TPB), en el orden que estás usando.
+    private func wantedIssues() -> [WantedIssue] {
+        let yours = Set(library.items.compactMap(\.cvIssueID)).union(library.collectedIssues.keys)
+        let detailed = Dictionary(others.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<Int>()
+        var result: [WantedIssue] = []
+        func add(_ cv: Int, series: String?, number: String?, date: String?) {
+            guard !yours.contains(cv), let series, !series.isEmpty, seen.insert(cv).inserted else { return }
+            result.append(WantedIssue(cvID: cv, series: series, number: number, date: date))
+        }
+        if let order = readingOrder {
+            for item in order.items {
+                guard let cv = item.cvID else { continue }
+                let full = detailed[cv]
+                add(cv, series: full?.volume?.name ?? item.series, number: full?.issueNumber ?? item.number,
+                    date: full?.coverDate ?? full?.storeDate ?? item.coverDate)
+            }
+        } else {
+            for issue in arc?.issues ?? [] {
+                let full = detailed[issue.id]
+                add(issue.id, series: full?.volume?.name, number: full?.issueNumber ?? issue.issueNumber,
+                    date: full?.coverDate ?? full?.storeDate)
+            }
+        }
+        return result
     }
 
     /// Botón para elegir el orden de lectura (Metron) y cambiar entre "orden de lectura" y "por fecha".

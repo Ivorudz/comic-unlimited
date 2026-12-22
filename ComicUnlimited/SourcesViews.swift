@@ -363,6 +363,12 @@ struct SourceComicRow: View {
                     .frame(width: 38, height: 38)
                     .frame(width: 44, height: 44)
                     .accessibilityLabel("Descargando, \(Int(value * 100)) por ciento")
+                } else if store.queued.contains(key) {
+                    Image(systemName: "clock")
+                        .font(.title3)
+                        .foregroundStyle(Theme.ink2)
+                        .frame(width: 44, height: 44)
+                        .accessibilityLabel("En espera para descargar")
                 } else if store.downloaded.contains(key) {
                     Label("En tu Biblioteca", systemImage: "checkmark.circle.fill")
                         .labelStyle(.iconOnly)

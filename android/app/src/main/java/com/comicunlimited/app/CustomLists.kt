@@ -444,6 +444,10 @@ fun CustomListScreen(listID: Int) {
                         Text("Abre ${next.displayTitle}. Al terminar, \"Siguiente número\" sigue esta lista.",
                              color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                     }
+                    // Bajar de tus catálogos todos los que te faltan (BulkDownload.kt).
+                    MissingDownloadButton(list.name, list.items.filter { it.localID == null && CustomListStore.owned(it) == null }
+                        .mapNotNull { item -> item.series?.takeIf { it.isNotBlank() }?.let { WantedIssue.of(item.cvID, it, item.number, item.year) } }
+                        .distinctBy { it.id })
                     if (list.items.any { it.cvID != null }) {
                         CreateClubButton("list", "$listID", list.name, list.items.firstOrNull { it.cover != null }?.cover) {
                             list.items.mapNotNull { i -> i.cvID?.let { ClubItem(it, i.title, i.cover) } }.distinctBy { it.id }

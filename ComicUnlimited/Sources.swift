@@ -189,6 +189,10 @@ final class SourceStore {
     private(set) var failures: [String: String] = [:]
     /// Links ya descargados a la Biblioteca.
     private(set) var downloaded: Set<String> = []
+    /// Links en espera ("Descargar los que faltan": se bajan de a uno).
+    private(set) var queued: [String] = []
+    private var queue: [SourceComic] = []
+    private var queueRunning = false
 
     private struct Stored: Codable {
         let url: String
@@ -285,6 +289,30 @@ final class SourceStore {
     }
 
     // MARK: Descargas
+
+    /// Pone en fila varios cómics y los baja de a uno (para no saturar la conexión ni el servidor).
+    func downloadAll(_ comics: [SourceComic]) {
+        for comic in comics where progress[comic.download] == nil && !queue.contains(where: { $0.download == comic.download }) {
+            queue.append(comic)
+        }
+        queued = queue.map(\.download)
+        guard !queueRunning else { return }
+        queueRunning = true
+        Task {
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                queued = queue.map(\.download)
+                await download(next)
+            }
+            queueRunning = false
+        }
+    }
+
+    /// Saca de la fila los que todavía no empezaron (el que se está bajando sigue).
+    func cancelQueue() {
+        queue.removeAll()
+        queued = []
+    }
 
     /// Descarga un cómic de una fuente y lo importa a la Biblioteca.
     func download(_ comic: SourceComic) async {

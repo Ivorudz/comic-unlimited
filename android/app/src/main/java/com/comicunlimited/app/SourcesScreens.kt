@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
@@ -295,6 +296,8 @@ private fun DownloadButton(comic: SourceComic) {
                     Text("${(value * 100).toInt()}%", color = AppColors.ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                 }
             }
+            key in SourceStore.queued ->
+                Icon(Icons.Filled.Schedule, contentDescription = "En espera para descargar", tint = AppColors.ink2, modifier = Modifier.size(26.dp))
             key in SourceStore.downloaded ->
                 Icon(Icons.Filled.CheckCircle, contentDescription = "Ya está en tu Biblioteca", tint = AppColors.accent, modifier = Modifier.size(30.dp))
             else -> IconButton(onClick = { SourceStore.download(comic) }) {
@@ -308,7 +311,7 @@ private fun DownloadButton(comic: SourceComic) {
 
 /** Un cómic de una fuente, con su botón para descargarlo a la Biblioteca. */
 @Composable
-private fun SourceComicRow(comic: SourceComic) {
+fun SourceComicRow(comic: SourceComic) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
             RemoteCover(comic.cover, Modifier.width(52.dp))

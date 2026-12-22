@@ -378,6 +378,8 @@ struct CustomListView: View {
                             .font(.caption)
                             .foregroundStyle(Theme.ink2)
                     }
+                    // Bajar de tus catálogos todos los que te faltan (BulkDownload.swift).
+                    MissingDownloadButton(name: list.name, wanted: wanted(list))
                     if list.items.contains(where: { $0.cvID != nil }) {
                         CreateClubButton(kind: "list", target: "\(listID)", name: list.name,
                                          cover: list.items.first(where: { $0.cover != nil })?.cover) {
@@ -430,6 +432,17 @@ struct CustomListView: View {
             }
         } message: {
             Text("Solo se borra la lista. Tus cómics siguen en la Biblioteca.")
+        }
+    }
+
+    /// Los números de la lista que no tenés (con serie, para buscarlos en tus catálogos).
+    private func wanted(_ list: CustomList) -> [WantedIssue] {
+        var seen = Set<String>()
+        return list.items.compactMap { item in
+            guard item.localID == nil, library.owned(item) == nil,
+                  let series = item.series, !series.isEmpty else { return nil }
+            let issue = WantedIssue(cvID: item.cvID, series: series, number: item.number, date: item.year)
+            return seen.insert(issue.id).inserted ? issue : nil
         }
     }
 

@@ -198,18 +198,66 @@ object SourceStore {
 
     // MARK: Descargas
 
+    /** Links en espera ("Descargar los que faltan": se bajan de a uno). */
+    val queued = mutableStateListOf<String>()
+    private val queue = ArrayDeque<SourceComic>()
+    private var queueRunning = false
+
+    /** Pone en fila varios cómics y los baja de a uno (para no saturar la conexión ni el servidor). */
+    fun downloadAll(comics: List<SourceComic>) {
+        for (comic in comics) {
+            if (!progress.containsKey(comic.download) && queue.none { it.download == comic.download }) queue.addLast(comic)
+        }
+        syncQueue()
+        if (queueRunning) return
+        queueRunning = true
+        AppFiles.scope.launch {
+            try {
+                while (queue.isNotEmpty()) {
+                    val next = queue.removeFirst()
+                    syncQueue()
+                    if (begin(next)) perform(next)
+                }
+            } finally {
+                queueRunning = false
+            }
+        }
+    }
+
+    /** Saca de la fila los que todavía no empezaron (el que se está bajando sigue). */
+    fun cancelQueue() {
+        queue.clear()
+        syncQueue()
+    }
+
+    private fun syncQueue() {
+        queued.clear()
+        queued.addAll(queue.map { it.download })
+    }
+
     /** Descarga un cómic (sigue aunque cambies de pantalla) y lo importa a la Biblioteca. */
     fun download(comic: SourceComic) {
+        if (!begin(comic)) return
+        AppFiles.scope.launch { perform(comic) }
+    }
+
+    /** Revisa el link y marca la descarga como empezada. false = no se baja. */
+    private fun begin(comic: SourceComic): Boolean {
         load()
         val key = comic.download
-        if (progress.containsKey(key)) return
+        if (progress.containsKey(key)) return false
         if (!key.lowercase().startsWith("https://")) {
             failures[key] = SourceError.NotHTTPS().message ?: ""
-            return
+            return false
         }
         failures.remove(key)
         progress[key] = 0f
-        AppFiles.scope.launch {
+        return true
+    }
+
+    private suspend fun perform(comic: SourceComic) {
+        val key = comic.download
+        run {
             try {
                 val file = withContext(Dispatchers.IO) {
                     FileDownloader.download(key, comic.suggestedFileName) { value ->
