@@ -805,21 +805,88 @@ fun MedalsScreen() {
     }
 }
 
+/** Cada medalla con sus propios colores (dos tonos para el degradado), los mismos que en el iPhone. */
+val Medal.colors: List<Color>
+    get() {
+        val pair = when (id) {
+            "leidos-1" -> 0xFF60A5FA to 0xFF22D3EE
+            "leidos-10" -> 0xFF3B82F6 to 0xFF06B6D4
+            "leidos-50" -> 0xFF2563EB to 0xFF7C3AED
+            "leidos-100" -> 0xFF7C3AED to 0xFFEC4899
+            "leidos-250" -> 0xFFF59E0B to 0xFFEF4444
+            "leidos-500" -> 0xFFFACC15 to 0xFFF97316
+            "racha-3" -> 0xFFFDBA74 to 0xFFF97316
+            "racha-7" -> 0xFFFB923C to 0xFFEF4444
+            "racha-30" -> 0xFFF43F5E to 0xFFB91C1C
+            "maraton" -> 0xFF4ADE80 to 0xFF0D9488
+            "noche" -> 0xFF6366F1 to 0xFF8B5CF6
+            "manana" -> 0xFFFDE047 to 0xFFFB923C
+            "serie" -> 0xFF2DD4BF to 0xFF0EA5E9
+            "comentarista" -> 0xFFF472B6 to 0xFFDB2777
+            "critico" -> 0xFFFCD34D to 0xFFF59E0B
+            "explorador" -> 0xFF38BDF8 to 0xFF10B981
+            "meta" -> 0xFFF87171 to 0xFFEC4899
+            "era" -> 0xFFC084FC to 0xFF6366F1
+            "ruta" -> 0xFFFB7185 to 0xFFF97316
+            else -> 0xFFA78BFA to 0xFFEC4899
+        }
+        return listOf(Color(pair.first), Color(pair.second))
+    }
+
 @Composable
 private fun MedalCard(medal: Medal, modifier: Modifier) {
-    Column(modifier.heightIn(min = 170.dp).clip(RoundedCornerShape(14.dp)).background(cardColor())
-               .border(cardBorder(), RoundedCornerShape(14.dp)).padding(12.dp)
+    val colors = medal.colors
+    val shape = RoundedCornerShape(14.dp)
+    val tinted = if (medal.earned)
+        Modifier.background(Brush.verticalGradient(listOf(colors[0].copy(alpha = 0.22f), colors[1].copy(alpha = 0.05f))))
+            .border(1.5.dp, Brush.linearGradient(listOf(colors[0].copy(alpha = 0.9f), colors[1].copy(alpha = 0.5f))), shape)
+    else Modifier.border(cardBorder(), shape)
+    Column(modifier.heightIn(min = 180.dp).clip(shape).background(cardColor()).then(tinted).padding(12.dp)
                .semantics(mergeDescendants = true) {},
            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(54.dp).clip(CircleShape).background(if (medal.earned) AppColors.accent else AppColors.line.copy(alpha = 0.6f)),
-            contentAlignment = Alignment.Center) {
-            Icon(medal.icon, null, tint = if (medal.earned) AppColors.onAccent else AppColors.ink2, modifier = Modifier.size(28.dp))
-        }
+        MedalBadge(medal, 62.dp)
         Text(medal.title, color = if (medal.earned) AppColors.ink else AppColors.ink2, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Text(medal.detail, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-        medal.progress?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+        medal.progress?.let { Text(it, color = colors[1], style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                                    textAlign = TextAlign.Center) }
-        Text(if (medal.earned) "Ganada" else "Todavía no", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.weight(1f, fill = false))
+        if (medal.earned) {
+            Text("Ganada", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
+                 modifier = Modifier.clip(CircleShape).background(Brush.horizontalGradient(colors)).padding(horizontal = 10.dp, vertical = 3.dp))
+        } else {
+            Text("Todavía no", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+/** El círculo de la medalla: ganada = degradado con sus colores, aro claro y brillo; si falta = gris con un aro punteado de su color. */
+@Composable
+fun MedalBadge(medal: Medal, size: androidx.compose.ui.unit.Dp) {
+    val colors = medal.colors
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        if (medal.earned) {
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val r = this.size.minDimension / 2
+                drawCircle(Brush.radialGradient(listOf(colors[1].copy(alpha = 0.45f), Color.Transparent), radius = r * 1.0f), radius = r)
+                drawCircle(Brush.linearGradient(colors, start = androidx.compose.ui.geometry.Offset.Zero,
+                                                end = androidx.compose.ui.geometry.Offset(this.size.width, this.size.height)), radius = r * 0.92f)
+                // Brillo arriba, como metal pulido.
+                drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent), startY = 0f, endY = this.size.height / 2),
+                           radius = r * 0.86f)
+                drawCircle(Color.White.copy(alpha = 0.7f), radius = r * 0.78f, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+            }
+            Icon(medal.icon, null, tint = Color.White, modifier = Modifier.size(size * 0.42f))
+        } else {
+            val ring = colors[0].copy(alpha = 0.6f)
+            val fill = AppColors.line.copy(alpha = 0.5f)
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val r = this.size.minDimension / 2
+                drawCircle(fill, radius = r)
+                drawCircle(ring, radius = r - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
+            }
+            Icon(medal.icon, null, tint = AppColors.ink2.copy(alpha = 0.7f), modifier = Modifier.size(size * 0.42f))
+        }
     }
 }
 

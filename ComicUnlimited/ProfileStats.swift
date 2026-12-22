@@ -1103,16 +1103,44 @@ struct MedalsScreen: View {
     }
 }
 
+/// Cada medalla con sus propios colores (dos tonos para el degradado).
+extension Medal {
+    var colors: [Color] {
+        let pair: (UInt32, UInt32)
+        switch id {
+        case "leidos-1": pair = (0x60A5FA, 0x22D3EE)
+        case "leidos-10": pair = (0x3B82F6, 0x06B6D4)
+        case "leidos-50": pair = (0x2563EB, 0x7C3AED)
+        case "leidos-100": pair = (0x7C3AED, 0xEC4899)
+        case "leidos-250": pair = (0xF59E0B, 0xEF4444)
+        case "leidos-500": pair = (0xFACC15, 0xF97316)
+        case "racha-3": pair = (0xFDBA74, 0xF97316)
+        case "racha-7": pair = (0xFB923C, 0xEF4444)
+        case "racha-30": pair = (0xF43F5E, 0xB91C1C)
+        case "maraton": pair = (0x4ADE80, 0x0D9488)
+        case "noche": pair = (0x6366F1, 0x8B5CF6)
+        case "manana": pair = (0xFDE047, 0xFB923C)
+        case "serie": pair = (0x2DD4BF, 0x0EA5E9)
+        case "comentarista": pair = (0xF472B6, 0xDB2777)
+        case "critico": pair = (0xFCD34D, 0xF59E0B)
+        case "explorador": pair = (0x38BDF8, 0x10B981)
+        case "meta": pair = (0xF87171, 0xEC4899)
+        case "era": pair = (0xC084FC, 0x6366F1)
+        case "ruta": pair = (0xFB7185, 0xF97316)
+        default: pair = (0xA78BFA, 0xEC4899)
+        }
+        return [Color(hex: pair.0), Color(hex: pair.1)]
+    }
+}
+
 struct MedalCard: View {
     let medal: Medal
 
     var body: some View {
+        let colors = medal.colors
         VStack(spacing: 8) {
-            Image(systemName: medal.icon)
-                .font(.title2.weight(.bold))
-                .foregroundStyle(medal.earned ? Theme.onAccent : Theme.ink2)
-                .frame(width: 54, height: 54)
-                .background(Circle().fill(medal.earned ? Theme.magenta : Theme.line.opacity(0.6)))
+            MedalBadge(medal: medal, size: 62)
+                .padding(.top, 4)
             Text(medal.title)
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(medal.earned ? Theme.ink : Theme.ink2)
@@ -1124,18 +1152,71 @@ struct MedalCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let progress = medal.progress {
                 Text(progress)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Theme.magenta)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(colors[1])
                     .multilineTextAlignment(.center)
             }
             Spacer(minLength: 0)
+            if medal.earned {
+                Text("Ganada")
+                    .font(.caption2.weight(.heavy))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)))
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: 170)
+        .frame(maxWidth: .infinity, minHeight: 180)
         .padding(12)
         .modernCard(cornerRadius: 14)
-        .opacity(medal.earned ? 1 : 0.75)
+        // Las ganadas se tiñen con sus colores; las que faltan quedan apagadas.
+        .overlay {
+            if medal.earned {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [colors[0].opacity(0.22), colors[1].opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                    .allowsHitTesting(false)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [colors[0].opacity(0.9), colors[1].opacity(0.5)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5)
+            }
+        }
+        .shadow(color: medal.earned ? colors[1].opacity(0.3) : .clear, radius: 10, y: 4)
         .accessibilityElement(children: .combine)
         .accessibilityValue(medal.earned ? "Ganada" : "Todavía no")
+    }
+}
+
+/// El círculo de la medalla: ganada = degradado con sus colores, aro claro y brillo; si falta = gris con un aro punteado de su color.
+struct MedalBadge: View {
+    let medal: Medal
+    var size: CGFloat = 62
+
+    var body: some View {
+        let colors = medal.colors
+        ZStack {
+            if medal.earned {
+                Circle()
+                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .shadow(color: colors[1].opacity(0.55), radius: 8, y: 3)
+                // Brillo arriba, como metal pulido.
+                Circle()
+                    .fill(LinearGradient(colors: [.white.opacity(0.45), .clear], startPoint: .top, endPoint: .center))
+                    .padding(3)
+                Circle().strokeBorder(.white.opacity(0.7), lineWidth: 2).padding(4)
+                Image(systemName: medal.icon)
+                    .font(.system(size: size * 0.4, weight: .bold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+            } else {
+                Circle().fill(Theme.line.opacity(0.5))
+                Circle()
+                    .strokeBorder(colors[0].opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                Image(systemName: medal.icon)
+                    .font(.system(size: size * 0.4, weight: .bold))
+                    .foregroundStyle(Theme.ink2.opacity(0.7))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
