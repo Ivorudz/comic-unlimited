@@ -17,7 +17,7 @@ struct ProfileView: View {
         let thisYear = stats.reads(year: ReadingStats.thisYear).count
 
         TabStack(tab: .profile) {
-            ScrollView {
+            TabScrollView(tab: .profile) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .center) {
                         Text("Perfil")

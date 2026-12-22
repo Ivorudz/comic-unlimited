@@ -425,7 +425,7 @@ fun CommunityTab() {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Community.activeID, Community.me?.id, Community.isLoggedIn) { CommunityFeed.enter() }
     LaunchedEffect(Unit) { Social.markRepliesSeen() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 18.dp, vertical = 16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberTabScroll(Tab.COMUNIDAD)).imePadding().padding(horizontal = 18.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BigTitle("Comunidad", Modifier.weight(1f))
             if (Community.isLoggedIn && !Community.needsUsername) {

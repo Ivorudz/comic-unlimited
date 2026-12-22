@@ -92,7 +92,7 @@ fun ProfileScreen() {
     val year = ReadingStats.thisYear
     val goal = ReadingGoal.goal()
     val score = GuideProgress.total(GuideProgress.readSet())
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberTabScroll(Tab.PERFIL)).padding(vertical = 16.dp)) {
         Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BigTitle("Perfil", Modifier.weight(1f))

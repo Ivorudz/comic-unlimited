@@ -278,7 +278,7 @@ private fun HomeScreen() {
     if (sections.any { it in discoverParts } && HomeSection.RECENT !in sections) {
         LaunchedEffect(Settings.accountsVersion) { DiscoverModel.load() }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberTabScroll(Tab.INICIO)).padding(vertical = 16.dp)) {
         Column(Modifier.padding(horizontal = 18.dp).appearIn(0), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BigTitle("Inicio")
             AppUpdates.available?.takeIf { AppUpdates.showBanner }?.let { UpdateBanner(it) }

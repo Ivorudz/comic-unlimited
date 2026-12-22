@@ -35,7 +35,7 @@ struct StartGuideView: View {
         let routes = RouteInfo.all.compactMap { info in GuideRoutesStore.route(info.id).map { RoutePair(info: info, route: $0) } }
         let total = routes.map { progress.score($0.route, read) }.reduce(GuideProgress.Score(), +)
         let owned = LocalLibrary.shared.comicsByIssue
-        ScrollView {
+        TabScrollView(tab: asTab ? .routes : nil) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center) {
                     Text(asTab ? "Rutas" : "Por dónde empezar")

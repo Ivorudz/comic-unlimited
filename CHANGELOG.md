@@ -6,6 +6,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
 ## 0.59.1 y Android 0.13.1 · Seguir leyendo: una tarjeta por ruta
+- **Tocar la pestaña en la que estás sube hasta arriba**: si estás más abajo en Inicio, Biblioteca, Rutas, Comunidad o Perfil, tocar otra vez su botón de abajo vuelve al comienzo de esa pantalla. Si tenías algo abierto adentro (una ficha, una búsqueda), el primer toque vuelve a la pantalla principal y el segundo la sube.
 - **Las tarjetas de una ruta se ven con su color**: en "Seguir leyendo", un cómic que estás leyendo desde una ruta tiene el fondo levemente teñido, el borde y un resplandor suave del color de esa ruta (azul Avengers, amarillo X-Men, rojo Spider-Man…), y "Ruta: …" va con su ícono.
 - **"Seguir leyendo" muestra una sola tarjeta por ruta, lista o arco**: la del cómic que va más adelante en ese orden. Por ejemplo, si en la ruta Avengers ya abriste Iron Man #84 (que va después de Spectacular Spider-Man #20), Spider-Man #20 deja de aparecer. Vale para tus archivos y para lo que leés en Marvel Comics. Los cómics de distintas rutas o listas se siguen viendo todos.
 

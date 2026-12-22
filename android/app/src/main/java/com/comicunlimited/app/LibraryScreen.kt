@@ -117,6 +117,11 @@ fun LibraryScreen() {
     }
     val importAction = { picker.launch(arrayOf("*/*")) }
 
+    // Tocar la pestaña Biblioteca con una carpeta abierta vuelve a la Biblioteca.
+    val tabTaps = Nav.scrollTopTaps(Tab.BIBLIOTECA)
+    var seenTaps by remember { mutableStateOf(tabTaps) }
+    androidx.compose.runtime.LaunchedEffect(tabTaps) { if (tabTaps != seenTaps) { seenTaps = tabTaps; folder = null } }
+
     folder?.let { open ->
         BackHandler { folder = null }
         Column(Modifier.fillMaxSize()) {
@@ -144,7 +149,7 @@ fun LibraryScreen() {
         if (mode == LibraryMode.ARCOS) AppFiles.scope.launch { Library.completeArcs() }
     }
 
-    ComicGrid(if (mode == LibraryMode.TODOS) shown else emptyList()) {
+    ComicGrid(if (mode == LibraryMode.TODOS) shown else emptyList(), tab = Tab.BIBLIOTECA) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             BigTitle("Biblioteca", Modifier.weight(1f))
             FilledIconButton(
@@ -299,9 +304,17 @@ fun PublisherFolderScreen(name: String) {
 
 /** Grilla de tapas con un encabezado arriba (que ocupa todo el ancho). */
 @Composable
-fun ComicGrid(comics: List<LocalComic>, header: @Composable () -> Unit) {
+fun ComicGrid(comics: List<LocalComic>, tab: Tab? = null, header: @Composable () -> Unit) {
+    val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    // En la pantalla principal de la pestaña: tocar otra vez la pestaña sube hasta arriba.
+    if (tab != null) {
+        val taps = Nav.scrollTopTaps(tab)
+        var seen by remember { mutableStateOf(taps) }
+        androidx.compose.runtime.LaunchedEffect(taps) { if (taps != seen) { seen = taps; state.animateScrollToItem(0) } }
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(Settings.coverSize.columns),
+        state = state,
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),

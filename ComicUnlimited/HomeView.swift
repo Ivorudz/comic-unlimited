@@ -23,7 +23,7 @@ struct HomeView: View {
 
     var body: some View {
         TabStack(tab: .home) {
-            ScrollView {
+            TabScrollView(tab: .home) {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     if AppUpdates.shared.showBanner, let release = AppUpdates.shared.available {

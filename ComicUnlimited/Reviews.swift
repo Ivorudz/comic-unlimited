@@ -327,7 +327,7 @@ struct CommunityView: View {
 
     var body: some View {
         TabStack(tab: .community) {
-            ScrollView {
+            TabScrollView(tab: .community) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Comunidad")
                         .font(.system(.largeTitle, weight: .black).width(Theme.titleWidth))

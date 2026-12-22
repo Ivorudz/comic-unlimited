@@ -48,7 +48,7 @@ struct LibraryView: View {
 
     var body: some View {
         TabStack(tab: .library) {
-            ScrollView {
+            TabScrollView(tab: .library) {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     if library.items.isEmpty && !library.importing {

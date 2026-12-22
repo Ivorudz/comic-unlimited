@@ -25,7 +25,7 @@ struct ModernRoutesView: View {
             RoutesBackdrop(colors: RouteInfo.all.map(\.color), still: reduceMotion)
                 .ignoresSafeArea()
 
-            ScrollView {
+            TabScrollView(tab: .routes) {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .center, spacing: 10) {
                         Text("Rutas")

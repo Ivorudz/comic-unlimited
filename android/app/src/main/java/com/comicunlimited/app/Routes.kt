@@ -119,7 +119,7 @@ fun RoutesTab() {
     val total = routes.fold(GuideProgress.Score()) { acc, (_, r) -> acc + GuideProgress.score(r, read) }
     val owned = Library.comicsByIssue
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberTabScroll(Tab.RUTAS)).padding(vertical = 16.dp)) {
         Column(Modifier.padding(horizontal = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BigTitle("Rutas", Modifier.weight(1f))

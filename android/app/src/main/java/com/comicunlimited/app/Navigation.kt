@@ -93,8 +93,17 @@ object Nav {
     fun pop() { stacks[tab] = stack().dropLast(1) }
     fun popToRoot(tab: Tab = this.tab) { stacks[tab] = emptyList() }
 
+    /** Cuántas veces se tocó la pestaña estando ya en su comienzo (para subir hasta arriba). */
+    private val scrollTops = mutableStateMapOf<Tab, Int>()
+    fun scrollTopTaps(t: Tab) = scrollTops[t] ?: 0
+
+    /** Tocar la pestaña en la que estás: si hay pantallas abiertas, vuelve a su comienzo; si ya estás ahí, sube hasta arriba. */
     fun selectTab(t: Tab) {
-        if (t == tab) popToRoot(t) else tab = t
+        when {
+            t != tab -> tab = t
+            stack(t).isNotEmpty() -> popToRoot(t)
+            else -> scrollTops[t] = scrollTopTaps(t) + 1
+        }
     }
 
     /**
@@ -261,4 +270,16 @@ fun BrowsingAs(context: ReadContext?) {
         BrowsingContext.current = context
         onDispose {}
     }
+}
+
+/** El desplazamiento de la pantalla principal de una pestaña: tocar otra vez la pestaña la sube hasta arriba. */
+@Composable
+fun rememberTabScroll(tab: Tab): androidx.compose.foundation.ScrollState {
+    val state = androidx.compose.foundation.rememberScrollState()
+    val taps = Nav.scrollTopTaps(tab)
+    var seen by remember { mutableStateOf(taps) }
+    androidx.compose.runtime.LaunchedEffect(taps) {
+        if (taps != seen) { seen = taps; state.animateScrollTo(0) }
+    }
+    return state
 }

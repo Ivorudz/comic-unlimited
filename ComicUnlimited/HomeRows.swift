@@ -14,8 +14,33 @@ enum AppTab: Hashable {
 final class TabReselect {
     static let shared = TabReselect()
     private(set) var taps: [AppTab: Int] = [:]
+    /// Toques de la pestaña estando ya en su comienzo: la pantalla sube hasta arriba.
+    private(set) var scrollTops: [AppTab: Int] = [:]
 
     func tapped(_ tab: AppTab) { taps[tab, default: 0] += 1 }
+    func scrollToTop(_ tab: AppTab) { scrollTops[tab, default: 0] += 1 }
+}
+
+/// La lista principal de una pestaña: tocar otra vez la pestaña (estando en su comienzo) la sube hasta arriba.
+/// Sin pestaña (`tab` nil) es un `ScrollView` común.
+struct TabScrollView<Content: View>: View {
+    let tab: AppTab?
+    @ViewBuilder let content: () -> Content
+    private let top = "tab-scroll-top"
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 0).id(top)
+                    content()
+                }
+            }
+            .onChange(of: tab.map { TabReselect.shared.scrollTops[$0, default: 0] } ?? 0) {
+                withAnimation(.snappy) { proxy.scrollTo(top, anchor: .top) }
+            }
+        }
+    }
 }
 
 /// Pila de pantallas de una pestaña: tocar otra vez la pestaña en la que estás vuelve a su comienzo
@@ -28,8 +53,8 @@ struct TabStack<Content: View>: View {
     var body: some View {
         NavigationStack(path: $path) { content().tabBarSpace() }
             .onChange(of: TabReselect.shared.taps[tab, default: 0]) {
-                guard !path.isEmpty else { return }
-                path = NavigationPath()
+                // Con pantallas abiertas vuelve al comienzo; si ya estás ahí, sube hasta arriba.
+                if path.isEmpty { TabReselect.shared.scrollToTop(tab) } else { path = NavigationPath() }
             }
     }
 }
