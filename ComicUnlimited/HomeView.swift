@@ -430,10 +430,7 @@ private struct LocalContinueCard: View {
                     .lineLimit(2)
                 // De qué arco, serie, lista o ruta venías (si venías de alguno).
                 if let context = comic.lastContext {
-                    Text(context.label)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.magenta)
-                        .lineLimit(1)
+                    ContinueContextLabel(context: context, modern: modern)
                 }
                 Text(pagesLeft)
                     .font(.footnote)
@@ -458,9 +455,11 @@ private struct LocalContinueCard: View {
                     .overlay {
                         LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
                     }
+                    .overlay { RouteWash(context: comic.lastContext, modern: true) }
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             } else {
                 RoundedRectangle(cornerRadius: 14).fill(Theme.card)
+                    .overlay { RouteWash(context: comic.lastContext, modern: false).clipShape(RoundedRectangle(cornerRadius: 14)) }
             }
         }
         .overlay {
@@ -470,6 +469,7 @@ private struct LocalContinueCard: View {
                 RoundedRectangle(cornerRadius: 14).stroke(Theme.line)
             }
         }
+        .routeTint(comic.lastContext, modern: modern)
         .shadow(color: .black.opacity(modern ? 0.25 : 0), radius: 12, y: 6)
         .task(id: comic.id) {
             cover = UIImage(contentsOfFile: LocalLibrary.shared.coverURL(comic).path)
@@ -497,10 +497,7 @@ private struct MarvelContinueCard: View {
                     .lineLimit(2)
                 // De qué arco, serie, lista o ruta venías (como en tus archivos).
                 if let context = entry.context {
-                    Text(context.label)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.magenta)
-                        .lineLimit(1)
+                    ContinueContextLabel(context: context, modern: modern)
                 }
                 Label("En Marvel Comics", systemImage: "book.pages")
                     .font(.footnote)
@@ -523,9 +520,11 @@ private struct MarvelContinueCard: View {
                     .overlay {
                         LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
                     }
+                    .overlay { RouteWash(context: entry.context, modern: true) }
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             } else {
                 RoundedRectangle(cornerRadius: 14).fill(Theme.card)
+                    .overlay { RouteWash(context: entry.context, modern: false).clipShape(RoundedRectangle(cornerRadius: 14)) }
             }
         }
         .overlay {
@@ -535,8 +534,81 @@ private struct MarvelContinueCard: View {
                 RoundedRectangle(cornerRadius: 14).stroke(Theme.line)
             }
         }
+        .routeTint(entry.context, modern: modern)
         .shadow(color: .black.opacity(modern ? 0.25 : 0), radius: 12, y: 6)
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Seguir leyendo de una ruta
+
+extension ReadContext {
+    /// La ruta de la guía, si lo abriste desde una ruta (para teñir su tarjeta con su color).
+    @MainActor
+    var routeInfo: RouteInfo? {
+        guard kind == .route, RouteInfo.all.indices.contains(id) else { return nil }
+        return RouteInfo.all[id]
+    }
+}
+
+/// "Ruta: Avengers" con el ícono y el color de la ruta; los demás contextos, como siempre.
+private struct ContinueContextLabel: View {
+    let context: ReadContext
+    let modern: Bool
+
+    var body: some View {
+        if let route = context.routeInfo {
+            Label(context.label, systemImage: route.icon)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(route.color)
+                .brightness(modern ? 0.18 : 0)
+                .lineLimit(1)
+        } else {
+            Text(context.label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Theme.magenta)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Fondo levemente teñido con el color de la ruta (va dentro del fondo de la tarjeta, detrás de la tapa y el texto).
+private struct RouteWash: View {
+    let context: ReadContext?
+    let modern: Bool
+
+    var body: some View {
+        if let route = context?.routeInfo {
+            LinearGradient(colors: [route.color.opacity(modern ? 0.42 : 0.16), route.color.opacity(modern ? 0.08 : 0.03)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+}
+
+/// Las tarjetas de una ruta llevan borde y un resplandor suave con su color.
+private struct RouteTint: ViewModifier {
+    let route: RouteInfo?
+    let modern: Bool
+
+    func body(content: Content) -> some View {
+        if let route {
+            let radius: CGFloat = modern ? 20 : 14
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            content
+                .overlay {
+                    shape.strokeBorder(route.color.opacity(modern ? 0.75 : 0.55), lineWidth: 1.5)
+                }
+                .shadow(color: route.color.opacity(modern ? 0.45 : 0.2), radius: 14, y: 4)
+        } else {
+            content
+        }
+    }
+}
+
+private extension View {
+    @MainActor
+    func routeTint(_ context: ReadContext?, modern: Bool) -> some View {
+        modifier(RouteTint(route: context?.routeInfo, modern: modern))
     }
 }
 

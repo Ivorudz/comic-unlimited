@@ -1077,15 +1077,12 @@ fun MarvelContinueCard(entry: MarvelReading.Entry) {
     val query = entry.query
     fun hideLocalCopies() = Library.comics.filter { it.cvIssueID == entry.id }.forEach { Library.hideFromRecent(it.id) }
     Box {
-        Column(Modifier.width(Settings.coverSize.cardWidth.dp)
+        Column(Modifier.width(Settings.coverSize.cardWidth.dp).routeTint(entry.context)
                    .combinedClickable(onClick = { Nav.marvel = MarvelOpen(entry.id, query, entry.context) }, onLongClick = { menu = true })) {
             RemoteCover(entry.cover, Modifier.fillMaxWidth())
             Text(query.title, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                  maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-            entry.context?.let {
-                Text(it.label, color = AppColors.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            entry.context?.let { ContinueContextLabel(it) }
             Text("En Marvel Comics", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

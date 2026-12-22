@@ -12,8 +12,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -399,16 +401,13 @@ private fun oneCardPerContext(items: List<RecentItem>): List<RecentItem> {
 private fun ContinueCard(comic: LocalComic) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        Column(Modifier.width(Settings.coverSize.cardWidth.dp).pressScale()
+        Column(Modifier.width(Settings.coverSize.cardWidth.dp).pressScale().routeTint(comic.lastContext)
                    .combinedClickable(onClick = { Nav.read(comic) }, onLongClick = { menu = true })) {
             LocalCover(comic, Modifier.fillMaxWidth())
             Text(comic.displayTitle, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                  maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             // De qué arco, serie, lista o ruta venías.
-            comic.lastContext?.let {
-                Text(it.label, color = AppColors.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            comic.lastContext?.let { ContinueContextLabel(it) }
             Text(comic.progressText(), color = AppColors.ink2, style = MaterialTheme.typography.labelSmall, maxLines = 2)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -421,6 +420,44 @@ private fun ContinueCard(comic: LocalComic) {
                 comic.cvIssueID?.let { MarvelReading.remove(it) }
             })
         }
+    }
+}
+
+/** La ruta de la guía, si lo abriste desde una ruta. */
+fun ReadContext.routeInfo(): RouteInfo? = if (kind == ReadContext.Kind.ROUTE) RouteInfo.all.getOrNull(id) else null
+
+/** Color de la ruta, un poco más claro en modo oscuro (para que se lea). */
+@Composable
+private fun RouteInfo.readableColor(): Color =
+    if (AppColors.current.dark) androidx.compose.ui.graphics.lerp(color, Color.White, 0.35f) else color
+
+/** Las tarjetas de "Seguir leyendo" de una ruta se tiñen levemente con su color (fondo y borde). */
+@Composable
+fun Modifier.routeTint(context: ReadContext?): Modifier {
+    val route = context?.routeInfo() ?: return this
+    val shape = RoundedCornerShape(14.dp)
+    return this
+        .clip(shape)
+        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(route.color.copy(alpha = 0.30f), route.color.copy(alpha = 0.05f))))
+        .border(1.5.dp, route.color.copy(alpha = 0.7f), shape)
+        .padding(6.dp)
+}
+
+/** "Ruta: Avengers" con el ícono y el color de la ruta; los demás contextos, como siempre. */
+@Composable
+fun ContinueContextLabel(context: ReadContext) {
+    val route = context.routeInfo()
+    if (route == null) {
+        Text(context.label, color = AppColors.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+             maxLines = 1, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    val color = route.readableColor()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(route.icon, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(context.label, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
