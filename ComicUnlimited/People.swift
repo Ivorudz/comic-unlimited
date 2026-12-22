@@ -161,11 +161,8 @@ struct PersonView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .task {
-            if detail == nil { await load() }
-            if checked.isEmpty { await checkMore(Self.firstCheck) }
-        }
-        .task(id: "\(detail != nil)|\(shown)|\(filter)|\(allEditions)|\(order)") { await loadVolumes() }
+        .task { if detail == nil { await load() } }
+        .task(id: "\(detail != nil)|\(shown)|\(filter)") { await loadVolumes() }
     }
 
     private func header(_ d: CVPersonDetail) -> some View {
@@ -412,8 +409,11 @@ struct CharacterView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .task { if detail == nil { await load() } }
-        .task(id: "\(detail != nil)|\(shown)|\(filter)") { await loadVolumes() }
+        .task {
+            if detail == nil { await load() }
+            if checked.isEmpty { await checkMore(Self.firstCheck) }
+        }
+        .task(id: "\(detail != nil)|\(shown)|\(filter)|\(allEditions)|\(order)") { await loadVolumes() }
     }
 
     private func firstText(_ first: CVFirstIssue) -> String {
