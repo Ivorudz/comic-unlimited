@@ -103,6 +103,7 @@ object Community {
     private const val V2_KEY = "community.v2"
     private const val V3_KEY = "community.v3"
     private const val V4_KEY = "community.v4"
+    private const val V5_KEY = "community.v5"
     private const val MUTED_KEY = "community.muted"
 
     var spaces by mutableStateOf<List<CommunitySpace>>(emptyList())
@@ -143,10 +144,14 @@ object Community {
     var hasV4 by mutableStateOf(false)
         private set
     private var checkedV4 by mutableStateOf(false)
+    /** La base de datos tiene lo de la 0.14 (estadísticas, medallas y favoritos para tus amigos). */
+    var hasV5 by mutableStateOf(false)
+        private set
+    private var checkedV5 by mutableStateOf(false)
     /** Personas silenciadas en esta comunidad (solo en este teléfono): código → @usuario. */
     var muted by mutableStateOf<Map<String, String>>(emptyMap())
         private set
-    val needsDatabaseUpdate get() = isLoggedIn && me != null && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4))
+    val needsDatabaseUpdate get() = isLoggedIn && me != null && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4) || (checkedV5 && !hasV5))
     /** Se puede usar lo nuevo de la 0.8. */
     val social get() = isLoggedIn && me != null && hasV3
     val myID: String? get() = session?.userID
@@ -213,6 +218,7 @@ object Community {
         hasProfileV2 = p.getBoolean(scoped(V2_KEY), false)
         hasV3 = p.getBoolean(scoped(V3_KEY), false)
         hasV4 = p.getBoolean(scoped(V4_KEY), false)
+        hasV5 = p.getBoolean(scoped(V5_KEY), false)
         muted = runCatching {
             val o = JSONObject(p.getString(scoped(MUTED_KEY), "{}") ?: "{}")
             o.keys().asSequence().associateWith { o.optString(it) }
@@ -220,6 +226,7 @@ object Community {
         checkedV2 = false
         checkedV3 = false
         checkedV4 = false
+        checkedV5 = false
         // La sesión va cifrada (es como una llave de tu cuenta).
         session = readSession(activeID)
         me = readProfile(activeID)
@@ -395,7 +402,25 @@ object Community {
         } catch (e: CommunityException) {
             if (e.server) setV4(false)
         }
+        // ¿Y lo de la 0.14?
+        try {
+            rest("GET", "profile_stats?select=user_id&limit=1")
+            setV5(true)
+        } catch (e: CommunityException) {
+            if (e.server) setV5(false)
+        }
     }
+
+    private fun setV5(value: Boolean) {
+        hasV5 = value
+        checkedV5 = true
+        Settings.prefs.edit().putBoolean(scoped(V5_KEY), value).apply()
+    }
+
+    /** Compartir tus números del año, medallas y favoritos con tus amigos (en este teléfono, por comunidad; prendido de entrada). */
+    var sharesStats: Boolean
+        get() = Settings.prefs.getBoolean(scoped("community.shareStats"), true)
+        set(value) { Settings.prefs.edit().putBoolean(scoped("community.shareStats"), value).apply() }
 
     private fun setV4(value: Boolean) {
         hasV4 = value
@@ -696,6 +721,7 @@ object Community {
         }
         loadFriends()
         if (hasV3) Social.syncMyProgress()
+        if (hasV5) SharedStatsStore.sync()
     }
 
     val sharesLists get() = hasProfileV2 && (me?.shareLists ?: true)
@@ -1027,14 +1053,41 @@ create policy "comentarios: borrar los míos" on public.reviews for delete to au
 
 $UPDATE_V2_BODY
 $V3_BODY
-$V4_BODY""".trimStart()
+$V4_BODY
+$V5_BODY""".trimStart()
 
     /** Actualización de la 0.30 del iPhone, para quien ya armó la base de datos antes (no borra nada). */
     val UPDATE_V2 = "-- Cómic Unlimited 0.30: pegar en Supabase → SQL Editor → Run (no borra nada)\n\n$UPDATE_V2_BODY"
 
     /** Actualización de la 0.8 de Android (0.54 del iPhone), para quien ya armó la base de datos antes (no borra nada).
      *  Trae también la de la 0.30, por si faltaba. */
-    val UPDATE_V3 get() = "-- Cómic Unlimited 0.56 (Android 0.10): pegar en Supabase → SQL Editor → Run (no borra nada)\n\n$UPDATE_V2_BODY\n$V3_BODY\n$V4_BODY"
+    val UPDATE_V3 get() = "-- Cómic Unlimited 0.60 (Android 0.14): pegar en Supabase → SQL Editor → Run (no borra nada)\n\n$UPDATE_V2_BODY\n$V3_BODY\n$V4_BODY\n$V5_BODY"
+
+    /** Lo nuevo de la 0.60 del iPhone (Android 0.14): tus números del año, medallas y favoritos, para tus amigos mutuos. */
+    private val V5_BODY get() = """
+
+-- 0.60: estadísticas, medallas y favoritos que compartís con tus amigos (los ven solo vos y tus amigos mutuos)
+create table if not exists public.profile_stats (
+  user_id uuid primary key default auth.uid() references public.profiles(id) on delete cascade,
+  data jsonb not null check (jsonb_typeof(data) = 'object' and octet_length(data::text) <= 8000),
+  updated_at timestamptz not null default now()
+);
+alter table public.profile_stats enable row level security;
+drop policy if exists "estadisticas: ver" on public.profile_stats;
+drop policy if exists "estadisticas: escribir" on public.profile_stats;
+drop policy if exists "estadisticas: cambiar" on public.profile_stats;
+drop policy if exists "estadisticas: borrar" on public.profile_stats;
+create policy "estadisticas: ver" on public.profile_stats for select to authenticated
+  using (public.can_see(auth.uid(), user_id));
+create policy "estadisticas: escribir" on public.profile_stats for insert to authenticated with check (user_id = auth.uid());
+create policy "estadisticas: cambiar" on public.profile_stats for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "estadisticas: borrar" on public.profile_stats for delete to authenticated using (user_id = auth.uid());
+create or replace function public.cu_schema() returns integer
+language sql stable as ${'$'}${'$'} select 5 ${'$'}${'$'};
+grant execute on function public.cu_schema() to authenticated;
+notify pgrst, 'reload schema';
+""".trimEnd() + "\n"
 
     /** Lo nuevo de la 0.56 del iPhone (Android 0.10): cada persona puede borrar su propia cuenta (y todo lo suyo, en cascada).
      *  `cu_schema` solo sirve para que la app sepa que este texto ya se pegó. */

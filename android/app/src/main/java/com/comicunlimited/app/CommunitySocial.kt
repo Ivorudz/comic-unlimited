@@ -306,6 +306,7 @@ object Social {
         loadActivity()
         loadClubs()
         syncMyProgress()
+        SharedStatsStore.sync()
         loadRouteRows()
         clubs.forEach { syncProgress(it) }
     }

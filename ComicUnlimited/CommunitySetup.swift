@@ -86,7 +86,7 @@ enum CommunitySetup {
     alter table public.profiles add column if not exists read_count integer not null default 0;
     alter table public.reviews add column if not exists status text check (status in ('quiero', 'leyendo', 'leido'));
 
-    """ + v3 + v4
+    """ + v3 + v4 + v5
 
     /// Actualización de la 0.30, para quien ya armó la base de datos antes (no borra nada).
     static let updateV2 = """
@@ -105,7 +105,7 @@ enum CommunitySetup {
     /// Actualización de la 0.54 para quien ya armó la base de datos antes (no borra nada).
     /// Trae también la de la 0.30, por si faltaba.
     static let updateV3 = """
-    -- Cómic Unlimited 0.56: pegar en Supabase → SQL Editor → Run (no borra nada)
+    -- Cómic Unlimited 0.60: pegar en Supabase → SQL Editor → Run (no borra nada)
 
     -- 0.30: perfiles (nombre, bio, emoji, compartir listas, cuántos leíste) y listas compartidas
     alter table public.profiles add column if not exists display_name text check (char_length(display_name) <= 40);
@@ -115,7 +115,7 @@ enum CommunitySetup {
     alter table public.profiles add column if not exists read_count integer not null default 0;
     alter table public.reviews add column if not exists status text check (status in ('quiero', 'leyendo', 'leido'));
 
-    """ + v3 + v4
+    """ + v3 + v4 + v5
 
     /// Lo nuevo de la 0.54: respuestas, reacciones, spoilers, recomendaciones, actividad, clubes de lectura y rutas.
     /// Privacidad: todo se ve solo entre amigos mutuos; los clubes, solo sus miembros; las recomendaciones, quien
@@ -335,6 +335,33 @@ enum CommunitySetup {
       using (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text);
     create or replace function public.cu_schema() returns integer
     language sql stable as $$ select 4 $$;
+    grant execute on function public.cu_schema() to authenticated;
+    notify pgrst, 'reload schema';
+    """
+
+    /// Lo nuevo de la 0.60: tus números del año, medallas y favoritos, para que los vean tus amigos mutuos
+    /// (solo si dejás prendido "Compartir mis estadísticas, medallas y favoritos"). Cada uno escribe solo lo suyo.
+    static let v5 = """
+
+    -- 0.60: estadísticas, medallas y favoritos que compartís con tus amigos (los ven solo vos y tus amigos mutuos)
+    create table if not exists public.profile_stats (
+      user_id uuid primary key default auth.uid() references public.profiles(id) on delete cascade,
+      data jsonb not null check (jsonb_typeof(data) = 'object' and octet_length(data::text) <= 8000),
+      updated_at timestamptz not null default now()
+    );
+    alter table public.profile_stats enable row level security;
+    drop policy if exists "estadisticas: ver" on public.profile_stats;
+    drop policy if exists "estadisticas: escribir" on public.profile_stats;
+    drop policy if exists "estadisticas: cambiar" on public.profile_stats;
+    drop policy if exists "estadisticas: borrar" on public.profile_stats;
+    create policy "estadisticas: ver" on public.profile_stats for select to authenticated
+      using (public.can_see(auth.uid(), user_id));
+    create policy "estadisticas: escribir" on public.profile_stats for insert to authenticated with check (user_id = auth.uid());
+    create policy "estadisticas: cambiar" on public.profile_stats for update to authenticated
+      using (user_id = auth.uid()) with check (user_id = auth.uid());
+    create policy "estadisticas: borrar" on public.profile_stats for delete to authenticated using (user_id = auth.uid());
+    create or replace function public.cu_schema() returns integer
+    language sql stable as $$ select 5 $$;
     grant execute on function public.cu_schema() to authenticated;
     notify pgrst, 'reload schema';
     """

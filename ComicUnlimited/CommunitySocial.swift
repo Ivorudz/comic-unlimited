@@ -271,6 +271,7 @@ final class SocialStore {
         await loadActivity()
         await loadClubs()
         await syncMyProgress()
+        await SharedStatsStore.sync()
         await loadRouteRows()
         await syncAllClubs()
     }

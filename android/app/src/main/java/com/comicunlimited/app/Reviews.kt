@@ -728,7 +728,7 @@ fun DatabaseUpdateBanner() {
                 Icon(Icons.Filled.Sync, contentDescription = null, tint = AppColors.ink, modifier = Modifier.size(18.dp))
                 Text("  Falta actualizar la base de datos", color = AppColors.ink, fontWeight = FontWeight.Bold)
             }
-            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura, rutas entre amigos y poder borrar tu cuenta: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.",
+            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura, rutas entre amigos, compartir tus estadísticas, medallas y favoritos, y poder borrar tu cuenta: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.",
                  color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             PrimaryButton(if (copied) "¡Copiado!" else "Copiar el texto") { clipboard.setText(AnnotatedString(CommunitySetup.UPDATE_V3)); copied = true }
             if (!ref.isNullOrEmpty()) AccentLink("Abrir SQL Editor") { runCatching { uri.openUri("https://supabase.com/dashboard/project/$ref/sql/new") } }
@@ -932,10 +932,12 @@ fun FriendProfileScreen(userID: String) {
     var loading by remember(userID) { mutableStateOf(true) }
     var error by remember(userID) { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableStateOf(0) }
+    var shared by remember(userID) { mutableStateOf<SharedStats?>(null) }
     LaunchedEffect(userID) {
         try {
             profile = Community.profile(userID)
             activity = Community.activity(userID)
+            shared = SharedStatsStore.fetch(userID)
             if (profile != null && activity.isEmpty() && Community.friends.none { it.id == userID })
                 error = "Para ver sus comentarios y listas, tienen que agregarse los dos."
         } catch (e: Exception) {
@@ -975,6 +977,7 @@ fun FriendProfileScreen(userID: String) {
                 Stat("${opinions.count { it.comment != null }}", "comentarios", Modifier.weight(1f))
                 Stat("${opinions.count { it.rating != null || it.thumbs != null }}", "puntuados", Modifier.weight(1f))
             }
+            shared?.let { FriendStatsSection(it) }
             Box(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState())) {
                 ChoiceChips(listOf(0, 1, 2, 3), tab, { listOf("Comentarios", "Leyendo", "Quiere leer", "Leídos")[it] }) { tab = it }
             }
@@ -1030,6 +1033,7 @@ fun EditProfileScreen() {
     var bio by rememberSaveable { mutableStateOf("") }
     var avatar by rememberSaveable { mutableStateOf("") }
     var shareLists by rememberSaveable { mutableStateOf(true) }
+    var shareStats by rememberSaveable { mutableStateOf(Community.sharesStats) }
     var loaded by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // Foto de la galería o de la cámara elegida (se sube al tocar Guardar).
@@ -1104,6 +1108,12 @@ fun EditProfileScreen() {
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.size(14.dp))
+            Card {
+                SwitchLine("Compartir mis estadísticas, medallas y favoritos", shareStats) { shareStats = it }
+                Text("Tus amigos ven en tu perfil cuántos cómics leíste este año, páginas, horas, tu mejor racha, tu meta, las series que más leés, tus medallas y tus favoritos. Tu historial (qué leíste, cuándo y cuánto tiempo) queda siempre solo en este teléfono.",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.size(14.dp))
             PrimaryButton(if (saving) "Guardando…" else "Guardar", enabled = !saving && Community.hasProfileV2) {
                 scope.launch {
                     saving = true
@@ -1114,6 +1124,10 @@ fun EditProfileScreen() {
                         Community.updateProfile(displayName, bio, chosen, shareLists)
                         // La foto anterior ya no se usa: se borra.
                         if (old != null && old != chosen) Community.deleteProfilePhoto(old)
+                        if (Community.sharesStats != shareStats) {
+                            Community.sharesStats = shareStats
+                            SharedStatsStore.sync(force = true)
+                        }
                         Nav.pop()
                     } catch (e: Exception) {
                         error = e.message

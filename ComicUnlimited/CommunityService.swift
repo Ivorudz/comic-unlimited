@@ -155,6 +155,9 @@ final class Community {
     /// La base de datos tiene lo de la 0.56 (borrar tu cuenta desde la app).
     private(set) var hasV4 = false
     private(set) var checkedV4 = false
+    /// La base de datos tiene lo de la 0.60 (estadísticas, medallas y favoritos para tus amigos).
+    private(set) var hasV5 = false
+    private(set) var checkedV5 = false
     /// Personas silenciadas en esta comunidad (solo en este iPhone): código → @usuario.
     private(set) var muted: [String: String] = [:]
 
@@ -166,7 +169,7 @@ final class Community {
     nonisolated static func scoped(_ base: String, _ id: String) -> String { id == legacyID ? base : base + "." + id }
     nonisolated static func sessionAccount(_ id: String) -> String { id == legacyID ? "session" : "session-" + id }
     var needsDatabaseUpdate: Bool {
-        isLoggedIn && me != nil && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4))
+        isLoggedIn && me != nil && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4) || (checkedV5 && !hasV5))
     }
     /// Se puede usar lo nuevo de la 0.54.
     var social: Bool { isLoggedIn && me != nil && hasV3 }
@@ -212,10 +215,12 @@ final class Community {
         hasProfileV2 = defaults.bool(forKey: scoped("community.v2"))
         hasV3 = defaults.bool(forKey: scoped("community.v3"))
         hasV4 = defaults.bool(forKey: scoped("community.v4"))
+        hasV5 = defaults.bool(forKey: scoped("community.v5"))
         muted = defaults.dictionary(forKey: scoped(Self.mutedKey)) as? [String: String] ?? [:]
         checkedV2 = false
         checkedV3 = false
         checkedV4 = false
+        checkedV5 = false
         friends = []
         requests = []
         pending = []
@@ -416,6 +421,25 @@ final class Community {
         } catch CommunityError.server {
             setV4(false)
         } catch {}
+        // ¿Y lo de la 0.60?
+        do {
+            let _: [[String: String]]? = try await rest("GET", "profile_stats?select=user_id&limit=1")
+            setV5(true)
+        } catch CommunityError.server {
+            setV5(false)
+        } catch {}
+    }
+
+    private func setV5(_ value: Bool) {
+        hasV5 = value
+        checkedV5 = true
+        UserDefaults.standard.set(value, forKey: scoped("community.v5"))
+    }
+
+    /// Compartir tus números del año, medallas y favoritos con tus amigos (en este iPhone, por comunidad; prendido de entrada).
+    var sharesStats: Bool {
+        get { UserDefaults.standard.object(forKey: scoped("community.shareStats")) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: scoped("community.shareStats")) }
     }
 
     private func setV4(_ value: Bool) {
@@ -891,6 +915,7 @@ final class Community {
         }
         await loadFriends()
         if hasV3 { await SocialStore.shared.syncMyProgress() }
+        if hasV5 { await SharedStatsStore.sync() }
     }
 
     var sharesLists: Bool { hasProfileV2 && (me?.shareLists ?? true) }

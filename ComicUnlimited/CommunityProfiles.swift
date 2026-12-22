@@ -56,7 +56,7 @@ struct DatabaseUpdateBanner: View {
             Label("Falta actualizar la base de datos", systemImage: "arrow.triangle.2.circlepath")
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(Theme.ink)
-            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura, rutas entre amigos y poder borrar tu cuenta: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.")
+            Text("Para respuestas, reacciones, recomendaciones, clubes de lectura, rutas entre amigos, compartir tus estadísticas, medallas y favoritos, y poder borrar tu cuenta: copiá este texto, abrí el SQL Editor de Supabase, pegalo y tocá Run (no borra nada). Lo hace una sola persona, la que creó la comunidad. Después volvé a esta pantalla.")
                 .font(.caption)
                 .foregroundStyle(Theme.ink2)
             HStack {
@@ -119,6 +119,8 @@ struct FriendProfileView: View {
     @State private var loading = true
     @State private var errorText: String?
     @State private var confirmingBlock = false
+    /// Sus números, medallas y favoritos (si los comparte).
+    @State private var shared: SharedStats?
     @Environment(\.dismiss) private var dismiss
     private var community: Community { Community.shared }
 
@@ -163,6 +165,10 @@ struct FriendProfileView: View {
                     stat("\(opinions.filter { $0.rating != nil || $0.thumbs != nil }.count)", "puntuados")
                 }
                 .padding(.top, 14)
+
+                if let shared {
+                    FriendStatsSection(stats: shared)
+                }
 
                 Picker("", selection: $tab) {
                     Text("Comentarios").tag(0)
@@ -247,6 +253,7 @@ struct FriendProfileView: View {
         do {
             profile = try await community.profile(id: userID)
             activity = try await community.activity(of: userID)
+            shared = await SharedStatsStore.fetch(userID)
             if profile != nil, activity.isEmpty, community.friends.contains(where: { $0.id == userID }) == false {
                 errorText = "Para ver sus comentarios y listas, tienen que agregarse los dos."
             }
@@ -270,6 +277,7 @@ struct EditProfileView: View {
     @State private var showCamera = false
     @State private var showHeroes = false
     @State private var shareLists = true
+    @State private var shareStats = true
     @State private var saving = false
     @State private var errorText: String?
     private var community: Community { Community.shared }
@@ -338,6 +346,12 @@ struct EditProfileView: View {
             }
 
             Section {
+                Toggle("Compartir mis estadísticas, medallas y favoritos", isOn: $shareStats)
+            } footer: {
+                Text("Tus amigos ven en tu perfil cuántos cómics leíste este año, páginas, horas, tu mejor racha, tu meta, las series que más leés, tus medallas y tus favoritos. Tu historial (qué leíste, cuándo y cuánto tiempo) queda siempre solo en este iPhone.")
+            }
+
+            Section {
                 Button {
                     Task { await save() }
                 } label: {
@@ -379,6 +393,7 @@ struct EditProfileView: View {
             bio = community.me?.bio ?? ""
             avatar = community.me?.avatar ?? ""
             shareLists = community.me?.shareLists ?? true
+            shareStats = community.sharesStats
         }
     }
 
@@ -394,6 +409,10 @@ struct EditProfileView: View {
                                               avatar: chosen, shareLists: shareLists)
             // La foto anterior ya no se usa: se borra.
             if let old, old != chosen { await community.deleteProfilePhoto(old) }
+            if community.sharesStats != shareStats {
+                community.sharesStats = shareStats
+                await SharedStatsStore.sync(force: true)
+            }
             dismiss()
         } catch {
             errorText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
