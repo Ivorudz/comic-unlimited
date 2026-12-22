@@ -82,7 +82,7 @@ struct ProfileView: View {
             }
             .background { ModernScreenBackground() }
             .appDestinations()
-            .navigationDestination(for: ProfileRoute.self) { ProfileDestination(route: $0) }
+            .navigationDestination(for: ProfileRoute.self) { ProfileDestination(route: $0).tabBarSpace() }
             .navigationTitle("Perfil")
             .toolbar(.hidden, for: .navigationBar)
             .onAppear { BrowsingContext.current = nil }

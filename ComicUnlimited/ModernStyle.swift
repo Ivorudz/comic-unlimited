@@ -170,7 +170,7 @@ struct FloatingTabBar: View {
     @Binding var selection: AppTab
     @Namespace private var slider
     /// Con el teclado abierto la barra se esconde (como en las apps de Apple).
-    @State private var keyboardOpen = false
+    private var keyboardOpen: Bool { TabBarSpace.shared.keyboardOpen }
 
     private struct Item: Identifiable {
         let tab: AppTab
@@ -193,10 +193,10 @@ struct FloatingTabBar: View {
             if !keyboardOpen { bar }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardOpen = true
+            TabBarSpace.shared.keyboardOpen = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardOpen = false
+            TabBarSpace.shared.keyboardOpen = false
         }
     }
 
@@ -255,6 +255,44 @@ struct FloatingTabBar: View {
         .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
         .padding(.horizontal, 18)
         .padding(.bottom, 4)
+        // Alto de la barra, para que cada pantalla le deje lugar abajo (TabBarSpace).
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { TabBarSpace.shared.height = geo.size.height }
+                    .onChange(of: geo.size.height) { _, new in TabBarSpace.shared.height = new }
+            }
+        }
         .sensoryFeedback(.selection, trigger: selection)
     }
+}
+
+/// Lugar que deja cada pantalla abajo para que la barra flotante no tape lo último al bajar hasta el final.
+/// Se pone en cada pantalla de las pestañas (la principal y las que se abren adentro), porque el
+/// lugar que se le pedía al TabView no siempre llegaba a las pantallas de adentro.
+@MainActor @Observable
+final class TabBarSpace {
+    static let shared = TabBarSpace()
+    /// Alto de la barra (se mide al dibujarla).
+    var height: CGFloat = 70
+    var keyboardOpen = false
+    /// Un poco más de aire entre lo último de la pantalla y la barra.
+    static let extra: CGFloat = 16
+}
+
+private struct TabBarSpaceModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if AppearanceSettings.floatingTabBar && !TabBarSpace.shared.keyboardOpen {
+                Color.clear
+                    .frame(height: TabBarSpace.shared.height + TabBarSpace.extra)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Deja lugar abajo para la barra flotante (solo con el Estilo moderno).
+    func tabBarSpace() -> some View { modifier(TabBarSpaceModifier()) }
 }

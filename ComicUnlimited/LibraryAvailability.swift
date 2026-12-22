@@ -9,9 +9,10 @@ struct AppDestinations: ViewModifier {
     func body(content: Content) -> some View {
         content
             .navigationDestination(for: CVRoute.self) { route in
-                CVDestination(route: route)
+                CVDestination(route: route).tabBarSpace()
             }
             .navigationDestination(for: LibraryRoute.self) { route in
+                Group {
                 switch route {
                 case .series(let id): SeriesFolderView(seriesID: id)
                 case .status(let state): StatusFolderView(state: state)
@@ -35,8 +36,11 @@ struct AppDestinations: ViewModifier {
                         .navigationTitle("Revisar conexión")
                         .navigationBarTitleDisplayMode(.inline)
                 }
+                }
+                .tabBarSpace()
             }
             .navigationDestination(for: CommunityRoute.self) { route in
+                Group {
                 switch route {
                 case .friends: FriendsView()
                 case .settings: CommunitySettingsView()
@@ -52,6 +56,8 @@ struct AppDestinations: ViewModifier {
                 case .guideBlock(let route, let start, let path): GuideBlockView(routeID: route, blockID: start, pathRaw: path)
                 case .club(let id): ClubView(clubID: id)
                 }
+                }
+                .tabBarSpace()
             }
     }
 }
@@ -252,7 +258,7 @@ struct FindInSourcesView: View {
                         }
                         ForEach(posts) { post in
                             NavigationLink {
-                                WordPressPostView(post: post)
+                                WordPressPostView(post: post).tabBarSpace()
                             } label: {
                                 HStack(spacing: 12) {
                                     RemoteCover(url: post.coverURL).frame(width: 52)

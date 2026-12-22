@@ -91,8 +91,8 @@ struct RootView: View {
                 .toolbar(AppearanceSettings.floatingTabBar ? .hidden : .automatic, for: .tabBar)
         }
         .environment(\.selectTab, { tab = $0 })
-        // Barra flotante: las pantallas le dejan lugar abajo y el contenido pasa por detrás (se ve difuminado).
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        // Barra flotante: va encima; cada pantalla le deja lugar abajo (tabBarSpace) y el contenido pasa por detrás.
+        .overlay(alignment: .bottom) {
             if AppearanceSettings.floatingTabBar {
                 FloatingTabBar(selection: $tab)
             }

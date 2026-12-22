@@ -205,7 +205,7 @@ struct WordPressView: View {
 
                 ForEach(posts) { post in
                     NavigationLink {
-                        WordPressPostView(post: post)
+                        WordPressPostView(post: post).tabBarSpace()
                     } label: {
                         HStack(spacing: 12) {
                             RemoteCover(url: post.coverURL).frame(width: 52)
@@ -433,7 +433,7 @@ struct WordPressSiteCard: View {
             Text("Mi página WordPress").font(.headline).foregroundStyle(Theme.ink)
             if let url = WordPressClient.normalized(site), !editing {
                 NavigationLink {
-                    WordPressView()
+                    WordPressView().tabBarSpace()
                 } label: {
                     HStack {
                         Image(systemName: "globe").foregroundStyle(Theme.magenta)

@@ -58,10 +58,10 @@ struct HomeView: View {
             }
             .appDestinations()
             .navigationDestination(for: HomeRoute.self) { route in
-                HomeGridScreen(route: route, discover: discover, forYou: forYou, genres: genres)
+                HomeGridScreen(route: route, discover: discover, forYou: forYou, genres: genres).tabBarSpace()
             }
             .navigationDestination(for: Comic.self) { comic in
-                DetailView(comic: comic, onRead: onRead)
+                DetailView(comic: comic, onRead: onRead).tabBarSpace()
             }
             .navigationTitle("Inicio")
             .toolbar(.hidden, for: .navigationBar)

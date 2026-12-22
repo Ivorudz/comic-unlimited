@@ -394,7 +394,7 @@ struct AppearanceScreen: View {
 
             Section {
                 NavigationLink {
-                    HomeSectionsScreen()
+                    HomeSectionsScreen().tabBarSpace()
                 } label: {
                     LabeledContent("Filas de Inicio", value: "\(settings.visibleHomeSections.count) de \(settings.homeOrder.count)")
                 }

@@ -26,7 +26,7 @@ struct TabStack<Content: View>: View {
     @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack(path: $path) { content() }
+        NavigationStack(path: $path) { content().tabBarSpace() }
             .onChange(of: TabReselect.shared.taps[tab, default: 0]) {
                 guard !path.isEmpty else { return }
                 path = NavigationPath()

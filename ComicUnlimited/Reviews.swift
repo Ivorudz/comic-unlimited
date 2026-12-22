@@ -1011,7 +1011,7 @@ struct CommunitySettingsView: View {
                 }
                 Button("Cambiar la contraseña") { sheet = .password }
                 NavigationLink {
-                    MutedPeopleView()
+                    MutedPeopleView().tabBarSpace()
                 } label: {
                     HStack {
                         Text("Silenciados")
