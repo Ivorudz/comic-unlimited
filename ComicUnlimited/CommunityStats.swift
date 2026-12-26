@@ -101,7 +101,7 @@ enum SharedStatsStore {
 
 extension SharedStats {
     /// La medalla que eligió mostrar (con su dibujo), si la tiene.
-    var featured: Medal? {
+    @MainActor var featured: Medal? {
         guard let featuredMedal, medals.contains(featuredMedal) else { return nil }
         return Medals.all(ReadingStats(reads: [], sessions: []), route: GuideProgress.Score())
             .first { $0.id == featuredMedal }
