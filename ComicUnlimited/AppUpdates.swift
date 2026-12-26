@@ -220,6 +220,7 @@ struct UpdateSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var copied = false
+    @State private var settingUp = false
 
     var body: some View {
         NavigationStack {
@@ -257,16 +258,17 @@ struct UpdateSheet: View {
                         Text("Cómo actualizar")
                             .font(.headline)
                             .foregroundStyle(Theme.ink)
-                        Text("1. Tocá \"Copiar el link\".\n2. Cerrá esta app y abrí LiveContainer.\n3. Tocá ＋ (arriba a la izquierda) → \"Instalar desde URL\" y pegá el link.\n4. Si pregunta, elegí reemplazar la versión que ya tenés.")
+                        Text(UpdateShortcut.ready
+                             ? "Se abre tu atajo, esta app se cierra y LiveContainer instala la versión nueva. Si pregunta, elegí reemplazar la que ya tenés."
+                             : "Con un atajo de la app Atajos, LiveContainer la instala solo. Se arma una sola vez.")
                             .font(.subheadline)
                             .foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
 
                         Button {
-                            UIPasteboard.general.string = release.ipaURL
-                            withAnimation { copied = true }
+                            if UpdateShortcut.ready { UpdateShortcut.run() } else { settingUp = true }
                         } label: {
-                            Label(copied ? "Link copiado ✓" : "Copiar el link", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            Label(UpdateShortcut.ready ? "Actualizar ahora" : "Armar el atajo y actualizar", systemImage: "arrow.down.app")
                                 .font(.body.weight(.heavy))
                                 .foregroundStyle(Theme.onAccent)
                                 .frame(maxWidth: .infinity)
@@ -274,28 +276,60 @@ struct UpdateSheet: View {
                                 .background(Theme.magenta, in: RoundedRectangle(cornerRadius: 12))
                         }
                         .buttonStyle(.plain)
-
-                        Button {
-                            if let url = URL(string: release.ipaURL) { openURL(url) }
-                        } label: {
-                            Label("Bajarlo con Safari", systemImage: "safari")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.ink)
-                                .frame(maxWidth: .infinity)
-                                .padding(13)
-                                .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
+                        if UpdateShortcut.ready {
+                            Button("Armar el atajo otra vez") { settingUp = true }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.magenta)
+                                .frame(minHeight: 44)
                         }
-                        .buttonStyle(.plain)
-                        Text("Con Safari: cuando termine de bajar, abrí el archivo y compartilo con LiveContainer, como hacés siempre.")
-                            .font(.caption)
-                            .foregroundStyle(Theme.ink2)
                     }
+
+                    DisclosureGroup("Otras formas") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("1. Tocá \"Copiar el link\".\n2. Cerrá esta app y abrí LiveContainer.\n3. Tocá ＋ (arriba a la izquierda) → \"Instalar desde URL\" y pegá el link.\n4. Si pregunta, elegí reemplazar la versión que ya tenés.")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Button {
+                                UIPasteboard.general.string = release.ipaURL
+                                withAnimation { copied = true }
+                            } label: {
+                                Label(copied ? "Link copiado ✓" : "Copiar el link", systemImage: copied ? "checkmark" : "doc.on.doc")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(Theme.ink)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(13)
+                                    .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                if let url = URL(string: release.ipaURL) { openURL(url) }
+                            } label: {
+                                Label("Bajarlo con Safari", systemImage: "safari")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(Theme.ink)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(13)
+                                    .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
+                            Text("Con Safari: cuando termine de bajar, abrí el archivo y compartilo con LiveContainer, como hacés siempre.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.ink2)
+                        }
+                        .padding(.top, 8)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .tint(Theme.magenta)
                 }
                 .padding(18)
             }
             .background { ModernScreenBackground() }
             .navigationTitle("Versión nueva")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $settingUp) { UpdateShortcutSetup() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Más tarde") { dismiss() }
@@ -311,5 +345,152 @@ struct UpdateSheet: View {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !$0.hasPrefix("#") }
             .map { $0.hasPrefix("- ") ? String($0.dropFirst(2)) : $0 }
+    }
+}
+
+
+// MARK: - Actualizar con un atajo (app Atajos de Apple)
+
+/// LiveContainer instala una app con el link `livecontainer://install?url=…`, pero si ese link se abre desde
+/// adentro de una app que corre en LiveContainer, solo avisa "reiniciá LiveContainer". Por eso lo abre un atajo:
+/// la app abre el atajo, se cierra sola al quedar atrás, y el atajo (después de esperar 2 segundos) abre el link
+/// con LiveContainer ya libre. Las apps no pueden crear atajos: la persona lo arma una vez (`UpdateShortcutSetup`).
+enum UpdateShortcut {
+    static let name = "Actualizar Comic Unlimited"
+    /// Siempre baja la versión más nueva del iPhone (la Release "latest").
+    static let installLink = "livecontainer://install?url=https://github.com/ivorudz/comic-unlimited/releases/latest/download/ComicUnlimited.ipa"
+    private static let readyKey = "updates.shortcutReady"
+
+    static var ready: Bool {
+        get { UserDefaults.standard.bool(forKey: readyKey) }
+        set { UserDefaults.standard.set(newValue, forKey: readyKey) }
+    }
+
+    private static var closeObserver: NSObjectProtocol?
+
+    /// Abre el atajo y, cuando la app queda atrás, la cierra para que LiveContainer pueda instalar.
+    @MainActor static func run() {
+        var components = URLComponents()
+        components.scheme = "shortcuts"
+        components.host = "run-shortcut"
+        components.queryItems = [URLQueryItem(name: "name", value: name)]
+        guard let url = components.url else { return }
+        UIApplication.shared.open(url) { opened in
+            guard opened, closeObserver == nil else { return }
+            closeObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                // Todo queda guardado en el teléfono; se cierra para que LiveContainer quede libre.
+                exit(0)
+            }
+        }
+    }
+
+    /// Abre la app Atajos en un atajo nuevo.
+    @MainActor static func openShortcutsApp() {
+        if let url = URL(string: "shortcuts://create-shortcut") { UIApplication.shared.open(url) }
+    }
+}
+
+/// Pasos para armar el atajo una sola vez.
+struct UpdateShortcutSetup: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var copiedLink = false
+    @State private var copiedName = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Las apps no pueden crear atajos solas, así que se arma una vez a mano (2 minutos). Después, \"Actualizar ahora\" lo usa siempre.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    step(1, "Copiá el link (es siempre el mismo: baja la versión más nueva).") {
+                        copyButton(copiedLink ? "Link copiado ✓" : "Copiar el link", icon: "link") {
+                            UIPasteboard.general.string = UpdateShortcut.installLink
+                            copiedLink = true; copiedName = false
+                        }
+                    }
+                    step(2, "Abrí Atajos. Se abre un atajo nuevo.") {
+                        copyButton("Abrir Atajos", icon: "square.on.square") { UpdateShortcut.openShortcutsApp() }
+                    }
+                    step(3, "Tocá \"Agregar acción\", buscá **Esperar** y tocala. Tocá el número y poné **2** segundos.") { EmptyView() }
+                    step(4, "Abajo, en la barra de búsqueda, buscá **Abrir URL** y tocala. Tocá \"URL\" y pegá el link.") { EmptyView() }
+                    step(5, "Arriba, tocá el nombre del atajo → Cambiar nombre, y poné exactamente:") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(UpdateShortcut.name)
+                                .font(.body.weight(.bold).monospaced())
+                                .foregroundStyle(Theme.ink)
+                                .textSelection(.enabled)
+                            copyButton(copiedName ? "Nombre copiado ✓" : "Copiar el nombre", icon: "textformat") {
+                                UIPasteboard.general.string = UpdateShortcut.name
+                                copiedName = true; copiedLink = false
+                            }
+                        }
+                    }
+                    step(6, "Tocá OK (o Listo) y volvé a esta app.") { EmptyView() }
+
+                    Button {
+                        UpdateShortcut.ready = true
+                        dismiss()
+                        UpdateShortcut.run()
+                    } label: {
+                        Label("Ya lo armé: actualizar", systemImage: "checkmark.circle.fill")
+                            .font(.body.weight(.heavy))
+                            .foregroundStyle(Theme.onAccent)
+                            .frame(maxWidth: .infinity)
+                            .padding(13)
+                            .background(Theme.magenta, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 6)
+
+                    Text("Al actualizar, esta app se cierra sola (tus cómics, listas y ajustes quedan guardados), el atajo abre LiveContainer y la instala. Si pregunta, elegí reemplazar la versión que ya tenés. Si Atajos dice que no encuentra el atajo, revisá que el nombre sea exactamente el de arriba.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(18)
+            }
+            .background { ModernScreenBackground() }
+            .navigationTitle("Armar el atajo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } }
+            }
+        }
+    }
+
+    private func step<Extra: View>(_ number: Int, _ text: LocalizedStringKey, @ViewBuilder extra: () -> Extra) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(number)")
+                .font(.subheadline.weight(.heavy))
+                .foregroundStyle(Theme.onAccent)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Theme.magenta))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                extra()
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func copyButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Theme.chip, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
     }
 }
