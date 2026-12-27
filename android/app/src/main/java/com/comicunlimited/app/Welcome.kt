@@ -92,14 +92,14 @@ fun WelcomeScreen(onFinish: (toLibrary: Boolean) -> Unit) {
 
     val primaryTitle = when (step) {
         0 -> "Empezar"
-        1 -> if (Settings.hasComicVine || cvKey.isBlank()) "Seguir" else "Guardar y seguir"
-        2 -> if (Settings.hasMetron || (metronUser.isBlank() && metronPassword.isEmpty())) "Seguir" else "Guardar y seguir"
+        1 -> if (Settings.hasComicVine) "Seguir" else if (cvKey.isBlank()) "Conseguir mi clave" else "Guardar y seguir"
+        2 -> if (Settings.hasMetron) "Seguir" else if (metronUser.isBlank() && metronPassword.isEmpty()) "Conectar mi cuenta" else "Guardar y seguir"
         3 -> "Seguir"
         else -> "Importar mis cómics"
     }
     val primaryEnabled = when (step) {
-        1 -> Settings.hasComicVine || cvKey.isNotBlank()
-        2 -> Settings.hasMetron || (metronUser.isNotBlank() && metronPassword.isNotEmpty())
+        // Escribió solo el usuario o solo la contraseña.
+        2 -> Settings.hasMetron || metronUser.isBlank() == metronPassword.isEmpty()
         else -> true
     }
     val secondaryTitle = when (step) {
@@ -156,6 +156,9 @@ fun WelcomeScreen(onFinish: (toLibrary: Boolean) -> Unit) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp)) {
                 PrimaryButton(primaryTitle, enabled = primaryEnabled) {
                     when {
+                        // Sin nada escrito, el botón abre la página para conseguir la clave (AccountSignUp.kt).
+                        step == 1 && !Settings.hasComicVine && cvKey.isBlank() -> { AccountSignUp.open = SignUpService.COMIC_VINE; return@PrimaryButton }
+                        step == 2 && !Settings.hasMetron && metronUser.isBlank() -> { AccountSignUp.open = SignUpService.METRON; return@PrimaryButton }
                         step == 1 && !Settings.hasComicVine -> { Settings.saveComicVineKey(cvKey); cvKey = "" }
                         step == 2 && !Settings.hasMetron -> { Settings.saveMetron(metronUser, metronPassword); metronPassword = "" }
                         step == last -> { onFinish(true); return@PrimaryButton }
@@ -201,7 +204,6 @@ private fun ComicVinePage(key: String, onKey: (String) -> Unit) {
             Numbered(2, "Creá tu cuenta gratis, o entrá si ya tenés una.")
             Numbered(3, "Listo: la app encuentra tu clave y la guarda sola.")
         }
-        PrimaryButton("Conseguir mi clave") { AccountSignUp.open = SignUpService.COMIC_VINE }
         if (pasting || key.isNotEmpty()) {
             ComicVineKeyField(key, onKey)
         } else {
@@ -225,7 +227,6 @@ private fun MetronPage(user: String, password: String, onUser: (String) -> Unit,
             Numbered(2, "Creá tu cuenta gratis (te mandan un mail para confirmarla), o entrá si ya tenés una.")
             Numbered(3, "Listo: la app crea tu clave y la guarda sola, sin tu contraseña.")
         }
-        PrimaryButton("Conectar mi cuenta") { AccountSignUp.open = SignUpService.METRON }
         if (typing || user.isNotEmpty() || password.isNotEmpty()) {
             MetronFields(user, password, onUser, onPassword)
             Text("Queda guardada solo en este teléfono. Conviene usar una contraseña que no uses en otros sitios.",

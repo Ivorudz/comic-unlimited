@@ -158,18 +158,6 @@ struct WelcomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modernCard(cornerRadius: 14)
 
-                Button {
-                    focused = false
-                    signUp = .comicVine
-                } label: {
-                    Label("Conseguir mi clave", systemImage: "key.fill")
-                        .font(.body.weight(.heavy))
-                        .frame(maxWidth: .infinity, minHeight: 24)
-                        .padding(13)
-                        .detailButtonBackground(.accent)
-                }
-                .buttonStyle(.plain)
-
                 DisclosureGroup("Ya tengo mi clave", isExpanded: $pastingKey) {
                     HStack(spacing: 8) {
                         field(TextField("Pegá tu clave acá", text: $comicVineKey)
@@ -213,18 +201,6 @@ struct WelcomeView: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modernCard(cornerRadius: 14)
-
-                Button {
-                    focused = false
-                    signUp = .metron
-                } label: {
-                    Label("Conectar mi cuenta", systemImage: "key.fill")
-                        .font(.body.weight(.heavy))
-                        .frame(maxWidth: .infinity, minHeight: 24)
-                        .padding(13)
-                        .detailButtonBackground(.accent)
-                }
-                .buttonStyle(.plain)
 
                 DisclosureGroup("Prefiero escribir usuario y contraseña", isExpanded: $typingMetron) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -308,8 +284,8 @@ struct WelcomeView: View {
     private var primaryTitle: String {
         switch step {
         case .hello: "Empezar"
-        case .comicVine: hasComicVine || comicVineKey.isBlank ? "Seguir" : "Guardar y seguir"
-        case .metron: hasMetron || (metronUser.isBlank && metronPassword.isEmpty) ? "Seguir" : "Guardar y seguir"
+        case .comicVine: hasComicVine ? "Seguir" : comicVineKey.isBlank ? "Conseguir mi clave" : "Guardar y seguir"
+        case .metron: hasMetron ? "Seguir" : metronUser.isBlank && metronPassword.isEmpty ? "Conectar mi cuenta" : "Guardar y seguir"
         case .marvel: "Seguir"
         case .done: "Importar mis cómics"
         }
@@ -317,8 +293,8 @@ struct WelcomeView: View {
 
     private var primaryDisabled: Bool {
         switch step {
-        case .comicVine: !hasComicVine && comicVineKey.isBlank
-        case .metron: !hasMetron && (metronUser.isBlank || metronPassword.isEmpty)
+        // Escribió solo el usuario o solo la contraseña.
+        case .metron: !hasMetron && metronUser.isBlank != metronPassword.isEmpty
         default: false
         }
     }
@@ -335,6 +311,13 @@ struct WelcomeView: View {
     private func primaryAction() {
         focused = false
         switch step {
+        // Sin nada escrito, el botón abre la página para conseguir la clave (AccountSignUp.swift).
+        case .comicVine where !hasComicVine && comicVineKey.isBlank:
+            signUp = .comicVine
+            return
+        case .metron where !hasMetron && metronUser.isBlank && metronPassword.isEmpty:
+            signUp = .metron
+            return
         case .comicVine where !hasComicVine:
             UserDefaults.standard.set(comicVineKey.trimmingCharacters(in: .whitespacesAndNewlines),
                                       forKey: ComicVineKey.storageKey)

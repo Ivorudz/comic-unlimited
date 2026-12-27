@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -334,7 +335,8 @@ fun AccountSignUpScreen(service: SignUpService, onClose: () -> Unit) {
                     if (model.loading || model.checking) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), color = AppColors.accent, strokeWidth = 2.dp)
                 }
             }
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            // clipToBounds: sin esto la página se dibuja también arriba de la guía y la tapa.
+            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                 AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())
                 if (model.loadFailed) {
                     Column(Modifier.fillMaxSize().background(AppColors.paper).padding(24.dp),
