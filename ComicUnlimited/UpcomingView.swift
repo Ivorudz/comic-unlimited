@@ -85,7 +85,7 @@ final class UpcomingModel {
         accountsChanged()
     }
 
-    private func accountsChanged() {
+    func accountsChanged() {
         cache = [:]
         state = .idle
         AccountsState.shared.changed()
@@ -173,7 +173,7 @@ final class UpcomingModel {
         }
         switch source {
         case .metron:
-            var issues = try await MetronClient(user: MetronAccount.user, password: MetronAccount.password)
+            var issues = try await MetronClient()
                 .issues(from: range.start, to: range.end, publisher: publisher?.query, maxPages: maxPages, onProgress: show)
             if let publisher {
                 for i in issues.indices { issues[i].publisher = publisher.label }
@@ -677,7 +677,8 @@ struct AccountsForm: View {
     @State private var metronUser = ""
     @State private var metronPassword = ""
     @State private var comicVineKey = ""
-    @State private var gettingKey = false
+    @State private var signUp: SignUpService?
+    @State private var typingMetron = false
     @State private var marvelEmail = ""
     @State private var marvelPassword = ""
     @State private var marvelSaved = MarvelAccount.isSet
@@ -691,18 +692,25 @@ struct AccountsForm: View {
                 Text("Recomendado para Próximos (lo que sale cada semana, por editorial) y para los géneros de Inicio.")
                     .font(.subheadline).foregroundStyle(Theme.ink2)
                 if model.hasMetron {
-                    Text("Conectado como \(MetronAccount.user)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Text(MetronAccount.connectedLabel).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
                     Button("Quitar cuenta de Metron", role: .destructive) { model.forgetMetron() }
                         .font(.subheadline)
                 } else {
-                    Link("Crear cuenta en metron.cloud", destination: URL(string: "https://metron.cloud")!)
-                        .font(.subheadline).foregroundStyle(Theme.magenta)
-                    field(TextField("Usuario de Metron", text: $metronUser))
-                    field(SecureField("Contraseña de Metron", text: $metronPassword))
-                    saveButton(disabled: metronUser.trimmingCharacters(in: .whitespaces).isEmpty || metronPassword.isEmpty) {
-                        model.saveMetron(user: metronUser, password: metronPassword)
-                        metronPassword = ""
+                    signUpButton("Conectar mi cuenta de Metron", .metron)
+                    Text("Creá tu cuenta gratis o entrá acá mismo: la app guarda tu clave sola, sin tu contraseña.")
+                        .font(.footnote).foregroundStyle(Theme.ink2)
+                    DisclosureGroup("Prefiero escribir usuario y contraseña", isExpanded: $typingMetron) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            field(TextField("Usuario de Metron", text: $metronUser))
+                            field(SecureField("Contraseña de Metron", text: $metronPassword))
+                            saveButton(disabled: metronUser.trimmingCharacters(in: .whitespaces).isEmpty || metronPassword.isEmpty) {
+                                model.saveMetron(user: metronUser, password: metronPassword)
+                                metronPassword = ""
+                            }
+                        }
+                        .padding(.top, 8)
                     }
+                    .font(.subheadline)
                 }
             }
 
@@ -715,14 +723,7 @@ struct AccountsForm: View {
                     Button("Quitar clave de Comic Vine", role: .destructive) { model.forgetComicVineKey() }
                         .font(.subheadline)
                 } else {
-                    Button { gettingKey = true } label: {
-                        Label("Conseguir mi clave", systemImage: "key.fill")
-                            .font(.body.weight(.heavy))
-                            .frame(maxWidth: .infinity, minHeight: 24)
-                            .padding(12)
-                            .detailButtonBackground(.accent)
-                    }
-                    .buttonStyle(.plain)
+                    signUpButton("Conseguir mi clave", .comicVine)
                     Text("Creá tu cuenta gratis o entrá acá mismo: la app guarda tu clave sola. Si ya la tenés, pegala abajo.")
                         .font(.footnote).foregroundStyle(Theme.ink2)
                     field(TextField("Pegá tu clave acá", text: $comicVineKey).font(.system(.body, design: .monospaced)))
@@ -771,12 +772,23 @@ struct AccountsForm: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.ink2)
         }
-        .fullScreenCover(isPresented: $gettingKey) {
-            ComicVineSignUpScreen { saved in
-                gettingKey = false
-                if saved { model.saveComicVineKey(ComicVineKey.current) }
+        .fullScreenCover(item: $signUp) { service in
+            AccountSignUpScreen(service: service) { saved in
+                signUp = nil
+                if saved { model.accountsChanged() }
             }
         }
+    }
+
+    private func signUpButton(_ title: String, _ service: SignUpService) -> some View {
+        Button { signUp = service } label: {
+            Label(title, systemImage: "key.fill")
+                .font(.body.weight(.heavy))
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .padding(12)
+                .detailButtonBackground(.accent)
+        }
+        .buttonStyle(.plain)
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

@@ -78,7 +78,7 @@ extension MetronClient {
     }
 
     static var current: MetronClient? {
-        MetronAccount.isSet ? MetronClient(user: MetronAccount.user, password: MetronAccount.password) : nil
+        MetronAccount.isSet ? MetronClient() : nil
     }
 }
 

@@ -33,10 +33,10 @@ struct WelcomeView: View {
     @State private var metronPassword = ""
     @State private var hasComicVine = !ComicVineKey.current.isEmpty
     @State private var hasMetron = MetronAccount.isSet
-    @State private var gettingKey = false
+    @State private var signUp: SignUpService?
     @State private var pastingKey = false
+    @State private var typingMetron = false
     @FocusState private var focused: Bool
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ZStack {
@@ -61,12 +61,13 @@ struct WelcomeView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
         .preferredColorScheme(AppearanceSettings.shared.scheme.colorScheme)
         .tint(Theme.magenta)
-        .fullScreenCover(isPresented: $gettingKey) {
-            ComicVineSignUpScreen { saved in
-                gettingKey = false
+        .fullScreenCover(item: $signUp) { service in
+            AccountSignUpScreen(service: service) { saved in
+                signUp = nil
                 guard saved else { return }
-                hasComicVine = true
+                if service == .comicVine { hasComicVine = true } else { hasMetron = true }
                 comicVineKey = ""
+                metronPassword = ""
                 AccountsState.shared.changed()
                 go(1)
             }
@@ -159,7 +160,7 @@ struct WelcomeView: View {
 
                 Button {
                     focused = false
-                    gettingKey = true
+                    signUp = .comicVine
                 } label: {
                     Label("Conseguir mi clave", systemImage: "key.fill")
                         .font(.body.weight(.heavy))
@@ -202,23 +203,40 @@ struct WelcomeView: View {
             header("calendar.badge.clock", "Metron (opcional)",
                    "Otra base de datos de cómics, también gratis. Con tu cuenta, Próximos muestra lo que sale cada semana y Inicio arma filas por género.")
             if hasMetron {
-                savedLabel("Conectado como \(MetronAccount.user)")
+                savedLabel(MetronAccount.connectedLabel)
             } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    numbered(1, "Tocá **Conectar mi cuenta**. Se abre la página de Metron acá adentro.")
+                    numbered(2, "Creá tu cuenta gratis (te mandan un mail para confirmarla), o entrá si ya tenés una.")
+                    numbered(3, "Listo: la app crea tu clave y la guarda sola, sin tu contraseña.")
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modernCard(cornerRadius: 14)
+
                 Button {
-                    openURL(URL(string: "https://metron.cloud")!)
+                    focused = false
+                    signUp = .metron
                 } label: {
-                    Label("Crear cuenta en metron.cloud", systemImage: "safari")
+                    Label("Conectar mi cuenta", systemImage: "key.fill")
                         .font(.body.weight(.heavy))
                         .frame(maxWidth: .infinity, minHeight: 24)
                         .padding(13)
-                        .detailButtonBackground(.secondary)
+                        .detailButtonBackground(.accent)
                 }
                 .buttonStyle(.plain)
-                field(TextField("Usuario de Metron", text: $metronUser).textContentType(.username))
-                field(SecureField("Contraseña de Metron", text: $metronPassword).textContentType(.password))
-                Text("Queda guardada solo en este iPhone. Conviene usar una contraseña que no uses en otros sitios.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.ink2)
+
+                DisclosureGroup("Prefiero escribir usuario y contraseña", isExpanded: $typingMetron) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        field(TextField("Usuario de Metron", text: $metronUser).textContentType(.username))
+                        field(SecureField("Contraseña de Metron", text: $metronPassword).textContentType(.password))
+                        Text("Queda guardada solo en este iPhone. Conviene usar una contraseña que no uses en otros sitios.")
+                            .font(.footnote.weight(.regular))
+                            .foregroundStyle(Theme.ink2)
+                    }
+                    .padding(.top, 8)
+                }
+                .font(.subheadline.weight(.semibold))
             }
         }
     }

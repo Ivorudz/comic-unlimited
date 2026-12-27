@@ -2,21 +2,60 @@ import SwiftUI
 import WebKit
 import Observation
 
-// "Conseguir mi clave" (0.61): la página de Comic Vine adentro de la app. La persona crea su cuenta o entra
-// ahí mismo (la app no completa ni guarda su mail ni su contraseña) y, cuando la página muestra SU clave,
-// la app la reconoce, la prueba y la guarda sola. Así no se pierde la sesión entre Safari, el mail y la app.
+// Conseguir las claves gratis adentro de la app (0.61): la página de Comic Vine o de Metron, con una guía arriba.
+// La persona crea su cuenta o entra ahí mismo (la app no completa ni guarda su mail ni su contraseña) y la app
+// reconoce su clave y la guarda sola. Así no se pierde la sesión entre Safari, el mail y la app.
+
+enum SignUpService: Identifiable {
+    case comicVine, metron
+
+    var id: Self { self }
+
+    var name: String { self == .comicVine ? "Comic Vine" : "Metron" }
+
+    /// La primera página. En Metron, si no entraste, esta página lleva sola a la de entrar.
+    var firstPage: URL { self == .comicVine ? ComicVineSignUp.keyPage : MetronSignUp.tokensPage }
+
+    /// Solo se busca la clave en páginas del propio sitio.
+    func owns(_ url: URL?) -> Bool {
+        guard let url, url.scheme == "https", let host = url.host?.lowercased() else { return false }
+        return self == .comicVine ? ComicVineSignUp.hosts.contains(host) : host == "metron.cloud"
+    }
+}
+
+/// Metron: la clave ("API token") se crea en la página "API Tokens" de tu cuenta y se ve una sola vez.
+enum MetronSignUp {
+    static let tokensPage = URL(string: "https://metron.cloud/accounts/tokens/")!
+    static let signUpPage = URL(string: "https://metron.cloud/accounts/signup/")!
+
+    /// En qué página está la persona: "token|CLAVE|usuario", "tokens", "mail" (falta confirmar), "in" (entró) o "".
+    static let look = """
+    const icon = document.querySelector('a.navbar-item[href^="/accounts/"] .fa-user');
+    const link = icon ? icon.closest('a').getAttribute('href').split('/')[2] : '';
+    const user = decodeURIComponent(link || '');
+    const fresh = document.querySelector('#new-token-value');
+    if (fresh && /^[0-9a-zA-Z_-]{40,200}$/.test(fresh.value)) return 'token|' + fresh.value + '|' + user;
+    if (/^\\/accounts\\/tokens\\/?$/.test(location.pathname)) return 'tokens';
+    if (/^\\/accounts\\/account_activation_sent/.test(location.pathname)) return 'mail';
+    if (document.querySelector('form[action="/accounts/logout/"]')) return 'in';
+    return '';
+    """
+
+    /// Toca "Generate Token" en su página, con el nombre de la app (para poder reconocerla y sacarla ahí).
+    static let create = """
+    const name = document.querySelector('form[method="post"] input[name="name"]');
+    if (!name) return false;
+    name.value = 'Comic Unlimited (iPhone)';
+    name.form.querySelector('button[type="submit"]').click();
+    return true;
+    """
+}
 
 enum ComicVineSignUp {
     /// La página de la clave, siempre nueva. Comic Vine le pide al navegador que la guarde 20 minutos: sin el número
     /// del final, después de entrar se seguía viendo la copia de antes ("You must log in…"), como si no hubieras entrado.
     static var keyPage: URL { URL(string: "https://comicvine.gamespot.com/api/?cu=\(UInt64.random(in: 1...UInt64.max))")! }
     static let hosts: Set<String> = ["comicvine.gamespot.com", "comicvine.com", "www.comicvine.com"]
-
-    /// Solo se busca la clave en páginas de Comic Vine.
-    static func isComicVine(_ url: URL?) -> Bool {
-        guard let url, url.scheme == "https", let host = url.host?.lowercased() else { return false }
-        return hosts.contains(host)
-    }
 
     /// Busca la clave (40 letras y números) en la página que se ve. Si no está (otra página de Comic Vine, o una
     /// copia vieja de la página de la clave), pide la página de la clave nueva con su misma sesión.
@@ -46,10 +85,13 @@ enum ComicVineSignUp {
 
 @MainActor
 @Observable
-final class ComicVineSignUpModel {
+final class AccountSignUpModel {
     enum State: Equatable { case waiting, checking, saved, failed(String) }
 
+    let service: SignUpService
     var state: State = .waiting
+    /// Metron: creó la cuenta y falta tocar el link que le mandaron por mail.
+    var needsMail = false
     var isLoading = true
     var loadFailed = false
     var canGoBack = false
@@ -58,19 +100,61 @@ final class ComicVineSignUpModel {
     /// Claves que Comic Vine no aceptó: no se vuelven a probar solas.
     @ObservationIgnored private var rejected: Set<String> = []
 
-    func openKeyPage() {
+    /// Metron: la clave se crea una sola vez por pantalla, y no se insiste en ir a su página.
+    @ObservationIgnored private var createdToken = false
+    @ObservationIgnored private var tokenVisits = 0
+
+    init(service: SignUpService) { self.service = service }
+
+    func open(_ url: URL? = nil) {
         loadFailed = false
         if case .failed = state { state = .waiting }
         rejected = []
-        web?.load(URLRequest(url: ComicVineSignUp.keyPage))
+        tokenVisits = 0
+        web?.load(URLRequest(url: url ?? service.firstPage, cachePolicy: .reloadIgnoringLocalCacheData))
+    }
+
+    /// Volvió a la app (por ejemplo, del mail de confirmación): se fija de nuevo, sin recargar lo que estaba escribiendo.
+    func cameBack() async {
+        if needsMail { open() } else { await lookForKey() }
     }
 
     /// Mira si ya aparece la clave (al terminar de cargar una página y al volver a la app).
     func lookForKey() async {
-        guard !searching, state != .saved, state != .checking,
-              let web, ComicVineSignUp.isComicVine(web.url) else { return }
+        guard !searching, state != .saved, state != .checking, let web, service.owns(web.url) else { return }
         searching = true
         defer { searching = false }
+        switch service {
+        case .comicVine: await lookForComicVineKey(web)
+        case .metron: await lookForMetronToken(web)
+        }
+    }
+
+    private func lookForMetronToken(_ web: WKWebView) async {
+        let found = try? await web.callAsyncJavaScript(MetronSignUp.look, arguments: [:], in: nil, contentWorld: .defaultClient)
+        let parts = ((found as? String) ?? "").split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        needsMail = parts.first == "mail"
+        switch parts.first {
+        case "token" where parts.count == 3:
+            MetronAccount.save(token: parts[1], user: parts[2])
+            saved()
+        case "tokens":
+            if createdToken {
+                state = .failed("No pude crear la clave sola. Tocá \u{201C}Generate Token\u{201D} en la página y la guardo.")
+            } else {
+                createdToken = true
+                _ = try? await web.callAsyncJavaScript(MetronSignUp.create, arguments: [:], in: nil, contentWorld: .defaultClient)
+            }
+        case "in" where tokenVisits < 3:
+            // Ya entró: a la página de las claves.
+            tokenVisits += 1
+            web.load(URLRequest(url: MetronSignUp.tokensPage, cachePolicy: .reloadIgnoringLocalCacheData))
+        default:
+            break
+        }
+    }
+
+    private func lookForComicVineKey(_ web: WKWebView) async {
         let found = try? await web.callAsyncJavaScript(ComicVineSignUp.findKey, arguments: [:], in: nil, contentWorld: .defaultClient)
         guard let key = found as? String, key.count == 40, !rejected.contains(key) else { return }
 
@@ -89,32 +173,44 @@ final class ComicVineSignUpModel {
 
     private func save(_ key: String) {
         UserDefaults.standard.set(key, forKey: ComicVineKey.storageKey)
+        saved()
+    }
+
+    private func saved() {
         state = .saved
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }
 
-/// La página de Comic Vine con una guía arriba. `onDone(true)` = quedó guardada.
-struct ComicVineSignUpScreen: View {
+/// La página de Comic Vine o de Metron con una guía arriba. `onDone(true)` = quedó guardada.
+struct AccountSignUpScreen: View {
+    let service: SignUpService
     let onDone: (_ saved: Bool) -> Void
 
-    @State private var model = ComicVineSignUpModel()
+    @State private var model: AccountSignUpModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+
+    @MainActor
+    init(service: SignUpService, onDone: @escaping (_ saved: Bool) -> Void) {
+        self.service = service
+        self.onDone = onDone
+        _model = State(initialValue: AccountSignUpModel(service: service))
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 guide
                 ZStack {
-                    ComicVineWebView(model: model)
+                    AccountWebView(model: model)
                         .opacity(model.loadFailed ? 0 : 1)
                     if model.loadFailed { failedView }
                     if model.state == .saved { savedView }
                 }
             }
             .background(Theme.paper)
-            .navigationTitle("Tu clave de Comic Vine")
+            .navigationTitle("Tu cuenta de \(service.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -125,7 +221,7 @@ struct ComicVineSignUpScreen: View {
                         Button("Página anterior", systemImage: "chevron.left") { model.web?.goBack() }
                             .disabled(!model.canGoBack)
                         Button("Recargar", systemImage: "arrow.clockwise") { model.web?.reload() }
-                        Button("Abrir en Safari", systemImage: "safari") { openURL(ComicVineSignUp.keyPage) }
+                        Button("Abrir en Safari", systemImage: "safari") { openURL(service.firstPage) }
                     } label: {
                         Label("Más opciones", systemImage: "ellipsis.circle")
                     }
@@ -135,8 +231,7 @@ struct ComicVineSignUpScreen: View {
         .tint(Theme.magenta)
         .interactiveDismissDisabled()   // deslizar sin querer haría perder lo escrito
         .onChange(of: scenePhase) { _, phase in
-            // Vuelve del mail de confirmación: se fija de nuevo sin recargar lo que estaba escribiendo.
-            if phase == .active { Task { await model.lookForKey() } }
+            if phase == .active { Task { await model.cameBack() } }
         }
     }
 
@@ -151,19 +246,32 @@ struct ComicVineSignUpScreen: View {
             case .failed(let message):
                 Text(message).font(.subheadline)
             default:
-                Text("Creá tu cuenta o entrá. Cuando aparezca tu clave, la app la guarda sola: no hace falta copiar nada.")
+                Text(model.needsMail
+                     ? "Metron te mandó un mail. Tocá el link para confirmar la cuenta, volvé acá y entrá."
+                     : service == .metron
+                     ? "Creá tu cuenta o entrá. Después la app crea tu clave y la guarda sola."
+                     : "Creá tu cuenta o entrá. Cuando aparezca tu clave, la app la guarda sola: no hace falta copiar nada.")
                     .font(.subheadline.weight(.semibold))
-                Text("Si te mandan un mail para confirmar la cuenta, confirmalo, volvé acá y entrá con tu mail y tu contraseña.")
+                Text(model.needsMail
+                     ? "Si no lo ves, mirá en correo no deseado. El link vale 24 horas."
+                     : service == .metron
+                     ? "La app no guarda tu contraseña de Metron. Si te piden confirmar el mail, confirmalo y volvé acá."
+                     : "Si te mandan un mail para confirmar la cuenta, confirmalo, volvé acá y entrá con tu mail y tu contraseña.")
                     .font(.footnote)
                     .foregroundStyle(Theme.ink2)
             }
             if model.state != .checking && model.state != .saved {
                 HStack(spacing: 12) {
-                    Button("Ir a mi clave") { model.openKeyPage() }
-                        .font(.subheadline.weight(.bold))
-                        .buttonStyle(.bordered)
+                    if service == .metron {
+                        Button("Crear cuenta") { model.open(MetronSignUp.signUpPage) }
+                        Button("Entrar") { model.open() }
+                    } else {
+                        Button("Ir a mi clave") { model.open() }
+                    }
                     if model.isLoading { ProgressView().accessibilityLabel("Cargando") }
                 }
+                .font(.subheadline.weight(.bold))
+                .buttonStyle(.bordered)
             }
         }
         .foregroundStyle(Theme.ink)
@@ -182,7 +290,7 @@ struct ComicVineSignUpScreen: View {
                 .imageScale(.large)
                 .foregroundStyle(Theme.magenta)
                 .accessibilityHidden(true)
-            Text("¡Listo! Tu clave quedó guardada")
+            Text(service == .metron ? "¡Listo! Metron quedó conectado" : "¡Listo! Tu clave quedó guardada")
                 .font(.title2.weight(.heavy))
                 .multilineTextAlignment(.center)
             Text("No tenés que hacer nada más. Queda solo en este iPhone.")
@@ -206,12 +314,12 @@ struct ComicVineSignUpScreen: View {
 
     private var failedView: some View {
         VStack(spacing: 14) {
-            Text("No se pudo abrir Comic Vine")
+            Text("No se pudo abrir \(service.name)")
                 .font(.title3.weight(.heavy))
             Text("Revisá tu conexión a internet y probá de nuevo.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.ink2)
-            Button("Reintentar") { model.openKeyPage() }
+            Button("Reintentar") { model.open() }
                 .buttonStyle(.bordered)
         }
         .foregroundStyle(Theme.ink)
@@ -221,8 +329,8 @@ struct ComicVineSignUpScreen: View {
     }
 }
 
-private struct ComicVineWebView: UIViewRepresentable {
-    let model: ComicVineSignUpModel
+private struct AccountWebView: UIViewRepresentable {
+    let model: AccountSignUpModel
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
@@ -234,7 +342,7 @@ private struct ComicVineWebView: UIViewRepresentable {
         web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
         model.web = web
-        web.load(URLRequest(url: ComicVineSignUp.keyPage))
+        model.open()
         return web
     }
 
@@ -242,8 +350,8 @@ private struct ComicVineWebView: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-        let model: ComicVineSignUpModel
-        init(model: ComicVineSignUpModel) { self.model = model }
+        let model: AccountSignUpModel
+        init(model: AccountSignUpModel) { self.model = model }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             model.isLoading = true

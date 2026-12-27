@@ -52,8 +52,7 @@ object Diagnostics {
 
     private fun metron(title: String, path: String, params: Map<String, String>): String {
         val url = "https://metron.cloud/api/$path" + if (params.isEmpty()) "" else "?" + query(params)
-        val login = Base64.encodeToString("${Settings.metronUser}:${Settings.metronPassword}".toByteArray(), Base64.NO_WRAP)
-        return probe(title, url, url, "Basic $login") { json ->
+        return probe(title, url, url, Settings.metronAuth) { json ->
             val out = mutableListOf<String>()
             if (json.has("count")) out += "Total: ${json.opt("count")}"
             json.optJSONArray("results")?.let { a ->

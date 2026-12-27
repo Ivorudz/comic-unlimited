@@ -32,8 +32,7 @@ object Metron {
                             "IDW" to "idw", "BOOM!" to "boom", "Dynamite" to "dynamite")
 
     private fun auth(): String {
-        val login = "${Settings.metronUser}:${Settings.metronPassword}"
-        return "Basic " + Base64.encodeToString(login.toByteArray(), Base64.NO_WRAP)
+        return Settings.metronAuth
     }
 
     /** `path` como "issue/12/" o una dirección completa (la "next" de una página). */
@@ -131,8 +130,7 @@ object MetronSync {
     private val ratings = java.util.concurrent.ConcurrentHashMap<Int, Pair<Double, Int>>()
 
     private fun auth(): String {
-        val login = "${Settings.metronUser}:${Settings.metronPassword}"
-        return "Basic " + Base64.encodeToString(login.toByteArray(), Base64.NO_WRAP)
+        return Settings.metronAuth
     }
 
     /** El número de Metron que corresponde a un número de Comic Vine. */

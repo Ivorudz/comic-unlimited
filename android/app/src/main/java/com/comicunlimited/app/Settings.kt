@@ -87,7 +87,15 @@ object Settings {
     fun changeSearchPaged(on: Boolean) { searchPaged = on; prefs.edit().putBoolean("search.paged", on).apply() }
 
     val hasComicVine get() = comicVineKey.isNotBlank()
-    val hasMetron get() = metronUser.isNotBlank() && metronPassword.isNotEmpty()
+    /** La clave de Metron ("API token", 0.15): con ella no hace falta la contraseña. */
+    var metronToken by mutableStateOf("")
+        private set
+    val hasMetron get() = metronToken.isNotEmpty() || (metronUser.isNotBlank() && metronPassword.isNotEmpty())
+    val metronLabel get() = if (metronUser.isBlank()) "Conectado con Metron" else "Conectado como $metronUser"
+    /** Lo que se manda en cada consulta: la clave o, si no hay, usuario y contraseña. */
+    val metronAuth get() = if (metronToken.isNotEmpty()) "Bearer $metronToken" else basicAuth(metronUser, metronPassword)
+    fun basicAuth(user: String, password: String) =
+        "Basic " + android.util.Base64.encodeToString("$user:$password".toByteArray(), android.util.Base64.NO_WRAP)
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
@@ -99,6 +107,7 @@ object Settings {
         comicVineKey = prefs.getString("comicvine.apiKey", "") ?: ""
         metronUser = prefs.getString("metron.user", "") ?: ""
         metronPassword = prefs.getString("metron.password", null)?.let { SecretStore.decrypt(it) } ?: ""
+        metronToken = prefs.getString("metron.token", null)?.let { SecretStore.decrypt(it) } ?: ""
         marvelEnabled = prefs.getBoolean("marvel.enabled", false)
         welcomeDone = prefs.getBoolean("welcome.done", false)
         accent = Accent.entries.firstOrNull { it.name == prefs.getString("appearance.accent", null) } ?: Accent.MAGENTA
@@ -126,9 +135,24 @@ object Settings {
     fun saveMetron(user: String, password: String) {
         metronUser = user.trim()
         metronPassword = password
+        metronToken = ""
         prefs.edit()
+            .remove("metron.token")
             .putString("metron.user", metronUser)
             .putString("metron.password", if (password.isEmpty()) null else SecretStore.encrypt(password))
+            .apply()
+        accountsVersion++
+    }
+
+    /** Guarda la clave que dio la página de Metron y borra la contraseña, que ya no hace falta. */
+    fun saveMetronToken(token: String, user: String) {
+        metronUser = user.trim()
+        metronPassword = ""
+        metronToken = token
+        prefs.edit()
+            .putString("metron.user", metronUser)
+            .remove("metron.password")
+            .putString("metron.token", SecretStore.encrypt(token))
             .apply()
         accountsVersion++
     }

@@ -19,18 +19,45 @@ enum MetronAccount {
         cached = value
         return value
     }
-    static var isSet: Bool { !user.isEmpty && !password.isEmpty }
+    /// La clave de Metron ("API token", 0.61): con ella no hace falta la contraseña.
+    private static var cachedToken: String?
+    static var token: String {
+        if let cachedToken { return cachedToken }
+        let value = SecretBox.string(service: service, account: "token") ?? ""
+        cachedToken = value
+        return value
+    }
+    static var isSet: Bool { !token.isEmpty || (!user.isEmpty && !password.isEmpty) }
+    static var connectedLabel: String { user.isEmpty ? "Conectado con Metron" : "Conectado como \(user)" }
+
+    /// Lo que se manda en cada consulta: la clave o, si no hay, usuario y contraseña.
+    static var authorization: String {
+        token.isEmpty ? "Basic " + Data("\(user):\(password)".utf8).base64EncodedString() : "Bearer \(token)"
+    }
+
+    /// Guarda la clave que dio la página de Metron y borra la contraseña, que ya no hace falta.
+    static func save(token: String, user: String) {
+        UserDefaults.standard.set(user, forKey: userKey)
+        SecretBox.setString(token, service: service, account: "token")
+        cachedToken = token
+        SecretBox.set(nil, service: service, account: "password")
+        cached = ""
+    }
 
     static func save(user: String, password: String) {
         UserDefaults.standard.set(user.trimmingCharacters(in: .whitespacesAndNewlines), forKey: userKey)
         SecretBox.setString(password, service: service, account: "password")
         cached = password
+        SecretBox.set(nil, service: service, account: "token")
+        cachedToken = ""
     }
 
     static func forget() {
         UserDefaults.standard.removeObject(forKey: userKey)
         SecretBox.set(nil, service: service, account: "password")
         cached = ""
+        SecretBox.set(nil, service: service, account: "token")
+        cachedToken = ""
     }
 }
 
@@ -43,7 +70,7 @@ enum MetronError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .badLogin:
-            return "Metron dice que el usuario o la contraseña no son correctos."
+            return "Metron no acepta tu cuenta. Volvé a conectarla en Perfil → Configuración → Cuentas."
         case .tooManyRequests:
             return "Hicimos demasiadas consultas a Metron. Esperá un minuto y probá de nuevo."
         case .server(let message):
@@ -55,8 +82,7 @@ enum MetronError: LocalizedError {
 }
 
 struct MetronClient {
-    let user: String
-    let password: String
+    let authorization = MetronAccount.authorization
 
     private static let session = URLSession(configuration: .ephemeral)
 
@@ -139,8 +165,7 @@ struct MetronClient {
     private func perform<T: Decodable>(_ original: URLRequest) async throws -> T {
         var request = original
         request.timeoutInterval = 60
-        let login = Data("\(user):\(password)".utf8).base64EncodedString()
-        request.setValue("Basic \(login)", forHTTPHeaderField: "Authorization")
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("ComicUnlimited/0.4 (app personal, uso no comercial)", forHTTPHeaderField: "User-Agent")
 

@@ -37,13 +37,12 @@ object AccountCheck {
         }.getOrDefault(false)
     }
 
-    suspend fun metron(user: String, password: String): String = withContext(Dispatchers.IO) {
+    suspend fun metron(auth: String = Settings.metronAuth): String = withContext(Dispatchers.IO) {
         try {
-            val login = Base64.encodeToString("$user:$password".toByteArray(), Base64.NO_WRAP)
-            val (code, _) = get(URL("${Api.metron}publisher/?page=1"), "Basic $login")
+            val (code, _) = get(URL("${Api.metron}publisher/?page=1"), auth)
             when (code) {
                 200 -> "✓ Metron anda bien."
-                401, 403 -> "Metron dice que el usuario o la contraseña no son correctos."
+                401, 403 -> "Metron no acepta tu cuenta. Volvé a conectarla en Perfil → Configuración → Cuentas."
                 429 -> "Hicimos demasiadas consultas a Metron. Esperá un minuto y probá de nuevo."
                 else -> "Metron respondió con un error (código $code)."
             }

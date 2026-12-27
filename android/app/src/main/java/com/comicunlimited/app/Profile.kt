@@ -233,7 +233,7 @@ fun SwitchLine(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
 
 @Composable
 fun AccountsScreen() {
-    val uri = LocalUriHandler.current
+    var typingMetron by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var cvKey by rememberSaveable { mutableStateOf("") }
     var cvResult by remember { mutableStateOf<String?>(null) }
@@ -257,7 +257,7 @@ fun AccountsScreen() {
             } else {
                 Text("Hace falta para las portadas, las fichas y el buscador. Es gratis.", color = AppColors.ink2,
                      style = MaterialTheme.typography.bodyMedium)
-                PrimaryButton("Conseguir mi clave") { ComicVineSignUp.open = true }
+                PrimaryButton("Conseguir mi clave") { AccountSignUp.open = SignUpService.COMIC_VINE }
                 Text("Creá tu cuenta gratis o entrá acá mismo: la app guarda tu clave sola. Si ya la tenés, pegala abajo.",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 ComicVineKeyField(cvKey) { cvKey = it }
@@ -274,11 +274,11 @@ fun AccountsScreen() {
         SectionTitle("Metron")
         Card {
             if (Settings.hasMetron) {
-                Text("Conectado como ${Settings.metronUser}", color = AppColors.ink, fontWeight = FontWeight.SemiBold)
+                Text(Settings.metronLabel, color = AppColors.ink, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryButton("Probar", modifier = Modifier.weight(1f)) {
                         metronResult = "Probando…"
-                        scope.launch { metronResult = AccountCheck.metron(Settings.metronUser, Settings.metronPassword) }
+                        scope.launch { metronResult = AccountCheck.metron() }
                     }
                     SecondaryButton("Cerrar sesión", modifier = Modifier.weight(1f)) {
                         Settings.saveMetron("", ""); metronUser = ""; metronResult = null
@@ -287,16 +287,24 @@ fun AccountsScreen() {
             } else {
                 Text("Opcional: Próximos (lo que sale cada semana) y filas por género.", color = AppColors.ink2,
                      style = MaterialTheme.typography.bodyMedium)
-                SecondaryButton("Crear cuenta en metron.cloud", Icons.Filled.OpenInBrowser) { uri.openUri("https://metron.cloud") }
-                MetronFields(metronUser, metronPassword, { metronUser = it }, { metronPassword = it })
-                PrimaryButton("Guardar", enabled = metronUser.isNotBlank() && metronPassword.isNotEmpty()) {
-                    Settings.saveMetron(metronUser, metronPassword)
-                    metronPassword = ""
-                    metronResult = "Probando…"
-                    scope.launch { metronResult = AccountCheck.metron(Settings.metronUser, Settings.metronPassword) }
+                PrimaryButton("Conectar mi cuenta") { metronResult = null; AccountSignUp.open = SignUpService.METRON }
+                Text("Creá tu cuenta gratis o entrá acá mismo: la app guarda tu clave sola, sin tu contraseña.",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                if (typingMetron) {
+                    MetronFields(metronUser, metronPassword, { metronUser = it }, { metronPassword = it })
+                    PrimaryButton("Guardar", enabled = metronUser.isNotBlank() && metronPassword.isNotEmpty()) {
+                        Settings.saveMetron(metronUser, metronPassword)
+                        metronPassword = ""
+                        metronResult = "Probando…"
+                        scope.launch { metronResult = AccountCheck.metron() }
+                    }
+                    Text("La contraseña queda guardada solo en este teléfono, cifrada.", color = AppColors.ink2,
+                         style = MaterialTheme.typography.bodySmall)
+                } else {
+                    TextButton(onClick = { typingMetron = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Prefiero escribir usuario y contraseña", color = AppColors.accent)
+                    }
                 }
-                Text("La contraseña queda guardada solo en este teléfono, cifrada.", color = AppColors.ink2,
-                     style = MaterialTheme.typography.bodySmall)
             }
             metronResult?.let { Text(it, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall) }
         }

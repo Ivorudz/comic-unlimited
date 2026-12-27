@@ -93,8 +93,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 Root()
-                // Conseguir la clave de Comic Vine: arriba de todo, también de la bienvenida (que queda en su paso).
-                if (ComicVineSignUp.open) ComicVineSignUpScreen(onClose = { ComicVineSignUp.open = false })
+                // Conseguir la clave de Comic Vine o Metron: arriba de todo, también de la bienvenida (que queda en su paso).
+                AccountSignUp.open?.let { AccountSignUpScreen(it, onClose = { AccountSignUp.open = null }) }
             }
         }
         handleOpen(intent)

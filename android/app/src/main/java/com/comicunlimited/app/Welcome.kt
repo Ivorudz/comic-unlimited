@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Icon
@@ -58,7 +57,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -81,11 +79,15 @@ fun WelcomeScreen(onFinish: (toLibrary: Boolean) -> Unit) {
         if (next in 0..last) { forward = delta > 0; step = next }
     }
 
-    // Consiguió la clave en la página de Comic Vine: al cerrarla sigue sola con el paso siguiente.
-    var wasGettingKey by remember { mutableStateOf(false) }
-    LaunchedEffect(ComicVineSignUp.open) {
-        if (wasGettingKey && !ComicVineSignUp.open && step == 1 && Settings.hasComicVine) { cvKey = ""; go(1) }
-        wasGettingKey = ComicVineSignUp.open
+    // Consiguió la clave en la página de Comic Vine o de Metron: al cerrarla sigue sola con el paso siguiente.
+    var connecting by remember { mutableStateOf<SignUpService?>(null) }
+    LaunchedEffect(AccountSignUp.open) {
+        if (AccountSignUp.open == null) when (connecting) {
+            SignUpService.COMIC_VINE -> if (step == 1 && Settings.hasComicVine) { cvKey = ""; go(1) }
+            SignUpService.METRON -> if (step == 2 && Settings.hasMetron) { metronPassword = ""; go(1) }
+            null -> Unit
+        }
+        connecting = AccountSignUp.open
     }
 
     val primaryTitle = when (step) {
@@ -199,7 +201,7 @@ private fun ComicVinePage(key: String, onKey: (String) -> Unit) {
             Numbered(2, "Creá tu cuenta gratis, o entrá si ya tenés una.")
             Numbered(3, "Listo: la app encuentra tu clave y la guarda sola.")
         }
-        PrimaryButton("Conseguir mi clave") { ComicVineSignUp.open = true }
+        PrimaryButton("Conseguir mi clave") { AccountSignUp.open = SignUpService.COMIC_VINE }
         if (pasting || key.isNotEmpty()) {
             ComicVineKeyField(key, onKey)
         } else {
@@ -212,16 +214,27 @@ private fun ComicVinePage(key: String, onKey: (String) -> Unit) {
 
 @Composable
 private fun MetronPage(user: String, password: String, onUser: (String) -> Unit, onPassword: (String) -> Unit) {
-    val uri = LocalUriHandler.current
+    var typing by rememberSaveable { mutableStateOf(false) }
     Header(Icons.Filled.CalendarMonth, "Metron (opcional)",
            "Otra base de datos de cómics, también gratis. Con tu cuenta, Próximos muestra lo que sale cada semana y Inicio arma filas por género.")
     if (Settings.hasMetron) {
-        Saved("Conectado como ${Settings.metronUser}")
+        Saved(Settings.metronLabel)
     } else {
-        SecondaryButton("Crear cuenta en metron.cloud", Icons.Filled.OpenInBrowser) { uri.openUri("https://metron.cloud") }
-        MetronFields(user, password, onUser, onPassword)
-        Text("Queda guardada solo en este teléfono. Conviene usar una contraseña que no uses en otros sitios.",
-             color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+        Card {
+            Numbered(1, "Tocá «Conectar mi cuenta». Se abre la página de Metron acá adentro.")
+            Numbered(2, "Creá tu cuenta gratis (te mandan un mail para confirmarla), o entrá si ya tenés una.")
+            Numbered(3, "Listo: la app crea tu clave y la guarda sola, sin tu contraseña.")
+        }
+        PrimaryButton("Conectar mi cuenta") { AccountSignUp.open = SignUpService.METRON }
+        if (typing || user.isNotEmpty() || password.isNotEmpty()) {
+            MetronFields(user, password, onUser, onPassword)
+            Text("Queda guardada solo en este teléfono. Conviene usar una contraseña que no uses en otros sitios.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+        } else {
+            TextButton(onClick = { typing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Prefiero escribir usuario y contraseña", color = AppColors.accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 

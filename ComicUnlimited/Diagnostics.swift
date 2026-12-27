@@ -271,8 +271,7 @@ struct DiagnosticsView: View {
             components.queryItems = params.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         }
         var request = URLRequest(url: components.url!)
-        let login = Data("\(MetronAccount.user):\(MetronAccount.password)".utf8).base64EncodedString()
-        request.setValue("Basic \(login)", forHTTPHeaderField: "Authorization")
+        request.setValue(MetronAccount.authorization, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return await fetch(request)
     }
@@ -321,8 +320,7 @@ struct DiagnosticsView: View {
             components.queryItems = params.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         }
         var request = URLRequest(url: components.url!)
-        let login = Data("\(MetronAccount.user):\(MetronAccount.password)".utf8).base64EncodedString()
-        request.setValue("Basic \(login)", forHTTPHeaderField: "Authorization")
+        request.setValue(MetronAccount.authorization, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return await probe(title, request, shownURL: components.url!.absoluteString) { json in
             var out: [String] = []

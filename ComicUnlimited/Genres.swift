@@ -118,7 +118,7 @@ final class GenreModel {
     private func run() async {
         phase = .working
         budget = Self.maxPerLaunch
-        let client = MetronClient(user: MetronAccount.user, password: MetronAccount.password)
+        let client = MetronClient()
 
         await fetchCovers()
         await addOwnSeries(client)
