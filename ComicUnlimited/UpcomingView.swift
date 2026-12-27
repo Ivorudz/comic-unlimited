@@ -677,6 +677,7 @@ struct AccountsForm: View {
     @State private var metronUser = ""
     @State private var metronPassword = ""
     @State private var comicVineKey = ""
+    @State private var gettingKey = false
     @State private var marvelEmail = ""
     @State private var marvelPassword = ""
     @State private var marvelSaved = MarvelAccount.isSet
@@ -714,8 +715,16 @@ struct AccountsForm: View {
                     Button("Quitar clave de Comic Vine", role: .destructive) { model.forgetComicVineKey() }
                         .font(.subheadline)
                 } else {
-                    Link("Conseguir clave en comicvine.gamespot.com/api", destination: URL(string: "https://comicvine.gamespot.com/api/")!)
-                        .font(.subheadline).foregroundStyle(Theme.magenta)
+                    Button { gettingKey = true } label: {
+                        Label("Conseguir mi clave", systemImage: "key.fill")
+                            .font(.body.weight(.heavy))
+                            .frame(maxWidth: .infinity, minHeight: 24)
+                            .padding(12)
+                            .detailButtonBackground(.accent)
+                    }
+                    .buttonStyle(.plain)
+                    Text("Creá tu cuenta gratis o entrá acá mismo: la app guarda tu clave sola. Si ya la tenés, pegala abajo.")
+                        .font(.footnote).foregroundStyle(Theme.ink2)
                     field(TextField("Pegá tu clave acá", text: $comicVineKey).font(.system(.body, design: .monospaced)))
                     saveButton(disabled: comicVineKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                         model.saveComicVineKey(comicVineKey)
@@ -761,6 +770,12 @@ struct AccountsForm: View {
             Text("Los datos de las cuentas quedan guardados solo en este iPhone. No se suben a ningún lado. Para Metron conviene usar una contraseña que no uses en otros sitios.")
                 .font(.footnote)
                 .foregroundStyle(Theme.ink2)
+        }
+        .fullScreenCover(isPresented: $gettingKey) {
+            ComicVineSignUpScreen { saved in
+                gettingKey = false
+                if saved { model.saveComicVineKey(ComicVineKey.current) }
+            }
         }
     }
 

@@ -41,9 +41,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +79,13 @@ fun WelcomeScreen(onFinish: (toLibrary: Boolean) -> Unit) {
     fun go(delta: Int) {
         val next = step + delta
         if (next in 0..last) { forward = delta > 0; step = next }
+    }
+
+    // Consiguió la clave en la página de Comic Vine: al cerrarla sigue sola con el paso siguiente.
+    var wasGettingKey by remember { mutableStateOf(false) }
+    LaunchedEffect(ComicVineSignUp.open) {
+        if (wasGettingKey && !ComicVineSignUp.open && step == 1 && Settings.hasComicVine) { cvKey = ""; go(1) }
+        wasGettingKey = ComicVineSignUp.open
     }
 
     val primaryTitle = when (step) {
@@ -179,19 +188,25 @@ private fun HelloPage() {
 
 @Composable
 private fun ComicVinePage(key: String, onKey: (String) -> Unit) {
-    val uri = LocalUriHandler.current
+    var pasting by rememberSaveable { mutableStateOf(false) }
     Header(Icons.Filled.Key, "Tu clave de Comic Vine",
            "Comic Vine es una enciclopedia de cómics gratuita. La app la usa para las portadas, las fichas y el buscador. Cada persona necesita su propia clave (es gratis).")
     if (Settings.hasComicVine) {
         Saved("Clave guardada")
     } else {
         Card {
-            Numbered(1, "Tocá «Conseguir mi clave» y creá una cuenta en Comic Vine (o entrá con la tuya).")
-            Numbered(2, "Volvé a esa página: arriba dice «Your API Key». Copiá ese código.")
-            Numbered(3, "Volvé acá y tocá «Pegar».")
+            Numbered(1, "Tocá «Conseguir mi clave». Se abre la página de Comic Vine acá adentro.")
+            Numbered(2, "Creá tu cuenta gratis, o entrá si ya tenés una.")
+            Numbered(3, "Listo: la app encuentra tu clave y la guarda sola.")
         }
-        SecondaryButton("Conseguir mi clave", Icons.Filled.OpenInBrowser) { uri.openUri("https://comicvine.gamespot.com/api/") }
-        ComicVineKeyField(key, onKey)
+        PrimaryButton("Conseguir mi clave") { ComicVineSignUp.open = true }
+        if (pasting || key.isNotEmpty()) {
+            ComicVineKeyField(key, onKey)
+        } else {
+            TextButton(onClick = { pasting = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Ya tengo mi clave", color = AppColors.accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 

@@ -336,6 +336,11 @@ struct ComicVineClient {
     /// para no gastar consultas del límite por hora.
     private static let memory = NSCache<NSString, NSData>()
 
+    /// Consulta liviana para saber si la clave anda (si no, tira `ComicVineError.invalidKey`).
+    func checkKey() async throws {
+        _ = try await fetch("issues", ["limit": "1", "field_list": "id"], cached: false)
+    }
+
     private func request<T: Decodable>(_ resource: String, _ params: [String: String], cached: Bool = false) async throws -> CVResponse<T> {
         let data = try await fetch(resource, params, cached: cached)
         do {

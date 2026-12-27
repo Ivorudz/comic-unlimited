@@ -28,6 +28,15 @@ object AccountCheck {
         }
     }
 
+    /** true solo si Comic Vine contesta que esa clave no sirve (sin internet o con Comic Vine ocupado, false). */
+    suspend fun isInvalidComicVineKey(key: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val (code, body) = get(URL("${Api.comicVine}issues/?api_key=${URLEncoder.encode(key, "UTF-8")}&format=json&limit=1&field_list=id"), null)
+            val status = runCatching { JSONObject(body).optInt("status_code", -1) }.getOrDefault(-1)
+            status == 100 || (status == -1 && code == 401)
+        }.getOrDefault(false)
+    }
+
     suspend fun metron(user: String, password: String): String = withContext(Dispatchers.IO) {
         try {
             val login = Base64.encodeToString("$user:$password".toByteArray(), Base64.NO_WRAP)

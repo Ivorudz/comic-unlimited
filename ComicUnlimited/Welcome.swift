@@ -33,6 +33,8 @@ struct WelcomeView: View {
     @State private var metronPassword = ""
     @State private var hasComicVine = !ComicVineKey.current.isEmpty
     @State private var hasMetron = MetronAccount.isSet
+    @State private var gettingKey = false
+    @State private var pastingKey = false
     @FocusState private var focused: Bool
     @Environment(\.openURL) private var openURL
 
@@ -59,6 +61,16 @@ struct WelcomeView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
         .preferredColorScheme(AppearanceSettings.shared.scheme.colorScheme)
         .tint(Theme.magenta)
+        .fullScreenCover(isPresented: $gettingKey) {
+            ComicVineSignUpScreen { saved in
+                gettingKey = false
+                guard saved else { return }
+                hasComicVine = true
+                comicVineKey = ""
+                AccountsState.shared.changed()
+                go(1)
+            }
+        }
     }
 
     // MARK: Arriba: volver y puntitos de avance
@@ -137,39 +149,44 @@ struct WelcomeView: View {
                 savedLabel("Clave guardada")
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    numbered(1, "Tocá **Conseguir mi clave** y creá una cuenta en Comic Vine (o entrá con la tuya).")
-                    numbered(2, "Volvé a esa página: arriba dice **Your API Key**. Copiá ese código.")
-                    numbered(3, "Volvé acá y tocá **Pegar**.")
+                    numbered(1, "Tocá **Conseguir mi clave**. Se abre la página de Comic Vine acá adentro.")
+                    numbered(2, "Creá tu cuenta gratis, o entrá si ya tenés una.")
+                    numbered(3, "Listo: la app encuentra tu clave y la guarda sola.")
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modernCard(cornerRadius: 14)
 
                 Button {
-                    openURL(URL(string: "https://comicvine.gamespot.com/api/")!)
+                    focused = false
+                    gettingKey = true
                 } label: {
-                    Label("Conseguir mi clave", systemImage: "safari")
+                    Label("Conseguir mi clave", systemImage: "key.fill")
                         .font(.body.weight(.heavy))
                         .frame(maxWidth: .infinity, minHeight: 24)
                         .padding(13)
-                        .detailButtonBackground(.secondary)
+                        .detailButtonBackground(.accent)
                 }
                 .buttonStyle(.plain)
 
-                HStack(spacing: 8) {
-                    field(TextField("Pegá tu clave acá", text: $comicVineKey)
-                        .font(.system(.body, design: .monospaced)))
-                    Button {
-                        if let text = UIPasteboard.general.string { comicVineKey = text }
-                    } label: {
-                        Text("Pegar")
-                            .font(.subheadline.weight(.bold))
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 46)
-                            .detailButtonBackground(.secondary)
+                DisclosureGroup("Ya tengo mi clave", isExpanded: $pastingKey) {
+                    HStack(spacing: 8) {
+                        field(TextField("Pegá tu clave acá", text: $comicVineKey)
+                            .font(.system(.body, design: .monospaced)))
+                        Button {
+                            if let text = UIPasteboard.general.string { comicVineKey = text }
+                        } label: {
+                            Text("Pegar")
+                                .font(.subheadline.weight(.bold))
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 46)
+                                .detailButtonBackground(.secondary)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.top, 8)
                 }
+                .font(.subheadline.weight(.semibold))
                 let key = comicVineKey.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !key.isEmpty && key.count != 40 {
                     Text("Las claves de Comic Vine tienen 40 letras y números (esta tiene \(key.count)). Revisá que esté completa.")

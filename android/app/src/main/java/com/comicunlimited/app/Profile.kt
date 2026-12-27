@@ -257,7 +257,9 @@ fun AccountsScreen() {
             } else {
                 Text("Hace falta para las portadas, las fichas y el buscador. Es gratis.", color = AppColors.ink2,
                      style = MaterialTheme.typography.bodyMedium)
-                SecondaryButton("Conseguir mi clave", Icons.Filled.OpenInBrowser) { uri.openUri("https://comicvine.gamespot.com/api/") }
+                PrimaryButton("Conseguir mi clave") { ComicVineSignUp.open = true }
+                Text("Creá tu cuenta gratis o entrá acá mismo: la app guarda tu clave sola. Si ya la tenés, pegala abajo.",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 ComicVineKeyField(cvKey) { cvKey = it }
                 PrimaryButton("Guardar", enabled = cvKey.isNotBlank()) {
                     Settings.saveComicVineKey(cvKey)

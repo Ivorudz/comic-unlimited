@@ -5,6 +5,11 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.61 y Android 0.15 · La clave de Comic Vine, más fácil
+- **"Conseguir mi clave" ahora se hace adentro de la app**: se abre la página de Comic Vine, creás tu cuenta o entrás, y cuando aparece tu clave **la app la guarda sola**. No hay que buscarla, copiarla ni pegarla. Está en la bienvenida y en Perfil → Configuración → Cuentas.
+- **Arreglo: "como si no hubiera iniciado sesión"**. Comic Vine le pide al navegador que guarde la página de la clave 20 minutos, así que después de crear la cuenta se seguía viendo la de antes. Ahora se pide siempre la página nueva.
+- Si ya tenés tu clave, la podés pegar como siempre ("Ya tengo mi clave" en la bienvenida). La app no completa ni guarda tu mail ni tu contraseña de Comic Vine, y la clave queda solo en tu teléfono.
+
 ## 0.60.2 · Actualizar con un toque (iPhone)
 - **"Actualizar ahora" en el aviso de versión nueva**: usa un atajo de la app Atajos que se arma una sola vez (la app te guía paso a paso: copiar el link, abrir Atajos, agregar "Esperar 2 segundos" y "Abrir URL", y ponerle el nombre "Actualizar Comic Unlimited"). Después, tocar "Actualizar ahora" abre el atajo, la app se cierra sola (todo queda guardado) y LiveContainer baja e instala la versión nueva. Si pregunta, elegí reemplazar la que ya tenés. "Copiar el link" y "Bajarlo con Safari" siguen en "Otras formas".
 

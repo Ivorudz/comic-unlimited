@@ -91,7 +91,11 @@ class MainActivity : ComponentActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
         setContent {
-            AppTheme { Root() }
+            AppTheme {
+                Root()
+                // Conseguir la clave de Comic Vine: arriba de todo, también de la bienvenida (que queda en su paso).
+                if (ComicVineSignUp.open) ComicVineSignUpScreen(onClose = { ComicVineSignUp.open = false })
+            }
         }
         handleOpen(intent)
         // ¿Hay una versión nueva en GitHub? Siempre al abrir la app (estaba cerrada); al volver a ella,
