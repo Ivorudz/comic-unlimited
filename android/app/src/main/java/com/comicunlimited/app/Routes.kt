@@ -446,7 +446,7 @@ fun GuideRouteScreen(routeID: String) {
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { BackBar(route.title) { Nav.pop() } }
+            Box(Modifier.weight(1f)) { BackBar(route.title, Color.Transparent) { Nav.pop() } }
             Box {
                 IconButton(onClick = { eraMenu = true }) { Icon(Icons.AutoMirrored.Filled.List, "Ir a una era", tint = AppColors.ink) }
                 DropdownMenu(expanded = eraMenu, onDismissRequest = { eraMenu = false }) {

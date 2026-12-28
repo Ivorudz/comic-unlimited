@@ -135,7 +135,7 @@ fun SettingsRow(icon: ImageVector, title: String, subtitle: String? = null, onCl
 /** Barra de arriba con flecha para volver. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackBar(title: String, onBack: () -> Unit) {
+fun BackBar(title: String, background: Color? = null, onBack: () -> Unit) {
     TopAppBar(
         title = { Text(title, fontWeight = FontWeight.Bold) },
         navigationIcon = {
@@ -146,7 +146,7 @@ fun BackBar(title: String, onBack: () -> Unit) {
         // La pantalla de afuera ya deja el lugar de la barra de estado (si no, queda un espacio de más arriba).
         windowInsets = WindowInsets(0, 0, 0, 0),
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = AppColors.paper,
+            containerColor = background ?: AppColors.paper,
             titleContentColor = AppColors.ink,
             navigationIconContentColor = AppColors.ink,
         ),

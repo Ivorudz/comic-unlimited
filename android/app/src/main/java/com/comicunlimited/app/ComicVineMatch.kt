@@ -252,7 +252,7 @@ private fun PickIssue(comic: LocalComic, series: CVVolume, onBack: () -> Unit) {
     val searching = n.isNotEmpty() && local.isEmpty() && issues.size < total && remote?.first != n
 
     androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxWidth()) {
-        BackBar(series.name ?: "Serie", onBack)
+        BackBar(series.name ?: "Serie", onBack = onBack)
         androidx.compose.foundation.lazy.LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp)) {
             item {
                 SearchField(number, "Número (por ejemplo 500)", { number = it })
