@@ -5,6 +5,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -561,18 +563,66 @@ private fun NextUpCard(route: RouteData, info: RouteInfo, block: RouteBlock, rea
                      style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (unread.size < block.count) Text("Te faltan ${unread.size} de ${block.count}", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    Pill(if (mine != null) "Leer #${item.number}" else "Descargar", info.color, Color.White) {
-                        if (mine != null) Nav.readIssue(item.cvID) else Nav.push(Route.FindInSources(route.series[item.series].name, item.number))
-                    }
+                    RouteReadPill(route, item, mine != null, info.color, big = true)
                 }
             }
         }
     }
 }
 
+/** Rutas de Marvel (en las de DC, Leer siempre abre tus archivos). */
+private val marvelRoutes = setOf("avengers", "xmen", "spiderman", "marvel")
+
+/**
+ * Leer un número de la ruta: tu archivo o Marvel Comics, según Configuración → Rutas → Botón Leer.
+ * Manteniendo apretado se elige la otra opción. Grande (`big`) en "Seguí por acá", con "Descargar" si no lo tenés.
+ */
 @Composable
-private fun Pill(text: String, background: Color, content: Color, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = background, shape = RoundedCornerShape(50)) {
+private fun RouteReadPill(route: RouteData, item: RouteItem, owned: Boolean, color: Color, big: Boolean = false) {
+    val scope = rememberCoroutineScope()
+    var opening by remember(item.cvID) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val canMarvel = Settings.marvelEnabled && route.id in marvelRoutes
+    val useMarvel = canMarvel && Settings.routesReadMarvel
+    if (!owned && !useMarvel && !big) return
+    val name = route.series.getOrNull(item.series)?.name ?: ""
+
+    // Abre el número en Marvel Comics (si todavía no se sabe cuál es, lo busca solo).
+    fun openMarvel() {
+        if (opening) return
+        opening = true
+        scope.launch {
+            val fallback = MarvelQuery(name, item.number, null, GuideCovers.url(item.cvID))
+            val query = MarvelReading.entries[item.cvID]?.query ?: MarvelNext.exact(item.cvID, fallback)?.query ?: fallback
+            Nav.marvel = MarvelOpen(item.cvID, query, ReadContext.route(route.id, route.title))
+            opening = false
+        }
+    }
+
+    Box {
+        val read = if (big) "Leer #${item.number}" else "Leer"
+        Pill(if (opening) "Abriendo…" else if (useMarvel || owned) read else "Descargar", color, Color.White,
+             onLongClick = if (if (useMarvel) owned else canMarvel) ({ menu = true }) else null) {
+            when {
+                useMarvel -> openMarvel()
+                owned -> Nav.readIssue(item.cvID)
+                else -> Nav.push(Route.FindInSources(name, item.number))
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text(if (useMarvel) "Leer mi archivo" else "Leer en Marvel Comics") }, onClick = {
+                menu = false
+                if (useMarvel) Nav.readIssue(item.cvID) else openMarvel()
+            })
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Pill(text: String, background: Color, content: Color, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    Surface(color = background, shape = RoundedCornerShape(50),
+            modifier = Modifier.clip(RoundedCornerShape(50)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Text(text, color = content, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
              modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
     }
@@ -975,6 +1025,6 @@ private fun GuideIssueRow(route: RouteData, index: Int, read: Set<Int>, color: C
                      style = MaterialTheme.typography.labelSmall)
             }
         }
-        if (mine != null) Pill("Leer", color, Color.White) { Nav.readIssue(item.cvID) }
+        RouteReadPill(route, item, mine != null, color)
     }
 }

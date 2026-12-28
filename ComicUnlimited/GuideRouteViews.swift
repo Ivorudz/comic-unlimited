@@ -701,7 +701,6 @@ private struct NextUpCard: View {
     let read: Set<Int>
     let owned: [Int: LocalComic]
     var modern = false
-    @Environment(LibraryActions.self) private var actions
     private var covers: GuideCovers { GuideCovers.shared }
 
     var body: some View {
@@ -731,23 +730,7 @@ private struct NextUpCard: View {
                         .foregroundStyle(Theme.ink2)
                 }
                 HStack(spacing: 8) {
-                    // Leer si lo tenés; si no, buscarlo en tus fuentes.
-                    if let mine {
-                        Button { actions.onRead(mine) } label: {
-                            Label("Leer #\(route.items[firstIndex].number)", systemImage: "book.fill")
-                                .font(.caption.weight(.heavy))
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(info.color)
-                    } else {
-                        NavigationLink(value: LibraryRoute.findInSources(series: block.series.name,
-                                                                         number: route.items[firstIndex].number)) {
-                            Label("Descargar", systemImage: "arrow.down.circle")
-                                .font(.caption.weight(.heavy))
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(info.color)
-                    }
+                    RouteReadButton(route: route, item: route.items[firstIndex], mine: mine, color: info.color, big: true)
                 }
                 .padding(.top, 2)
             }
@@ -773,6 +756,89 @@ private struct NextUpCard: View {
         }
         .shadow(color: modern ? info.color.opacity(0.35) : .clear, radius: 16, y: 8)
         .onAppear { covers.want(firstID) }
+    }
+}
+
+// MARK: - Botón Leer
+
+/// Leer un número de la ruta: tu archivo o Marvel Comics, según Configuración → Rutas → Botón Leer.
+/// Manteniendo apretado se elige la otra opción.
+private struct RouteReadButton: View {
+    let route: RouteData
+    let item: RouteItem
+    /// Tu archivo (suelto o el TPB que lo trae), si lo tenés.
+    let mine: LocalComic?
+    let color: Color
+    /// Grande en "Seguí por acá" (con "Descargar" si no lo tenés); chico en la lista de números.
+    var big = false
+    @AppStorage(AppSettings.routeReaderKey) private var reader = AppSettings.routeReaderLibrary
+    @AppStorage(MarvelFeature.key) private var marvelOn = false
+    @State private var opening = false
+    @Environment(LibraryActions.self) private var actions
+
+    var body: some View {
+        let canMarvel = marvelOn && AppSettings.marvelRoutes.contains(route.id)
+        if canMarvel && reader == AppSettings.routeReaderMarvel {
+            styled(Button { openMarvel() } label: {
+                if opening { ProgressView().controlSize(.small) } else { readLabel("book.pages") }
+            })
+            .disabled(opening)
+            .accessibilityLabel("Leer #\(item.number) en Marvel Comics")
+            .contextMenu {
+                if let mine {
+                    Button("Leer mi archivo", systemImage: "book") { actions.onRead(mine) }
+                }
+            }
+        } else if let mine {
+            styled(Button { actions.onRead(mine) } label: { readLabel("book.fill") })
+                .contextMenu { if canMarvel { marvelOption } }
+        } else if big {
+            styled(NavigationLink(value: LibraryRoute.findInSources(series: name, number: item.number)) {
+                Label("Descargar", systemImage: "arrow.down.circle").font(.caption.weight(.heavy))
+            })
+            .contextMenu { if canMarvel { marvelOption } }
+        }
+    }
+
+    private var name: String {
+        route.series.indices.contains(item.series) ? route.series[item.series].name : ""
+    }
+
+    private var marvelOption: some View {
+        Button("Leer en Marvel Comics", systemImage: "book.pages") { openMarvel() }
+    }
+
+    @ViewBuilder
+    private func readLabel(_ icon: String) -> some View {
+        if big {
+            Label("Leer #\(item.number)", systemImage: icon).font(.caption.weight(.heavy))
+        } else {
+            Text("Leer").font(.caption.weight(.heavy))
+        }
+    }
+
+    @ViewBuilder
+    private func styled(_ button: some View) -> some View {
+        if big {
+            button.buttonStyle(.borderedProminent).tint(color)
+        } else {
+            button.buttonStyle(.borderless).tint(color)
+        }
+    }
+
+    /// Abre el número en Marvel Comics (si todavía no se sabe cuál es, lo busca solo).
+    private func openMarvel() {
+        guard !opening else { return }
+        opening = true
+        Task {
+            defer { opening = false }
+            let known = MarvelReading.shared.entries[item.cvID]?.query
+            let fallback = MarvelQuery(series: name, number: item.number, year: nil, cover: GuideCovers.shared.url(item.cvID))
+            var query = known
+            if query == nil { query = await MarvelNext.exact(cvID: item.cvID, fallback: fallback)?.query }
+            actions.marvel = LibraryActions.MarvelOpening(cvID: item.cvID, query: query ?? fallback,
+                                                          context: ReadContext.route(route.id, title: route.title))
+        }
     }
 }
 
@@ -913,7 +979,6 @@ struct GuideBlockView: View {
     let blockID: Int
     let pathRaw: String
     @State private var cheers = 0
-    @Environment(LibraryActions.self) private var actions
     private var progress: GuideProgress { GuideProgress.shared }
     private var covers: GuideCovers { GuideCovers.shared }
 
@@ -1005,14 +1070,8 @@ struct GuideBlockView: View {
                     }
                 }
             }
-            // Leer directo si lo tenés (si no, la ficha tiene "Descargar").
-            if let mine {
-                Button { actions.onRead(mine) } label: {
-                    Text("Leer").font(.caption.weight(.heavy))
-                }
-                .buttonStyle(.borderless)
-                .tint(color)
-            }
+            // Leer directo: tu archivo o Marvel Comics (si no lo tenés, la ficha tiene "Descargar").
+            RouteReadButton(route: route, item: item, mine: mine, color: color)
         }
         .onAppear { covers.want(item.cvID) }
     }

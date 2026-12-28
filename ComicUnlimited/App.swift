@@ -142,6 +142,12 @@ struct RootView: View {
                 .environment(store)
         }
         .background {
+            // Leer en Marvel Comics desde una ruta (Configuración → Rutas → Botón Leer).
+            Color.clear.fullScreenCover(item: $libraryActions.marvel) { item in
+                MarvelWebScreen(cvID: item.cvID, query: item.query, context: item.context)
+            }
+        }
+        .background {
             // Un segundo lector, para tus archivos. Va en otra vista para no chocar con el primero.
             Color.clear.fullScreenCover(item: $localSession) { session in
                 LocalReaderView(comic: session.comic, startPage: session.startPage) { next in

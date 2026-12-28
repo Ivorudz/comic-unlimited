@@ -49,6 +49,15 @@ final class LibraryActions {
     var editingContents: LocalComic?
     /// Cómic que estás agregando a una de tus listas.
     var addingToList: ListItem?
+    /// Número de una ruta que se abre en Marvel Comics (lo muestra App.swift).
+    var marvel: MarvelOpening?
+
+    struct MarvelOpening: Identifiable {
+        let cvID: Int
+        let query: MarvelQuery
+        let context: ReadContext?
+        var id: Int { cvID }
+    }
 
     init(onRead: @escaping (LocalComic) -> Void) { self.onRead = onRead }
 }
@@ -443,6 +452,13 @@ enum AppSettings {
     static var autoLink: Bool {
         UserDefaults.standard.object(forKey: autoLinkKey) as? Bool ?? true
     }
+
+    /// Con qué abre el botón Leer de las rutas: "library" (tus archivos) o "marvel" (Marvel Comics).
+    static let routeReaderKey = "routes.readWith"
+    static let routeReaderLibrary = "library"
+    static let routeReaderMarvel = "marvel"
+    /// Rutas de Marvel (en las de DC, Leer siempre abre tus archivos).
+    static let marvelRoutes: Set<String> = ["avengers", "xmen", "spiderman", "marvel"]
 
     static let showMissingKey = "settings.showMissing"
     /// Mostrar en gris los números que no tenés (en series y arcos). Prendido salvo que lo apagues.

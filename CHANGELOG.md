@@ -5,6 +5,10 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.62 y Android 0.16 · Elegí con qué abrir las rutas
+- **El botón Leer de las rutas puede abrir Marvel Comics**: en Perfil → ⚙︎ Configuración → Rutas → "Botón Leer", elegí "Mi Biblioteca" (como hasta ahora) o "Marvel Comics". Con Marvel Comics, Leer aparece en todos los números de las rutas de Marvel, los tengas o no, y los abre directo en el lector de Marvel. En las rutas de DC, Leer sigue abriendo tus archivos.
+- Mantené apretado Leer para usar la otra opción solo esa vez. La opción aparece si tenés prendido "Leer en Marvel Comics" en Cuentas.
+
 ## 0.61 y Android 0.15 · Conectar tus cuentas, más fácil, y zoom en Marvel
 - **Comic Vine: "Conseguir mi clave" ahora se hace adentro de la app**. Se abre su página, creás tu cuenta o entrás, y **la app encuentra tu clave y la guarda sola**. No hay que buscarla, copiarla ni pegarla.
 - **Metron: "Conectar mi cuenta", igual**. Creás tu cuenta o entrás, y la app crea tu clave de Metron y la guarda sola. Ya no hace falta guardar tu contraseña en la app.

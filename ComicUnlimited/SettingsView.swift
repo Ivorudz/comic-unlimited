@@ -11,6 +11,8 @@ struct SettingsScreen: View {
     @AppStorage(TranslationSettings.enabledKey) private var translate = true
     @AppStorage(TranslationSettings.languageKey) private var language = "es"
     @AppStorage(WelcomeGuide.doneKey) private var welcomeDone = true
+    @AppStorage(AppSettings.routeReaderKey) private var routeReader = AppSettings.routeReaderLibrary
+    @AppStorage(MarvelFeature.key) private var marvelOn = false
     private var community: Community { Community.shared }
 
     var body: some View {
@@ -77,6 +79,12 @@ struct SettingsScreen: View {
             }
 
             Section {
+                if marvelOn {
+                    Picker("Botón Leer", selection: $routeReader) {
+                        Text("Mi Biblioteca").tag(AppSettings.routeReaderLibrary)
+                        Text("Marvel Comics").tag(AppSettings.routeReaderMarvel)
+                    }
+                }
                 NavigationLink(value: ProfileRoute.routeReads) {
                     SettingsLabel(title: "Leídos en las rutas", detail: "Desmarcar un número que ya cuenta como leído",
                                   icon: "map.fill", color: .mint)
@@ -84,7 +92,8 @@ struct SettingsScreen: View {
             } header: {
                 Text("Rutas")
             } footer: {
-                Text("En las rutas, cada número se marca solo cuando lo terminás en el lector, lo ponés como Leído en su ficha o lo terminás en Marvel Comics.")
+                Text((marvelOn ? "Botón Leer: con qué se abre cada número en las rutas de Marvel (en las de DC, siempre tu archivo). Mantené apretado Leer para usar la otra opción. " : "")
+                     + "En las rutas, cada número se marca solo cuando lo terminás en el lector, lo ponés como Leído en su ficha o lo terminás en Marvel Comics.")
             }
 
             Section {

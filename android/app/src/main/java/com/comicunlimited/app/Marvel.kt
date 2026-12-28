@@ -329,8 +329,14 @@ object MarvelNext {
                 fallback = MarvelQuery(item.series, item.number ?: "", MarvelQuery.year(item.coverDate))
             }
         }
-        val id = nextID ?: return null
-        // Serie, número, año y tapa exactos de Comic Vine (para encontrarlo bien en Marvel Comics).
+        return nextID?.let { exact(it, fallback) }
+    }
+
+    /**
+     * Serie, número, año y tapa exactos de Comic Vine (para encontrarlo bien en Marvel Comics);
+     * si no se puede preguntar, los que ya se sabían.
+     */
+    suspend fun exact(id: Int, fallback: MarvelQuery?): Found? {
         if (Settings.hasComicVine) {
             runCatching { ComicVine.issues(listOf(id)) }.getOrNull()?.firstOrNull()?.let { issue ->
                 return Found(id, MarvelQuery(issue.volume?.name ?: fallback?.series ?: "", issue.issueNumber ?: fallback?.number ?: "",

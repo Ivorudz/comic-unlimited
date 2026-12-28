@@ -80,6 +80,11 @@ fun SettingsScreen() {
         SettingsRow(Icons.Filled.Tune, "Ajustes por serie", ReadingProfilesRowSubtitle()) { Nav.push(Route.ReadingProfiles) }
 
         SectionTitle("Rutas")
+        if (Settings.marvelEnabled) Card {
+            Text("Botón Leer", color = AppColors.ink, fontWeight = FontWeight.SemiBold)
+            ChoiceChips(listOf(false, true), Settings.routesReadMarvel, { if (it) "Marvel Comics" else "Mi Biblioteca" }) { Settings.changeRoutesReadMarvel(it) }
+            Hint("Con qué se abre cada número en las rutas de Marvel (en las de DC, siempre tu archivo). Mantené apretado Leer para usar la otra opción.")
+        }
         SettingsRow(Icons.Filled.Map, "Leídos en las rutas", "Desmarcá un número que no tendría que contar") { Nav.push(Route.RouteReads) }
 
         SectionTitle("Biblioteca")

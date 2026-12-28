@@ -325,16 +325,22 @@ enum MarvelNext {
                                    year: item.coverDate.flatMap { Int($0.prefix(4)) })
         }
         guard let nextID else { return nil }
-        // Serie, número, año y tapa exactos de Comic Vine (para encontrarlo bien en Marvel Comics).
-        if !ComicVineKey.current.isEmpty, let issue = (try? await ComicVineKey.client.issues(ids: [nextID]))?.first {
-            return Found(cvID: nextID, query: MarvelQuery(series: issue.volume?.name ?? fallback?.series ?? "",
+        return await exact(cvID: nextID, fallback: fallback)
+    }
+
+    /// Serie, número, año y tapa exactos de Comic Vine (para encontrarlo bien en Marvel Comics);
+    /// si no se puede preguntar, los que ya se sabían.
+    @MainActor
+    static func exact(cvID: Int, fallback: MarvelQuery?) async -> Found? {
+        if !ComicVineKey.current.isEmpty, let issue = (try? await ComicVineKey.client.issues(ids: [cvID]))?.first {
+            return Found(cvID: cvID, query: MarvelQuery(series: issue.volume?.name ?? fallback?.series ?? "",
                                                           number: issue.issueNumber ?? fallback?.number ?? "",
                                                           year: year(issue.coverDate),
                                                           cover: issue.image?.medium ?? fallback?.cover,
                                                           volumeID: issue.volume?.id))
         }
         guard let fallback, !fallback.series.isEmpty else { return nil }
-        return Found(cvID: nextID, query: fallback)
+        return Found(cvID: cvID, query: fallback)
     }
 
     /// "9" → "10"; "9.1" → "10". Sin número, nada.

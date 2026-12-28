@@ -82,6 +82,10 @@ object Settings {
 
     fun debugOverride(key: String): String? = if (debuggable) prefs.getString(key, null)?.takeIf { it.isNotBlank() } else null
 
+    /** El botón Leer de las rutas abre Marvel Comics (si no, tus archivos). Misma clave que en iOS. */
+    var routesReadMarvel by mutableStateOf(false)
+        private set
+    fun changeRoutesReadMarvel(on: Boolean) { routesReadMarvel = on; prefs.edit().putString("routes.readWith", if (on) "marvel" else "library").apply() }
     fun changeAutoLink(on: Boolean) { autoLink = on; prefs.edit().putBoolean("settings.autoLink", on).apply() }
     fun changeShowMissing(on: Boolean) { showMissing = on; prefs.edit().putBoolean("settings.showMissing", on).apply() }
     fun changeSearchPaged(on: Boolean) { searchPaged = on; prefs.edit().putBoolean("search.paged", on).apply() }
@@ -104,6 +108,7 @@ object Settings {
         autoLink = prefs.getBoolean("settings.autoLink", true)
         showMissing = prefs.getBoolean("settings.showMissing", true)
         searchPaged = prefs.getBoolean("search.paged", false)
+        routesReadMarvel = prefs.getString("routes.readWith", "library") == "marvel"
         comicVineKey = prefs.getString("comicvine.apiKey", "") ?: ""
         metronUser = prefs.getString("metron.user", "") ?: ""
         metronPassword = prefs.getString("metron.password", null)?.let { SecretStore.decrypt(it) } ?: ""
