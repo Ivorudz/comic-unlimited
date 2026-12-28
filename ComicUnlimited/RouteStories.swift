@@ -159,6 +159,8 @@ struct StoryRoleBadge: View {
         Text(role.label)
             .font(.caption2.weight(.heavy))
             .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(role.color, in: Capsule())

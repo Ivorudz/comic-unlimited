@@ -79,12 +79,12 @@ fun StoryTermsSheet(onDismiss: () -> Unit) {
                      containerColor = AppColors.paper) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(when (page) { 0 -> "Una historia, de principio a fin"; 1 -> "Los cruces con otras series"; else -> "Elegí cuánto leer" },
+            Text(when (page) { 0 -> "Una historia, de principio a fin"; 1 -> "Los cruces con otras series"; else -> "Cuánto querés leer" },
                  color = AppColors.ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
             Text(when (page) {
                 0 -> "La ruta sigue la historia, no la fecha en que salió cada cómic. Cada rectángulo del dibujo es un número y la línea es la historia."
                 1 -> "Un tie-in es un número de otra serie que se conecta con la historia. Algunos importan más que otros."
-                else -> "Cada camino suma números. Lo cambiás cuando quieras con la ruedita de la ruta."
+                else -> "Tocá cada camino para ver qué incluye. El tuyo se elige con la ruedita de la ruta."
             }, color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
             StoryDiagram(visible)
             if (page == 2) ChoiceChips(RoutePath.entries, path, { it.label }) { path = it }
@@ -148,7 +148,7 @@ private fun DrawScope.drawRole(role: StoryRole, k: Float, measurer: TextMeasurer
         StoryRole.CORE -> {
             line(7f) { moveTo(96 * k, 105 * k); lineTo(232 * k, 105 * k) }
             for (x in listOf(112f, 147f, 182f, 217f)) issue(x, 105f, 27f)
-            name(190f, 137f)
+            name(164f, 137f)
         }
         StoryRole.EPILOGUE -> {
             line(4f) { moveTo(236 * k, 105 * k); lineTo(306 * k, 105 * k) }

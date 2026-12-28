@@ -80,7 +80,7 @@ struct StoryTermsSheet: View {
         switch page {
         case 0: return "Una historia, de principio a fin"
         case 1: return "Los cruces con otras series"
-        default: return "Elegí cuánto leer"
+        default: return "Cuánto querés leer"
         }
     }
 
@@ -88,7 +88,7 @@ struct StoryTermsSheet: View {
         switch page {
         case 0: return "La ruta sigue la historia, no la fecha en que salió cada cómic. Cada rectángulo del dibujo es un número y la línea es la historia."
         case 1: return "Un tie-in es un número de otra serie que se conecta con la historia. Algunos importan más que otros."
-        default: return "Cada camino suma números. Lo cambiás cuando quieras con la ruedita de la ruta."
+        default: return "Tocá cada camino para ver qué incluye. El tuyo se elige con la ruedita de la ruta."
         }
     }
 
@@ -156,7 +156,7 @@ private struct StoryDiagram: View {
         case .core:
             line(7) { $0.move(to: p(96, 105)); $0.addLine(to: p(232, 105)) }
             for x in [112, 147, 182, 217] as [CGFloat] { issue(x, 105, 27) }
-            name(190, 137)
+            name(164, 137)
         case .epilogue:
             line(4) { $0.move(to: p(236, 105)); $0.addLine(to: p(306, 105)) }
             issue(272, 105, 20)

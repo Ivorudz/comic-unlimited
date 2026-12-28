@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -122,8 +123,8 @@ object RouteStories {
 /** El papel de un número, en una etiqueta de color. */
 @Composable
 fun StoryRoleBadge(role: StoryRole, modifier: Modifier = Modifier) {
-    Text(role.label, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-         modifier = modifier.clip(RoundedCornerShape(50)).background(role.color).padding(horizontal = 8.dp, vertical = 2.dp))
+    Text(role.label, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, letterSpacing = 0.sp, maxLines = 2,
+         modifier = modifier.clip(RoundedCornerShape(12.dp)).background(role.color).padding(horizontal = 7.dp, vertical = 2.dp))
 }
 
 /** "En la historia": en el detalle de una parada, qué papel cumple, por qué leerla y cuándo. */
