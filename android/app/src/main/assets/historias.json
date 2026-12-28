@@ -1413,19 +1413,6 @@
     {
      "r": "epilogue",
      "ids": [
-      106789
-     ],
-     "w": "Cómo queda organizado el mundo de los héroes.",
-     "a": "Después de Civil War #7",
-     "f": [
-      4,
-      4
-     ],
-     "n": "CMRO lo pone más adelante. Seguimos a League of Comic Geeks y Marvel."
-    },
-    {
-     "r": "epilogue",
-     "ids": [
       106788
      ],
      "w": "Lo que pasa con Captain America después del evento. Es uno de los números más importantes de la época.",
@@ -1458,6 +1445,19 @@
       4,
       4
      ]
+    },
+    {
+     "r": "epilogue",
+     "ids": [
+      106789
+     ],
+     "w": "Cómo queda organizado el mundo de los héroes. Da paso a lo que sigue.",
+     "a": "Después de Civil War: The Confession",
+     "f": [
+      4,
+      4
+     ],
+     "n": "League of Comic Geeks y Marvel lo ponen antes de Captain America #25. Seguimos a CBRO y Marvel Guides."
     },
     {
      "r": "epilogue",
@@ -1819,10 +1819,6 @@
      ],
      [
       628,
-      630
-     ],
-     [
-      631,
       629
      ],
      [

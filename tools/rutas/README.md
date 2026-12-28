@@ -13,3 +13,14 @@ Estos programas arman los archivos `ComicUnlimited/Guides/ruta-*.json` (no van d
 6. Para revisar el orden: `python3 ver_camino.py ../../ComicUnlimited/Guides/ruta-avengers.json esencial "New Avengers (2004)" 40` (o `todo` en vez de `esencial`).
 
 Formato de cada JSON: `series` = [nombre, volumen]; `items` = [código de Comic Vine, serie, número, tipo] con tipo 1 = serie principal (lista `PRINCIPAL`), 2 = centro de un evento, 0 = extra (otras series y cruces); `stages` = eras {t: nombre, y: años, i: desde qué posición}; `marks` = {i, t, k: "s" empezá por acá / "e" evento}.
+
+## Páginas web validadas para controlar el orden
+
+Regla (CLAUDE.md): se pueden leer al armar las rutas, solo si están validadas; se toman datos (serie, número, orden), nunca textos ni imágenes, y sus listas no se guardan en el repositorio. Entre un pedido y otro, unos segundos.
+
+| Página | Resultado | Por qué |
+|---|---|---|
+| Continuity Guide (continuityguide.net) | **Validada** (diciembre de 2026) | Hecha por fans y al día. Ordena por la historia, después por fecha, y corta las series lo menos posible en los eventos. Su robots.txt deja leer los capítulos. En Civil War, 111 de 119 números en común caen entre los mismos números de la miniserie que en nuestra ruta. Sus íconos dicen a qué personaje o equipo pertenece cada número; no dicen qué es esencial. Se parece mucho a CMRO: no contarla como una opinión del todo independiente. |
+| Comic Book Herald (comicbookherald.com) | No se usa | Rechaza a los programas automáticos (403). Valen solo sus listas que ya están en CBL-ReadingLists. |
+
+En CBL-ReadingLists también está la cronología de Spider-Man de Reddit (`Marvel/Characters/Spider-Man/Spider-Man Complete 616  Chronology (reddit)/`), útil para controlar sus números.
