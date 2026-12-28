@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -186,12 +187,13 @@ object SharedPages {
 /** Imagen compartida de una página (tuya o de un amigo). */
 @Composable
 fun SharedPageImage(source: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop,
-                    background: Color = AppColors.chip) {
+                    background: Color = AppColors.chip, onSize: ((Int, Int) -> Unit)? = null) {
     var image by remember(source) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(source) { mutableStateOf(false) }
     LaunchedEffect(source) {
         image = SharedPages.image(source)?.asImageBitmap()
         failed = image == null
+        image?.let { onSize?.invoke(it.width, it.height) }
     }
     Box(modifier.background(background), contentAlignment = Alignment.Center) {
         val shown = image
@@ -324,6 +326,8 @@ fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false, mine
     var shown by remember { mutableStateOf(emptySet<Int>()) }
     var viewing by remember { mutableStateOf<PageRef?>(null) }
     var viewingMarvel by remember { mutableStateOf<Int?>(null) }
+    // Tamaño de las capturas de Marvel ya cargadas, para mostrarlas con su forma.
+    var sizes by remember { mutableStateOf(emptyMap<Int, Pair<Int, Int>>()) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         pages.forEach { ref ->
             // Tus páginas nunca se tapan (ya sabés qué dicen).
@@ -340,12 +344,14 @@ fun PageRefsList(pages: List<PageRef>, cvID: Int?, hidden: Boolean = false, mine
                 // Mantener apretado: abrirla en tu copia (si tenés el cómic).
                 onLongClick = { if (own != null && !covered && !ref.isMarvel) PageImages.openAt(own, PageImages.page(ref, own)) },
             ), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val base = Modifier.size(60.dp, 90.dp).clip(RoundedCornerShape(6.dp))
+                val base = Modifier.size(if (ref.isMarvel) captureShape(sizes[ref.page], 130, 90) else DpSize(60.dp, 90.dp))
+                    .clip(RoundedCornerShape(6.dp))
+                val onSize = { w: Int, h: Int -> sizes = sizes + (ref.page to (w to h)) }
                 val thumb = if (covered) base.blur(14.dp) else base
                 val image = ref.image
                 when {
-                    image != null -> SharedPageImage(image, thumb)
-                    ref.isMarvel && mine && cvID != null -> MarvelMarkImage(cvID, ref.page - MarvelBookmarks.PAGE_BASE, thumb)
+                    image != null -> SharedPageImage(image, thumb, onSize = onSize)
+                    ref.isMarvel && mine && cvID != null -> MarvelMarkImage(cvID, ref.page - MarvelBookmarks.PAGE_BASE, thumb, onSize = onSize)
                     // Sin imagen compartida: la página de tu propia copia.
                     own != null && !ref.isMarvel -> LocalPageImage(own, PageImages.page(ref, own), thumb, maxSide = 300)
                     else -> Box(base.background(AppColors.chip), contentAlignment = Alignment.Center) {

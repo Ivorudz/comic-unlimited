@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -99,6 +100,27 @@ object MarvelBookmarks {
                 }
             }
         }
+        cleanOldOnes()
+    }
+
+    /** Las capturas de antes de la 0.15 guardaban la pantalla entera: se recortan una sola vez. */
+    private fun cleanOldOnes() {
+        val done = File(folder, "recortadas")
+        if (done.exists()) return
+        val files = marks.flatMap { (cv, list) -> list.map { imageFile(cv, it.n) } }
+        AppFiles.scope.launch(Dispatchers.IO) {
+            runCatching { done.writeText("1") }
+            files.forEach { file ->
+                runCatching {
+                    val old = BitmapFactory.decodeFile(file.path) ?: return@forEach
+                    val clean = CaptureTrim.clean(old, CaptureTrim.SAVED)
+                    if (clean === old) return@forEach
+                    val out = ByteArrayOutputStream()
+                    clean.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                    file.writeBytes(out.toByteArray())
+                }
+            }
+        }
     }
 
     private fun save() {
@@ -122,14 +144,14 @@ object MarvelBookmarks {
         runCatching { BitmapFactory.decodeFile(imageFile(cvID, n).path) }.getOrNull()
     }
 
-    /** Guarda una captura nueva (achicada a 1000 px de ancho como mucho) y devuelve su marcador. */
+    /** Guarda una captura nueva (solo el dibujo, sin las franjas de alrededor; de 1000 px de ancho como mucho) y devuelve su marcador. */
     suspend fun add(bitmap: Bitmap, cvID: Int): Mark? {
         load()
         val n = (list(cvID).maxOfOrNull { it.n } ?: 0) + 1
         val ok = withContext(Dispatchers.IO) {
             runCatching {
                 val out = ByteArrayOutputStream()
-                shrink(bitmap, 1000).compress(Bitmap.CompressFormat.JPEG, 80, out)
+                shrink(CaptureTrim.clean(bitmap), 1000).compress(Bitmap.CompressFormat.JPEG, 80, out)
                 imageFile(cvID, n).writeBytes(out.toByteArray())
             }.isSuccess
         }
@@ -173,14 +195,22 @@ val PageRef.isMarvel get() = total == 0 && page >= MarvelBookmarks.PAGE_BASE
 /** "Página 12" o "Captura 2 de Marvel". */
 val PageRef.label get() = if (isMarvel) "Captura ${page - MarvelBookmarks.PAGE_BASE} de Marvel" else "Página ${page + 1}"
 
+/** Tamaño de la miniatura de una captura con su propia forma (una viñeta ancha se ve ancha), sin cortarla. */
+fun captureShape(size: Pair<Int, Int>?, maxWidth: Int, maxHeight: Int): DpSize {
+    if (size == null || size.first <= 0 || size.second <= 0) return DpSize((maxHeight * 2 / 3).dp, maxHeight.dp)
+    val factor = minOf(maxWidth.toFloat() / size.first, maxHeight.toFloat() / size.second)
+    return DpSize((size.first * factor).coerceAtLeast(30f).dp, (size.second * factor).coerceAtLeast(30f).dp)
+}
+
 @Composable
 fun MarvelMarkImage(cvID: Int, n: Int, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop,
-                    background: Color = AppColors.chip) {
+                    background: Color = AppColors.chip, onSize: ((Int, Int) -> Unit)? = null) {
     var image by remember(cvID, n) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(cvID, n) { mutableStateOf(false) }
     LaunchedEffect(cvID, n) {
         image = MarvelBookmarks.image(cvID, n)?.asImageBitmap()
         failed = image == null
+        image?.let { onSize?.invoke(it.width, it.height) }
     }
     Box(modifier.background(background), contentAlignment = Alignment.Center) {
         val shown = image
@@ -221,6 +251,7 @@ fun MarvelMarkSheet(cvID: Int, n: Int, template: RealEntry, onDismiss: () -> Uni
     var shareImage by remember { mutableStateOf(existing == null || existing.image != null) }
     var saving by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf(false) }
+    var size by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val scope = rememberCoroutineScope()
     fun save() {
         val clean = note.trim().take(500).ifEmpty { null }
@@ -243,7 +274,8 @@ fun MarvelMarkSheet(cvID: Int, n: Int, template: RealEntry, onDismiss: () -> Uni
                verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Página guardada", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = AppColors.ink)
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                MarvelMarkImage(cvID, n, Modifier.size(110.dp, 165.dp).clip(RoundedCornerShape(8.dp)).clickable { viewing = true })
+                MarvelMarkImage(cvID, n, Modifier.size(captureShape(size, 140, 165)).clip(RoundedCornerShape(8.dp)).clickable { viewing = true },
+                                onSize = { w, h -> size = w to h })
                 Column {
                     Text(template.title, color = AppColors.ink, fontWeight = FontWeight.Bold)
                     Text("Captura $n de Marvel Comics", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)

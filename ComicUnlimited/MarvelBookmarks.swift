@@ -47,6 +47,24 @@ final class MarvelBookmarks {
            let saved = try? JSONDecoder().decode([String: [Mark]].self, from: data) {
             marks = saved
         }
+        cleanOldOnes()
+    }
+
+    /// Las capturas de antes de la 0.61 guardaban la pantalla entera: se recortan una sola vez.
+    private func cleanOldOnes() {
+        let key = "marvel.marksTrimmed"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let files = marks.flatMap { cv, list in list.map { Self.folder.appendingPathComponent("\(cv)-\($0.n).jpg") } }
+        guard !files.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            for file in files {
+                guard let data = try? Data(contentsOf: file), let image = UIImage(data: data) else { continue }
+                let clean = CaptureTrim.clean(image, tolerance: CaptureTrim.saved)
+                guard clean !== image, let small = clean.jpegData(compressionQuality: 0.85) else { continue }
+                try? small.write(to: file, options: .atomic)
+            }
+        }
     }
 
     func list(_ cvID: Int) -> [Mark] { marks[String(cvID)] ?? [] }
@@ -60,9 +78,10 @@ final class MarvelBookmarks {
         return UIImage(data: data)
     }
 
-    /// Guarda una captura nueva (achicada a 1000 px de ancho como mucho) y devuelve su marcador.
+    /// Guarda una captura nueva (solo el dibujo, sin las franjas de alrededor; de 1000 px de ancho como mucho)
+    /// y devuelve su marcador.
     func add(_ image: UIImage, cvID: Int) -> Mark? {
-        let small = Self.shrink(image, maxWidth: 1000)
+        let small = Self.shrink(CaptureTrim.clean(image), maxWidth: 1000)
         guard let data = small.jpegData(compressionQuality: 0.8) else { return nil }
         let n = (list(cvID).map(\.n).max() ?? 0) + 1
         do { try data.write(to: imageURL(cvID: cvID, n: n), options: .atomic) } catch { return nil }
@@ -108,6 +127,15 @@ extension PageRef {
     var label: String { isMarvel ? "Captura \(page - MarvelBookmarks.pageBase) de Marvel" : "Página \(page + 1)" }
 }
 
+/// Miniatura de una captura con su propia forma (una viñeta ancha se ve ancha), sin cortarla.
+enum CaptureShape {
+    static func size(_ image: CGSize?, maxWidth: CGFloat, maxHeight: CGFloat) -> CGSize {
+        guard let image, image.width > 0, image.height > 0 else { return CGSize(width: maxHeight * 2 / 3, height: maxHeight) }
+        let factor = min(maxWidth / image.width, maxHeight / image.height)
+        return CGSize(width: max(image.width * factor, 30), height: max(image.height * factor, 30))
+    }
+}
+
 /// La captura guardada de una página de Marvel.
 struct MarvelMarkImage: View {
     let cvID: Int
@@ -148,8 +176,9 @@ struct MarvelMarkSheet: View {
                 Section {
                     HStack(alignment: .top, spacing: 14) {
                         Button { viewing = true } label: {
+                            let shape = CaptureShape.size(bookmarks.image(cvID: cvID, n: n)?.size, maxWidth: 140, maxHeight: 165)
                             MarvelMarkImage(cvID: cvID, n: n)
-                                .frame(width: 110, height: 165)
+                                .frame(width: shape.width, height: shape.height)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)

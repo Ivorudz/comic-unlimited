@@ -133,6 +133,8 @@ struct SharedPageImage: View {
     let source: String
     /// `.fill` en las miniaturas; `.fit` para verla entera.
     var contentMode: ContentMode = .fill
+    /// Avisa el tamaño de la imagen cuando carga.
+    var onSize: ((CGSize) -> Void)?
     @State private var image: UIImage?
     @State private var failed = false
 
@@ -151,6 +153,7 @@ struct SharedPageImage: View {
         .task(id: source) {
             image = await SharedPages.image(source)
             failed = image == nil
+            if let image { onSize?(image.size) }
         }
     }
 }
@@ -354,6 +357,17 @@ struct PageRefsList: View {
     @State private var shown: Set<Int> = []
     @State private var viewing: ViewedPage?
     @State private var viewingMarvel: MarvelMarkRef?
+    /// Tamaño de las capturas de Marvel ya cargadas, para mostrarlas con su forma.
+    @State private var sizes: [Int: CGSize] = [:]
+
+    private func thumbSize(_ ref: PageRef) -> CGSize {
+        guard ref.isMarvel else { return CGSize(width: 60, height: 90) }
+        var size = sizes[ref.page]
+        if size == nil, ref.image == nil, mine, let cvID {
+            size = MarvelBookmarks.shared.image(cvID: cvID, n: ref.page - MarvelBookmarks.pageBase)?.size
+        }
+        return CaptureShape.size(size, maxWidth: 130, maxHeight: 90)
+    }
 
     private struct MarvelMarkRef: Identifiable {
         let cvID: Int
@@ -371,6 +385,7 @@ struct PageRefsList: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(pages, id: \.page) { ref in
                 let covered = !mine && (hidden || ref.spoiler == true) && !shown.contains(ref.page)
+                let thumb = thumbSize(ref)
                 Button {
                     if covered {
                         shown.insert(ref.page)
@@ -385,7 +400,7 @@ struct PageRefsList: View {
                     HStack(alignment: .top, spacing: 10) {
                         ZStack {
                             if let image = ref.image {
-                                SharedPageImage(source: image)
+                                SharedPageImage(source: image, onSize: { sizes[ref.page] = $0 })
                             } else if ref.isMarvel, mine, let cvID {
                                 MarvelMarkImage(cvID: cvID, n: ref.page - MarvelBookmarks.pageBase)
                             } else if let own, !ref.isMarvel {
@@ -399,7 +414,7 @@ struct PageRefsList: View {
                             }
                         }
                         .blur(radius: covered ? 14 : 0)
-                        .frame(width: 60, height: 90)
+                        .frame(width: thumb.width, height: thumb.height)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         VStack(alignment: .leading, spacing: 2) {
                             Label(ref.label, systemImage: "bookmark.fill")
