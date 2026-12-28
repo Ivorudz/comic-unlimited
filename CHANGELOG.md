@@ -5,6 +5,12 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.64 y Android 0.18 · World War Hulk en la ruta de Avengers
+- **La ruta de Avengers suma World War Hulk, que faltaba entero**: 65 números, desde Planet Hulk (dónde estuvo Hulk todo este tiempo) hasta lo que pasa después, con el papel de cada cómic (Prelude, Core, Tie-in, Red skies y Epilogue), por qué leerlo y cuándo, sin spoilers.
+- **En "La historia" son 13 números**: los 5 de World War Hulk, los de Incredible Hulk que cuentan la otra mitad, el prólogo y el cierre. Con "Completa" sumás Planet Hulk y los demás cruces.
+- **Lo que va entre Civil War y Secret Invasion quedó en el orden de la historia**: New Avengers y The Mighty Avengers se leen antes de World War Hulk, y New Avengers: Illuminati #1–5 justo antes de Secret Invasion.
+- En ⚙︎ (Ajustes de la ruta) → Punto de partida podés elegir World War Hulk como punto de partida. Tu punto de partida de ahora sigue en el mismo cómic y no se pierde nada de lo que leíste.
+
 ## 0.63 y Android 0.17 · Civil War, de principio a fin
 - **La ruta de Avengers sigue la historia también en Civil War**: desde lo que la prepara hasta sus consecuencias, con el papel de cada cómic (Prelude, Core, Tie-in, Red skies y Epilogue), por qué leerlo y cuándo, sin spoilers. Los números de una misma serie van juntos siempre que se puede, para cortar menos la historia.
 - **En "La historia" aparecen los tie-ins esenciales**: New Avengers #21–25 y The Amazing Spider-Man #532–537, y el cierre con Captain America #25 y Fallen Son. Con "Completa" y "Todo" sumás los demás cruces.

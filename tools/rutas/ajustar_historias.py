@@ -41,9 +41,17 @@ LISTS = {
                             ("1 Inciting Incident", "2 Unmasked", "3 All-Out War", "4 Casualties of War", "5 Epilogue")]
                          + [MG + "Part 06 Reconstruction/[Marvel] 2004-2012 Part 6.1 America's Legacy (MG).cbl"],
     },
+    "worldwarhulk": {
+        "CBRO": [EV + "CBRO/2005-2009 - Part 8/[Marvel] Planet Hulk (WEB-CBRO).cbl",
+                 EV + "CBRO/2005-2009 - Part 8/[Marvel] World War Hulk (WEB-CBRO).cbl"],
+        "LoCG": [EV + "LoCG/[2007-2008] World War Hulk (Marvel Comics)(LoCG).cbl"],
+        "Marvel Guides": [MG + "Part 07 World War Hulk/[Marvel] 2004-2012 Part 7." + x + " (MG).cbl" for x in
+                          ("1 Return of the World Breaker", "2 Weaponized Rage", "3 Aftersmash")],
+    },
 }
 CORE = {"disassembled": [("Avengers", 1998, "500-503")], "secretwar": [("Secret War", 2004, "1-5")],
-        "houseofm": [("House of M", 2005, "1-8")], "civilwar": [("Civil War", 2006, "1-7")]}
+        "houseofm": [("House of M", 2005, "1-8")], "civilwar": [("Civil War", 2006, "1-7")],
+        "worldwarhulk": [("World War Hulk", 2007, "1-5")]}
 
 AV, NA, SSM, IM, TH, CF, CA = [("Avengers", 1998), ("New Avengers", 2004), ("Spectacular Spider-Man", 2003),
     ("Iron Man", 1998), ("Thor", 1998), ("Captain America & the Falcon", 2004), ("Captain America", 2002)]
@@ -52,6 +60,8 @@ HM = ("House of M", 2005)
 CW, FL, ASM, FF6 = ("Civil War", 2006), ("Civil War: Front Line", 2006), ("The Amazing Spider-Man", 1963), ("Fantastic Four", 1998)
 WO, SH, XF, BP = ("Wolverine", 2003), ("She-Hulk", 2005), ("X-Factor", 2006), ("Black Panther", 2005)
 H4H, SS, TB, PWJ = ("Heroes for Hire", 2006), ("The Sensational Spider-Man", 2006), ("Thunderbolts", 2006), ("Punisher War Journal", 2007)
+WWH, WFL, HULK, ATI = ("World War Hulk", 2007), ("World War Hulk: Front Line", 2007), ("Incredible Hulk", 2000), ("Avengers: The Initiative", 2007)
+MA = ("The Mighty Avengers", 2007)
 CA5, IM4, MM, MK = ("Captain America", 2004), ("Iron Man", 2004), ("Ms. Marvel", 2006), ("Moon Knight", 2006)
 
 # Cada grupo: papel, serie, números, por qué, cuándo, nota sobre el orden (opcional), tipo en la ruta (0 extra, 1 y 2 esencial).
@@ -202,6 +212,44 @@ STORIES = [
    ("epilogue", ("Fallen Son: The Death of Captain America", 2007), "1-5", "Cómo recibe cada héroe lo que pasó en Captain America #25.", "Después de Captain America #25", None, 1),
    ("redskies", ("Civil War: Battle Damage Report", 2007), "1", "Un informe con datos del evento. Es una curiosidad, no hace falta para la historia.", "Después de Civil War #7", None, 0),
   ]},
+ {"id": "worldwarhulk", "title": "World War Hulk", "kind": "event", "year": "2007",
+  "about": "Un evento con miniserie propia de cinco números. Hulk vuelve a la Tierra a buscar a los que lo mandaron lejos.",
+  "groups": [
+   ("prelude", HULK, "92-105", "Planet Hulk: dónde estuvo Hulk todo este tiempo y por qué vuelve enojado. Es una de sus historias más queridas.", "Antes de World War Hulk #1",
+    "Pasa al mismo tiempo que Civil War, lejos de la Tierra. CMRO y Continuity Guide lo ponen antes. Lo dejamos acá para que se lea de corrido con lo que sigue.", 0),
+   ("essential", HULK, "106", "Qué pasa en la Tierra justo antes de que llegue Hulk.", "Antes de World War Hulk #1", None, 1),
+   ("prelude", ("World War Hulk Prologue: World Breaker", 2007), "1", "Hulk, camino a la Tierra. Si no leíste Planet Hulk, te pone al día.", "Antes de World War Hulk #1", None, 1),
+   ("core", WWH, "1", "Es la historia en sí.", "Después de World War Hulk Prologue: World Breaker", None, 2),
+   ("complementary", IM4, "19", "La llegada de Hulk, vista desde el lado de Tony Stark.", "Entre World War Hulk #1 y #2", None, 0),
+   ("complementary", ("World War Hulk: X-Men", 2007), "1-3", "Hulk tiene una pregunta para el profesor Xavier.", "Entre World War Hulk #1 y #2", None, 0),
+   ("complementary", ("World War Hulk: Gamma Corps", 2007), "1-4", "Un grupo con cuentas pendientes con Hulk sale a buscarlo.", "Entre World War Hulk #1 y #2", None, 0),
+   ("complementary", WFL, "1", "El evento contado por los periodistas y la gente de la ciudad.", "Entre World War Hulk #1 y #2", None, 0),
+   ("complementary", ("Ghost Rider", 2006), "12-13", "Ghost Rider se cruza en el camino de Hulk.", "Entre World War Hulk #1 y #2", None, 0),
+   ("complementary", H4H, "11-15", "El grupo de héroes a sueldo queda metido en el conflicto. Es el final de su serie.", "Entre World War Hulk #1 y #2",
+    "CBRO y Marvel Guides ponen los #14–15 después de World War Hulk #3. Seguimos a CMRO, que la deja junta.", 0),
+   ("redskies", ("The Irredeemable Ant-Man", 2006), "10", "Ant-Man anda en lo suyo mientras Hulk ataca. Casi no toca el evento.", "Entre World War Hulk #1 y #2", None, 0),
+   ("core", WWH, "2", "Es la historia en sí.", "Después de World War Hulk #1", None, 2),
+   ("essential", HULK, "107-108", "La otra mitad de la historia: los que creen que Hulk tiene razón.", "Entre World War Hulk #2 y #3", None, 1),
+   ("complementary", ATI, "4", "Los héroes nuevos de The Initiative enfrentan su primera crisis grande.", "Entre World War Hulk #2 y #3", None, 0),
+   ("complementary", WFL, "2-3", "Cómo sigue la vida en la ciudad con Hulk al mando.", "Entre World War Hulk #2 y #3", None, 0),
+   ("complementary", PWJ, "12", "Punisher cuida la ciudad a su manera. Se lee solo.", "Entre World War Hulk #2 y #3",
+    "Marvel Guides y Continuity Guide lo ponen después del #4. Seguimos a CMRO y CBRO.", 0),
+   ("core", WWH, "3", "Es la historia en sí.", "Después de World War Hulk #2", None, 2),
+   ("complementary", IM4, "20", "Qué hace S.H.I.E.L.D. mientras tanto.", "Entre World War Hulk #3 y #4",
+    "Cada lista lo pone en un lugar distinto. Seguimos a CMRO.", 0),
+   ("complementary", ATI, "5", "Sigue la misión que empezó en Avengers: The Initiative #4.", "Entre World War Hulk #3 y #4", None, 0),
+   ("essential", HULK, "109-110", "Amadeus Cho y sus aliados quieren frenar esto sin pelear.", "Entre World War Hulk #3 y #4", None, 1),
+   ("core", WWH, "4", "Es la historia en sí.", "Después de World War Hulk #3", None, 2),
+   ("complementary", WFL, "4-5", "Los periodistas siguen un caso adentro del territorio de Hulk.", "Entre World War Hulk #4 y #5", None, 0),
+   ("core", WWH, "5", "Es la historia en sí, hasta el final.", "Después de World War Hulk #4", None, 2),
+   ("essential", HULK, "111", "El final visto por Amadeus Cho y sus aliados.", "Después de World War Hulk #5", None, 1),
+   ("complementary", WFL, "6", "Cómo termina la investigación de los periodistas.", "Después de World War Hulk #5", None, 0),
+   ("epilogue", ("World War Hulk: Aftersmash", 2008), "1", "Cómo queda la ciudad y qué pasa con los que llegaron con Hulk.", "Después de World War Hulk #5", None, 1),
+   ("complementary", ("World War Hulk Aftersmash: Damage Control", 2008), "1-3", "La empresa que limpia después de las peleas. Tiene mucho humor.", "Después de World War Hulk: Aftersmash", None, 0),
+   ("complementary", ("World War Hulk Aftersmash: Warbound", 2008), "1-5", "Qué hacen los compañeros de Hulk en la Tierra.", "Después de World War Hulk: Aftersmash", None, 0),
+   ("complementary", HULK, "112", "Cómo siguen Hercules y Amadeus Cho. Desde acá la serie pasa a ser de ellos.", "Después de World War Hulk: Aftersmash", None, 0),
+   ("complementary", ("Incredible Hercules", 2008), "113-115", "Hercules y Amadeus Cho, después de World War Hulk. Continúa Incredible Hulk #112.", "Después de Incredible Hulk #112", None, 0),
+  ]},
 ]
 
 def rng(t):
@@ -239,6 +287,7 @@ def sidx(s):
     if s not in S: S.append(s)
     return S.index(s)
 name = lambda x: tuple(S[x[1]])
+for x in final: ID.setdefault((*name(x), x[2]), {x[0]})  # lo que está en la ruta y en ninguna lista comparada
 def items(s, t, kind): return [[i, sidx(s), k, kind] for i, k in zip(ids(s, t), rng(t))]
 def groups(story, a=0, b=None):
     g = next(x for x in STORIES if x["id"] == story)["groups"][a:b]
@@ -286,6 +335,21 @@ def before(s, k): return next(i for i, x in enumerate(cw) if x[0] == ids(s, k)[0
 a, b = before(FF6, "543"), before(("Fallen Son: The Death of Captain America", 2007), "1")
 step(at(ASM, "529"), at(NA, "26"), cw[:a] + kept(ASM, "539") + cw[a:b] + kept(NA, "26") + cw[b:]
      + kept(("Deadpool/GLI Summer Fun Spectacular", 2007), "1"))
+
+# Paso 3 (0.64 / Android 0.18): World War Hulk. CMRO, Marvel Guides y Continuity Guide ponen antes
+# New Avengers #27–37 y The Mighty Avengers #1–11; Illuminati y el prólogo quedan pegados a Secret Invasion.
+ILL, FF, NAA = ("New Avengers: Illuminati", 2007), FF6, ("New Avengers Annual", 2006)
+step(at(MM, "13"), at(MA, "11"),
+     kept(MM, "13-17") + kept(TB, "112-115") + kept(("Omega Flight", 2007), "1-5") + kept(MK, "13") + kept(CA5, "26-30")
+     + kept(NA, "27-32") + kept(("New Warriors", 2007), "1-8") + kept(BP, "26") + kept(FF, "544-546") + kept(BP, "27-30")
+     + kept(FF, "547-550") + kept(PWJ, "6-11") + kept(MA, "1-6") + kept(("Sub-Mariner", 2007), "1-6")
+     + kept(("Penance: Relentless", 2007), "1-5") + kept(NA, "33") + kept(MA, "7") + kept(NA, "34") + kept(MA, "8")
+     + kept(NA, "35-37") + kept(NAA, "2") + kept(NA, "38") + kept(MA, "9-11")
+     + kept(IM4, "15-18") + kept(("The Order", 2007), "1-4") + kept(ATI, "1-3")
+     + groups("worldwarhulk")
+     + kept(ATI, "6-7") + kept(("Avengers: The Initiative Annual", 2008), "1") + kept(ATI, "8-13")
+     + kept(("Lockjaw and the Pet Avengers", 2009), "1-4") + kept(ILL, "1-5") + kept(("Secret Invasion Prologue", 2008), "1"))
+r["marks"].append({"i": at(WWH, "1"), "t": "World War Hulk (2007)", "k": "e"})
 
 r["items"], r["series"] = final, [list(s) for s in S]
 r["marks"].sort(key=lambda m: m["i"])

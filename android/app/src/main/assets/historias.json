@@ -1488,11 +1488,424 @@
      ]
     }
    ]
+  },
+  {
+   "id": "worldwarhulk",
+   "title": "World War Hulk",
+   "kind": "event",
+   "year": "2007",
+   "about": "Un evento con miniserie propia de cinco números. Hulk vuelve a la Tierra a buscar a los que lo mandaron lejos.",
+   "lists": [
+    "CBRO",
+    "LoCG",
+    "Marvel Guides"
+   ],
+   "groups": [
+    {
+     "r": "prelude",
+     "ids": [
+      108947,
+      113692,
+      112742,
+      112743,
+      112744,
+      106736,
+      113724,
+      113725,
+      112746,
+      106399,
+      112747,
+      106416,
+      106796,
+      108001
+     ],
+     "w": "Planet Hulk: dónde estuvo Hulk todo este tiempo y por qué vuelve enojado. Es una de sus historias más queridas.",
+     "a": "Antes de World War Hulk #1",
+     "f": [
+      1,
+      1
+     ],
+     "n": "Pasa al mismo tiempo que Civil War, lejos de la Tierra. CMRO y Continuity Guide lo ponen antes. Lo dejamos acá para que se lea de corrido con lo que sigue."
+    },
+    {
+     "r": "essential",
+     "ids": [
+      108922
+     ],
+     "w": "Qué pasa en la Tierra justo antes de que llegue Hulk.",
+     "a": "Antes de World War Hulk #1",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "prelude",
+     "ids": [
+      108929
+     ],
+     "w": "Hulk, camino a la Tierra. Si no leíste Planet Hulk, te pone al día.",
+     "a": "Antes de World War Hulk #1",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      110435
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de World War Hulk Prologue: World Breaker",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      110667
+     ],
+     "w": "La llegada de Hulk, vista desde el lado de Tony Stark.",
+     "a": "Entre World War Hulk #1 y #2",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      111036,
+      111708,
+      113957
+     ],
+     "w": "Hulk tiene una pregunta para el profesor Xavier.",
+     "a": "Entre World War Hulk #1 y #2",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      111703,
+      113778,
+      114667,
+      117844
+     ],
+     "w": "Un grupo con cuentas pendientes con Hulk sale a buscarlo.",
+     "a": "Entre World War Hulk #1 y #2",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      111078
+     ],
+     "w": "El evento contado por los periodistas y la gente de la ciudad.",
+     "a": "Entre World War Hulk #1 y #2",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      110671,
+      111669
+     ],
+     "w": "Ghost Rider se cruza en el camino de Hulk.",
+     "a": "Entre World War Hulk #1 y #2",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      110674,
+      111934,
+      114431,
+      115799,
+      120321
+     ],
+     "w": "El grupo de héroes a sueldo queda metido en el conflicto. Es el final de su serie.",
+     "a": "Entre World War Hulk #1 y #2",
+     "f": [
+      2,
+      2
+     ],
+     "n": "CBRO y Marvel Guides ponen los #14–15 después de World War Hulk #3. Seguimos a CMRO, que la deja junta."
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      111374
+     ],
+     "w": "Ant-Man anda en lo suyo mientras Hulk ataca. Casi no toca el evento.",
+     "a": "Entre World War Hulk #1 y #2",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      111670
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de World War Hulk #1",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      110665,
+      111938
+     ],
+     "w": "La otra mitad de la historia: los que creen que Hulk tiene razón.",
+     "a": "Entre World War Hulk #2 y #3",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      111663
+     ],
+     "w": "Los héroes nuevos de The Initiative enfrentan su primera crisis grande.",
+     "a": "Entre World War Hulk #2 y #3",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      111727,
+      112958
+     ],
+     "w": "Cómo sigue la vida en la ciudad con Hulk al mando.",
+     "a": "Entre World War Hulk #2 y #3",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      115853
+     ],
+     "w": "Punisher cuida la ciudad a su manera. Se lee solo.",
+     "a": "Entre World War Hulk #2 y #3",
+     "f": [
+      2,
+      2
+     ],
+     "n": "Marvel Guides y Continuity Guide lo ponen después del #4. Seguimos a CMRO y CBRO."
+    },
+    {
+     "r": "core",
+     "ids": [
+      112280
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de World War Hulk #2",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      111936
+     ],
+     "w": "Qué hace S.H.I.E.L.D. mientras tanto.",
+     "a": "Entre World War Hulk #3 y #4",
+     "f": [
+      3,
+      3
+     ],
+     "n": "Cada lista lo pone en un lugar distinto. Seguimos a CMRO."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      113956
+     ],
+     "w": "Sigue la misión que empezó en Avengers: The Initiative #4.",
+     "a": "Entre World War Hulk #3 y #4",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      112986,
+      114203
+     ],
+     "w": "Amadeus Cho y sus aliados quieren frenar esto sin pelear.",
+     "a": "Entre World War Hulk #3 y #4",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      114624
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de World War Hulk #3",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      114625,
+      115396
+     ],
+     "w": "Los periodistas siguen un caso adentro del territorio de Hulk.",
+     "a": "Entre World War Hulk #4 y #5",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      117746
+     ],
+     "w": "Es la historia en sí, hasta el final.",
+     "a": "Después de World War Hulk #4",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      118078
+     ],
+     "w": "El final visto por Amadeus Cho y sus aliados.",
+     "a": "Después de World War Hulk #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      118696
+     ],
+     "w": "Cómo termina la investigación de los periodistas.",
+     "a": "Después de World War Hulk #5",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "epilogue",
+     "ids": [
+      119219
+     ],
+     "w": "Cómo queda la ciudad y qué pasa con los que llegaron con Hulk.",
+     "a": "Después de World War Hulk #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      122005,
+      124233,
+      126245
+     ],
+     "w": "La empresa que limpia después de las peleas. Tiene mucho humor.",
+     "a": "Después de World War Hulk: Aftersmash",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      120239,
+      125754,
+      125758,
+      125756,
+      156498
+     ],
+     "w": "Qué hacen los compañeros de Hulk en la Tierra.",
+     "a": "Después de World War Hulk: Aftersmash",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      120238
+     ],
+     "w": "Cómo siguen Hercules y Amadeus Cho. Desde acá la serie pasa a ser de ellos.",
+     "a": "Después de World War Hulk: Aftersmash",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      123380,
+      123397,
+      125757
+     ],
+     "w": "Hercules y Amadeus Cho, después de World War Hulk. Continúa Incredible Hulk #112.",
+     "a": "Después de Incredible Hulk #112",
+     "f": [
+      2,
+      2
+     ]
+    }
+   ]
   }
  ],
  "moves": {
   "avengers": {
-   "rev": 2,
+   "rev": 3,
    "steps": [
     [
      [
@@ -1840,6 +2253,76 @@
      [
       641,
       641
+     ]
+    ],
+    [
+     [
+      0,
+      0
+     ],
+     [
+      666,
+      667
+     ],
+     [
+      682,
+      722
+     ],
+     [
+      686,
+      730
+     ],
+     [
+      689,
+      683
+     ],
+     [
+      711,
+      726
+     ],
+     [
+      715,
+      705
+     ],
+     [
+      720,
+      798
+     ],
+     [
+      722,
+      801
+     ],
+     [
+      736,
+      816
+     ],
+     [
+      737,
+      666
+     ],
+     [
+      738,
+      710
+     ],
+     [
+      746,
+      815
+     ],
+     [
+      747,
+      718
+     ],
+     [
+      748,
+      800
+     ],
+     [
+      749,
+      719
+     ],
+     [
+      752,
+      817
      ]
     ]
    ]
