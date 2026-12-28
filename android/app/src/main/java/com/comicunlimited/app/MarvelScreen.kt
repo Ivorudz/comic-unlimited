@@ -229,6 +229,8 @@ class MarvelWebModel {
             // Inicio de sesión: solo en las páginas de Marvel Comics, WEBTOON o Disney (también adentro de sus ventanitas).
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.login(), MarvelScripts.loginOrigins)
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.hideBars(showBars), MarvelScripts.marvelOrigins)
+            // Zoom con los dedos sobre el dibujo (también viñeta por viñeta).
+            WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.zoom, MarvelScripts.marvelOrigins)
         }
         setSearch(autoQuery)
     }
@@ -255,6 +257,7 @@ class MarvelWebModel {
         if (MarvelScripts.isLoginHost(host)) view.evaluateJavascript(MarvelScripts.login(), null)
         if (host?.endsWith("marvelcomicsapp.com") == true) {
             view.evaluateJavascript(MarvelScripts.hideBars(showBars), null)
+            view.evaluateJavascript(MarvelScripts.zoom, null)
             fallbackSearch?.let { view.evaluateJavascript(MarvelScripts.search(it), null) }
         }
     }
@@ -404,6 +407,8 @@ private fun makeWebView(context: Context, model: MarvelWebModel, autoQuery: Marv
                 adjusting = false
                 cornerStart = if (model.inViewer && event.x < 110 * density && event.y > web.height - 200 * density) event.x to event.y else null
             }
+            // Dos dedos = zoom, no brillo.
+            MotionEvent.ACTION_POINTER_DOWN -> if (!adjusting) cornerStart = null
             MotionEvent.ACTION_MOVE -> {
                 val start = cornerStart
                 if (start != null) {

@@ -485,6 +485,9 @@ object MarvelScripts {
 
     val diagnostics get() = asset("marvel-diagnostics.js")
 
+    /** Zoom con dos dedos en el lector de Marvel, también viñeta por viñeta (el mismo texto que `MarvelScripts.zoom` de iOS). */
+    val zoom get() = asset("marvel-zoom.js")
+
     /** Esconde las barras de arriba y de abajo del lector de Marvel (con estilos; la página no cambia). */
     fun hideBars(show: Boolean) = """
 (function () {

@@ -5,12 +5,13 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
-## 0.61 y Android 0.15 · Conectar tus cuentas, más fácil
+## 0.61 y Android 0.15 · Conectar tus cuentas, más fácil, y zoom en Marvel
 - **Comic Vine: "Conseguir mi clave" ahora se hace adentro de la app**. Se abre su página, creás tu cuenta o entrás, y **la app encuentra tu clave y la guarda sola**. No hay que buscarla, copiarla ni pegarla.
 - **Metron: "Conectar mi cuenta", igual**. Creás tu cuenta o entrás, y la app crea tu clave de Metron y la guarda sola. Ya no hace falta guardar tu contraseña en la app.
 - Las dos están en la bienvenida y en Perfil → Configuración → Cuentas.
 - **Arreglo: "como si no hubiera iniciado sesión"**. Comic Vine le pide al navegador que guarde la página de la clave 20 minutos, así que después de entrar se seguía viendo la de antes hasta recargarla. Ahora se pide siempre la página nueva.
 - Si preferís, podés pegar tu clave de Comic Vine o escribir tu usuario y contraseña de Metron, como antes. Si ya tenías tus cuentas cargadas, siguen andando: no hay que hacer nada.
+- **Zoom con los dedos en el lector de Marvel Comics, también viñeta por viñeta**: separá dos dedos para agrandar y mové el dibujo con un dedo. Tocar un costado pasa a la viñeta siguiente y vuelve al tamaño normal; dos toques en el medio (o juntar los dedos) también lo vuelve a normal.
 
 ## 0.60.2 · Actualizar con un toque (iPhone)
 - **"Actualizar ahora" en el aviso de versión nueva**: usa un atajo de la app Atajos que se arma una sola vez (la app te guía paso a paso: copiar el link, abrir Atajos, agregar "Esperar 2 segundos" y "Abrir URL", y ponerle el nombre "Actualizar Comic Unlimited"). Después, tocar "Actualizar ahora" abre el atajo, la app se cierra sola (todo queda guardado) y LiveContainer baja e instala la versión nueva. Si pregunta, elegí reemplazar la que ya tenés. "Copiar el link" y "Bajarlo con Safari" siguen en "Otras formas".
