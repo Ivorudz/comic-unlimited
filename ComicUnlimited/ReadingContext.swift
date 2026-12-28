@@ -81,7 +81,7 @@ extension LocalLibrary {
         return GuideRoutesStore.route(RouteInfo.all[context.id].id)
     }
 
-    /// El siguiente de la ruta que tengas, siguiendo el camino elegido (en "Esencial" y "+ Extras" se saltean los extras).
+    /// El siguiente de la ruta que tengas, siguiendo el camino elegido (`GuideRoutesStore.follows`).
     private func nextInRoute(after comic: LocalComic, context: ReadContext) -> LocalComic? {
         guard let route = routeData(context) else { return nil }
         let path = GuideProgress.shared.path(route.id)
@@ -90,7 +90,7 @@ extension LocalLibrary {
         let mine = Set([comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID))
         guard let position = route.items.lastIndex(where: { mine.contains($0.cvID) }) else { return nil }
         for item in route.items[(position + 1)...] {
-            if path != .everything && item.isExtra { continue }
+            if !GuideRoutesStore.follows(item, path: path) { continue }
             if let next = direct[item.cvID] ?? collected[item.cvID], next.id != comic.id { return next }
         }
         return nil

@@ -303,9 +303,9 @@ enum MarvelNext {
             guard context.id >= 0, context.id < RouteInfo.all.count,
                   let route = GuideRoutesStore.route(RouteInfo.all[context.id].id),
                   let position = route.items.lastIndex(where: { $0.cvID == cvID }) else { return nil }
-            // Como "Seguí por acá": en Esencial y + Extras se saltean los extras.
+            // Como "Seguí por acá": se saltea lo que no es del camino elegido.
             let path = GuideProgress.shared.path(route.id)
-            if let item = route.items[(position + 1)...].first(where: { path == .everything || !$0.isExtra }) {
+            if let item = route.items[(position + 1)...].first(where: { GuideRoutesStore.follows($0, path: path) }) {
                 nextID = item.cvID
                 let name = item.series >= 0 && item.series < route.series.count ? route.series[item.series].name : ""
                 fallback = MarvelQuery(series: name, number: item.number, year: nil, cover: GuideCovers.shared.url(item.cvID))

@@ -157,7 +157,9 @@ fun RoutesTab() {
                 Text("Lo básico", color = AppColors.ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
                 Term("Número (#)", "Cada revista que sale, por ejemplo Batman #1 (unas 20 a 30 páginas).")
                 Term("Serie", "Todos los números de un título. Cuando vuelve a empezar desde el #1 es un \"volumen\" nuevo: por eso ves el año al lado del nombre.")
-                Term("Evento", "Una historia grande que cruza muchas series. En el camino \"Esencial\" está solo su centro; los cruces con otras series son extras.")
+                Term("Evento", "Una historia grande que cruza muchas series. Su centro es el Core. En el camino \"La historia\" está lo que hace falta para entenderla.")
+                Term("Tie-in", "Un número de otra serie que se conecta con la historia. Puede ser esencial, complementario (suma, pero sin él se entiende igual) o Red skies (casi no se conecta).")
+                Term("Prelude y Epilogue", "Lo que prepara la historia y lo que la cierra.")
                 Term("Era", "Una época de la editorial (por ejemplo Marvel Disassembled o Los Nuevos 52). Completar lo esencial de una era da una medalla.")
                 Term("Puntos", "Cada número leído de una ruta suma 10 (los extras, 20). Las tapas a color son las que tenés en tu Biblioteca.")
             }
@@ -437,6 +439,7 @@ fun GuideRouteScreen(routeID: String) {
     }
 
     var settings by remember { mutableStateOf(false) }
+    var terms by remember { mutableStateOf(false) }
     var eraMenu by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -478,6 +481,8 @@ fun GuideRouteScreen(routeID: String) {
                             if (showsWay) EraFlag(row.section.era, count, info.color, openEra) else EraHeader(row.section.era, count, openEra)
                         }
                         is WayRow.Stop -> {
+                            // La primera vez que aparece un Prelude, Core, tie-in… se explica con dibujos.
+                            if (row.block.place != null) ExplainTermsOnce { terms = true }
                             val readCount = GuideLayout.readCount(route, row.block, read)
                             if (showsWay) WayStop(route, info, row.block, path, row.order % 2 == 0, readCount, owned, row.block.id == next?.id)
                             else BlockRow(route, info, row.block, path, readCount, row.block.indices.count { owned[route.items[it].cvID] != null },
@@ -506,6 +511,7 @@ fun GuideRouteScreen(routeID: String) {
         }
     }
     if (settings) RouteSettingsSheet(route) { settings = false }
+    if (terms) StoryTermsSheet { terms = false }
 }
 
 @Composable
@@ -538,7 +544,7 @@ private fun DoneCard() {
             Spacer(Modifier.width(12.dp))
             Column {
                 Text("¡Terminaste este camino!", color = AppColors.ink, fontWeight = FontWeight.Bold)
-                Text("Probá \"Con todo\" para sumar los extras (valen el doble).", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                Text("Probá \"Todo\" en los ajustes de la ruta para sumar los extras (valen el doble).", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -675,10 +681,11 @@ private fun BlockRow(route: RouteData, info: RouteInfo, block: RouteBlock, path:
                 Text(block.series.label, color = if (block.isExtra) AppColors.ink2 else AppColors.ink, fontWeight = FontWeight.SemiBold,
                      maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (block.isExtra) "${block.numbersText} · extra" else block.numbersText, color = AppColors.ink2,
+                    Text(if (block.isExtra && block.place == null) "${block.numbersText} · extra" else block.numbersText, color = AppColors.ink2,
                          style = MaterialTheme.typography.bodySmall)
                     if (block.isEvent) Icon(Icons.Filled.Bolt, "Evento", tint = EventOrange, modifier = Modifier.size(16.dp))
                 }
+                block.place?.let { StoryRoleBadge(it.role, Modifier.padding(top = 3.dp)) }
             }
             if (ownedCount > 0) {
                 Icon(Icons.Filled.LibraryBooks, null, tint = AppColors.accent, modifier = Modifier.size(14.dp))
@@ -719,7 +726,7 @@ private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: 
                     owned: Map<Int, LocalComic>, isNext: Boolean) {
     val done = readCount >= block.count
     val coverWidth = if (block.isExtra) 62.dp else 86.dp
-    val height = if (block.isExtra) 128.dp else 172.dp
+    val height = if (block.isExtra) (if (block.place == null) 128.dp else 150.dp) else 172.dp
     val firstID = route.items[block.indices[0]].cvID
     val mineCount = block.indices.count { owned[route.items[it].cvID] != null }
     val line = AppColors.line
@@ -770,9 +777,10 @@ private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: 
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (block.isEvent) Icon(Icons.Filled.Bolt, "Evento", tint = EventOrange, modifier = Modifier.size(14.dp))
-                Text(if (block.isExtra) "${block.numbersText} · extra" else block.numbersText, color = AppColors.ink2,
+                Text(if (block.isExtra && block.place == null) "${block.numbersText} · extra" else block.numbersText, color = AppColors.ink2,
                      style = MaterialTheme.typography.labelSmall)
             }
+            block.place?.let { StoryRoleBadge(it.role) }
             Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Sin leer",
                  tint = if (done) info.color else AppColors.ink2, modifier = Modifier.size(30.dp).padding(2.dp))
         }
@@ -971,6 +979,9 @@ fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
     val era = GuideRoutesStore.era(route, block.id)
     val isStart = route.marks.any { it.isStart && it.i in block.indices }
     val starts = GuideProgress.start(routeID) == block.id
+    var terms by remember { mutableStateOf(false) }
+    if (block.place != null) ExplainTermsOnce { terms = true }
+    if (terms) StoryTermsSheet { terms = false }
     Page(block.series.name) {
         item {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -991,6 +1002,10 @@ fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
                 Text("Los números se marcan solos al terminarlos en el lector o al ponerlos como Leído en su ficha. Para desmarcar uno: Perfil → ⚙︎ → Leídos en las rutas.",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
+        }
+        block.place?.let { place ->
+            item { SectionTitle("En la historia") }
+            item { StoryPlaceCard(place) { terms = true } }
         }
         item { SectionTitle("Números") }
         items(block.indices, key = { it }) { index -> GuideIssueRow(route, index, read, info.color) }

@@ -670,7 +670,9 @@ struct GuideBasics: View {
         VStack(alignment: .leading, spacing: 12) {
             term("Número (#)", "Cada revista que sale, por ejemplo Batman #1 (unas 20 a 30 páginas).")
             term("Serie", "Todos los números de un título. Cuando vuelve a empezar desde el #1 es un \"volumen\" nuevo: por eso ves el año al lado del nombre.")
-            term("Evento", "Una historia grande que cruza muchas series. En el camino \"Esencial\" está solo su centro; los cruces con otras series son extras.")
+            term("Evento", "Una historia grande que cruza muchas series. Su centro es el Core. En el camino \"La historia\" está lo que hace falta para entenderla.")
+            term("Tie-in", "Un número de otra serie que se conecta con la historia. Puede ser esencial, complementario (suma, pero sin él se entiende igual) o Red skies (casi no se conecta).")
+            term("Prelude y Epilogue", "Lo que prepara la historia y lo que la cierra.")
             term("Era", "Una época de la editorial (por ejemplo Marvel Disassembled o Los Nuevos 52). Completar lo esencial de una era da una medalla.")
             term("Puntos", "Cada número leído de una ruta suma 10 (los extras, 20). Las tapas a color son las que tenés en tu Biblioteca.")
         }

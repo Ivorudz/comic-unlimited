@@ -62,9 +62,9 @@ data class RouteInfo(val id: String, val subtitle: String, val icon: ImageVector
 }
 
 enum class RoutePath(val raw: String, val label: String, val explanation: String) {
-    ESSENTIAL("essential", "Esencial", "Solo las series principales (con sus anuales) y el centro de cada evento."),
-    WITH_EXTRAS("withExtras", "+ Extras", "Lo esencial, con las demás series y los cruces marcados como extras opcionales (valen el doble)."),
-    EVERYTHING("everything", "Con todo", "Todo el orden de CBRO, con cada cruce en su lugar (los extras valen el doble).");
+    ESSENTIAL("essential", "La historia", "Lo que hace falta para seguir la historia: las series principales, el centro de cada evento y los cierres."),
+    WITH_EXTRAS("withExtras", "Completa", "Suma lo que la completa (Prelude y tie-ins) y saltea los Red skies. En lo que todavía no está clasificado, los demás cruces aparecen como extras opcionales."),
+    EVERYTHING("everything", "Todo", "Todos los números, también los Red skies, cada uno en su lugar (los extras valen el doble).");
 
     companion object { fun of(raw: String?) = entries.firstOrNull { it.raw == raw } ?: ESSENTIAL }
 }
@@ -73,6 +73,8 @@ enum class RoutePath(val raw: String, val label: String, val explanation: String
 data class RouteBlock(
     val id: Int, val series: RouteSeries, val indices: List<Int>, val isExtra: Boolean, val isEvent: Boolean,
     val first: String, val last: String,
+    /** Su papel en la historia, si ese tramo ya está clasificado. */
+    val place: StoryPlace? = null,
 ) {
     val numbersText get() = if (first == last) "#$first" else "#$first–$last"
     val count get() = indices.size
@@ -85,6 +87,7 @@ object GuideRoutesStore {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        RouteStories.init(context)
         // Se leen en segundo plano al abrir la app (Todo Marvel tiene más de 20.000 números).
         AppFiles.scope.launch(Dispatchers.IO) { RouteInfo.all.forEach { baseRoute(it.id) } }
     }
@@ -125,11 +128,12 @@ object GuideRoutesStore {
         var cSeries = -1
         var cExtra = false
         var cEvent = false
+        var cPlace: StoryPlace? = null
         var cIndices = ArrayList<Int>()
         fun close() {
             if (cIndices.isEmpty()) return
             result += RouteBlock(cIndices.first(), route.series[cSeries], cIndices, cExtra, cEvent,
-                                 route.items[cIndices.first()].number, route.items[cIndices.last()].number)
+                                 route.items[cIndices.first()].number, route.items[cIndices.last()].number, cPlace)
         }
         // Una parada no cruza de una era a otra (en Esencial, sin los extras del medio, la misma serie
         // quedaba pegada a la de la era anterior y sus números aparecían antes del cartel de la era).
@@ -138,17 +142,31 @@ object GuideRoutesStore {
             val item = route.items[index]
             if (index in eraStarts) close().also { cIndices = ArrayList() }
             if (path == RoutePath.ESSENTIAL && item.isExtra) continue
+            val place = RouteStories.place(item.cvID)
+            // "Completa" saltea lo que casi no se conecta con la historia.
+            if (path == RoutePath.WITH_EXTRAS && item.isExtra && place?.role == StoryRole.REDSKIES) continue
             val extra = path != RoutePath.ESSENTIAL && item.isExtra
-            if (cIndices.isNotEmpty() && cSeries == item.series && cExtra == extra) {
+            if (cIndices.isNotEmpty() && cSeries == item.series && cExtra == extra && cPlace?.key == place?.key) {
                 cIndices.add(index)
             } else {
                 close()
-                cSeries = item.series; cExtra = extra; cEvent = item.isEvent
+                cSeries = item.series; cExtra = extra; cEvent = item.isEvent; cPlace = place
                 cIndices = arrayListOf(index)
             }
         }
         close()
         return result
+    }
+
+    /**
+     * Si el camino pasa por este número al seguir la ruta ("Seguí por acá" y "Siguiente número").
+     * En "Completa", los extras sin clasificar son opcionales: se ven, pero no frenan.
+     */
+    fun follows(item: RouteItem, path: RoutePath): Boolean {
+        if (!item.isExtra || path == RoutePath.EVERYTHING) return true
+        if (path != RoutePath.WITH_EXTRAS) return false
+        val place = RouteStories.place(item.cvID) ?: return false
+        return place.role != StoryRole.REDSKIES
     }
 
     fun era(route: RouteData, index: Int) = route.stages.lastOrNull { it.i <= index }
@@ -174,6 +192,8 @@ object GuideProgress {
     /** Desmarcados a mano aunque su archivo esté terminado. */
     private val unmarked = HashSet<Int>()
     private val starts = HashMap<String, Int>()
+    /** Con qué revisión de la ruta se guardó el punto de partida (si se suman números, las posiciones cambian). */
+    private val revisions = HashMap<String, Int>()
     private val paths = HashMap<String, String>()
     private val formats = HashMap<String, String>()
     private var loaded = false
@@ -182,11 +202,21 @@ object GuideProgress {
     private fun load() {
         if (loaded) return
         loaded = true
-        val o = AppFiles.readJson(file) ?: return
+        AppFiles.readJson(file)?.let(::read)
+        // Si a una ruta se le sumaron números, tu punto de partida pasa a la posición nueva del mismo número.
+        RouteStories.revisions.forEach { (id, revision) ->
+            if ((revisions[id] ?: 0) >= revision) return@forEach
+            starts[id]?.let { if (it > 0) starts[id] = RouteStories.newPosition(it, id) }
+            revisions[id] = revision
+        }
+    }
+
+    private fun read(o: JSONObject) {
         o.optJSONArray("marked")?.let { a -> for (i in 0 until a.length()) marked += a.getInt(i) }
         o.optJSONArray("unmarked")?.let { a -> for (i in 0 until a.length()) unmarked += a.getInt(i) }
         fun map(key: String, into: HashMap<String, String>) = o.optJSONObject(key)?.let { m -> m.keys().forEach { k -> into[k] = m.getString(k) } }
         o.optJSONObject("starts")?.let { m -> m.keys().forEach { k -> starts[k] = m.getInt(k) } }
+        o.optJSONObject("revisions")?.let { m -> m.keys().forEach { k -> revisions[k] = m.getInt(k) } }
         map("paths", paths)
         map("formats", formats)
     }
@@ -197,6 +227,7 @@ object GuideProgress {
             put("marked", JSONArray(marked.toList()))
             if (unmarked.isNotEmpty()) put("unmarked", JSONArray(unmarked.toList()))
             put("starts", JSONObject(starts as Map<*, *>))
+            put("revisions", JSONObject(revisions as Map<*, *>))
             put("paths", JSONObject(paths as Map<*, *>))
             put("formats", JSONObject(formats as Map<*, *>))
         })
@@ -287,10 +318,10 @@ object GuideProgress {
         return Level(index, levels[index].second, levels[index].first, levels.getOrNull(index + 1)?.first)
     }
 
-    /** La próxima parada para leer (en "+ Extras" no frenan los extras). */
+    /** La próxima parada para leer en el camino elegido. */
     fun next(route: RouteData, path: RoutePath, read: Set<Int>): RouteBlock? =
         GuideRoutesStore.blocks(route, path, start(route.id)).firstOrNull { block ->
-            if (path == RoutePath.WITH_EXTRAS && block.isExtra) false
+            if (!GuideRoutesStore.follows(route.items[block.indices.first()], path)) false
             else block.indices.any { route.items[it].cvID !in read }
         }
 

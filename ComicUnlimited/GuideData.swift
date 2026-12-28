@@ -6,7 +6,7 @@ import Observation
 // guardadas dentro de la app en Guides/ruta-*.json (se generan con tools/rutas/armar_rutas.py).
 // Cada número trae su código de Comic Vine, así que lo leído se cuenta exacto.
 // Tipos de número: 1 = de una serie principal de la ruta, 2 = núcleo de un evento (los dos son "esenciales"),
-// 0 = otra serie o cruce ("extra").
+// 0 = otra serie o cruce ("extra"). Qué papel cumple cada número en su historia: RouteStories.swift.
 
 struct RouteSeries: Decodable {
     let name: String
@@ -94,16 +94,16 @@ enum RoutePath: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .essential: return "Esencial"
-        case .withExtras: return "+ Extras"
-        case .everything: return "Con todo"
+        case .essential: return "La historia"
+        case .withExtras: return "Completa"
+        case .everything: return "Todo"
         }
     }
     var explanation: String {
         switch self {
-        case .essential: return "Solo las series principales (con sus anuales) y el centro de cada evento."
-        case .withExtras: return "Lo esencial, con las demás series y los cruces marcados como extras opcionales (valen el doble)."
-        case .everything: return "Todo el orden de CBRO, con cada cruce en su lugar (los extras valen el doble)."
+        case .essential: return "Lo que hace falta para seguir la historia: las series principales, el centro de cada evento y los cierres."
+        case .withExtras: return "Suma lo que la completa (Prelude y tie-ins) y saltea los Red skies. En lo que todavía no está clasificado, los demás cruces aparecen como extras opcionales."
+        case .everything: return "Todos los números, también los Red skies, cada uno en su lugar (los extras valen el doble)."
         }
     }
 }
@@ -117,6 +117,8 @@ struct RouteBlock: Identifiable {
     let isEvent: Bool
     let first: String
     let last: String
+    /// Su papel en la historia, si ese tramo ya está clasificado.
+    let place: StoryPlace?
 
     var numbersText: String { first == last ? "#\(first)" : "#\(first)–\(last)" }
     var count: Int { indices.count }
@@ -150,12 +152,12 @@ enum GuideRoutesStore {
     /// Los tramos del camino elegido, desde `start`.
     static func blocks(_ route: RouteData, path: RoutePath, from start: Int = 0) -> [RouteBlock] {
         var result: [RouteBlock] = []
-        var current: (series: Int, extra: Bool, event: Bool, indices: [Int])?
+        var current: (series: Int, extra: Bool, event: Bool, place: StoryPlace?, indices: [Int])?
         func close() {
             guard let c = current, let firstIndex = c.indices.first, let lastIndex = c.indices.last else { return }
             result.append(RouteBlock(id: firstIndex, series: route.series[c.series], indices: c.indices,
                                      isExtra: c.extra, isEvent: c.event,
-                                     first: route.items[firstIndex].number, last: route.items[lastIndex].number))
+                                     first: route.items[firstIndex].number, last: route.items[lastIndex].number, place: c.place))
         }
         // Una parada no cruza de una era a otra (en Esencial, sin los extras del medio, la misma serie
         // quedaba pegada a la de la era anterior y sus números aparecían antes del cartel de la era).
@@ -167,16 +169,27 @@ enum GuideRoutesStore {
                 current = nil
             }
             if path == .essential && item.isExtra { continue }
+            let place = RouteStories.place(item.cvID)
+            // "Completa" saltea lo que casi no se conecta con la historia.
+            if path == .withExtras && item.isExtra && place?.role == .redskies { continue }
             let extra = path != .essential && item.isExtra
-            if let c = current, c.series == item.series, c.extra == extra {
+            if let c = current, c.series == item.series, c.extra == extra, c.place?.key == place?.key {
                 current?.indices.append(index)
             } else {
                 close()
-                current = (item.series, extra, item.isEvent, [index])
+                current = (item.series, extra, item.isEvent, place, [index])
             }
         }
         close()
         return result
+    }
+
+    /// Si el camino pasa por este número al seguir la ruta ("Seguí por acá" y "Siguiente número").
+    /// En "Completa", los extras sin clasificar son opcionales: se ven, pero no frenan.
+    static func follows(_ item: RouteItem, path: RoutePath) -> Bool {
+        if !item.isExtra || path == .everything { return true }
+        guard path == .withExtras, let place = RouteStories.place(item.cvID) else { return false }
+        return place.role != .redskies
     }
 
     /// La era de una posición.
@@ -215,6 +228,8 @@ final class GuideProgress {
         var unmarked: Set<Int>?
         /// Punto de partida de cada ruta (posición en la ruta).
         var starts: [String: Int] = [:]
+        /// Con qué revisión de la ruta se guardó ese punto de partida (si se suman números, las posiciones cambian).
+        var revisions: [String: Int]?
         /// Camino y forma de ver elegidos en cada ruta.
         var paths: [String: String] = [:]
         var formats: [String: String] = [:]
@@ -232,6 +247,22 @@ final class GuideProgress {
            let loaded = try? JSONDecoder().decode(Saved.self, from: data) {
             saved = loaded
         }
+        moveStarts()
+    }
+
+    /// Si a una ruta se le sumaron números, tu punto de partida pasa a la posición nueva del mismo número.
+    private func moveStarts() {
+        var revisions = saved.revisions ?? [:]
+        var moved = false
+        for (id, revision) in RouteStories.revisions where (revisions[id] ?? 0) < revision {
+            if let start = saved.starts[id], start > 0 {
+                saved.starts[id] = RouteStories.newPosition(start, in: id)
+                moved = true
+            }
+            revisions[id] = revision
+        }
+        saved.revisions = revisions
+        if moved { save() }
     }
 
     private func save() {
@@ -383,8 +414,7 @@ final class GuideProgress {
     func next(_ route: RouteData, path: RoutePath, read: Set<Int>) -> RouteBlock? {
         let blocks = GuideRoutesStore.blocks(route, path: path, from: start(route.id))
         return blocks.first { block in
-            // En "+ Extras", los extras son opcionales: no frenan el "seguí por acá".
-            if path == .withExtras && block.isExtra { return false }
+            guard let first = block.indices.first, GuideRoutesStore.follows(route.items[first], path: path) else { return false }
             return block.indices.contains { !read.contains(route.items[$0].cvID) }
         }
     }

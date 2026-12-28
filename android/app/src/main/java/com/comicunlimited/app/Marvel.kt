@@ -306,9 +306,9 @@ object MarvelNext {
                 val route = RouteInfo.all.getOrNull(context.id)?.let { GuideRoutesStore.route(it.id) } ?: return null
                 val position = route.items.indexOfLast { it.cvID == after }
                 if (position < 0) return null
-                // Como "Seguí por acá": en Esencial y + Extras se saltean los extras.
+                // Como "Seguí por acá": se saltea lo que no es del camino elegido.
                 val path = GuideProgress.path(route.id)
-                val item = route.items.drop(position + 1).firstOrNull { path == RoutePath.EVERYTHING || !it.isExtra } ?: return null
+                val item = route.items.drop(position + 1).firstOrNull { GuideRoutesStore.follows(it, path) } ?: return null
                 nextID = item.cvID
                 fallback = MarvelQuery(route.series.getOrNull(item.series)?.name ?: "", item.number, null, GuideCovers.url(item.cvID))
             }

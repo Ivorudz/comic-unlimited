@@ -83,6 +83,10 @@ object Settings {
     fun debugOverride(key: String): String? = if (debuggable) prefs.getString(key, null)?.takeIf { it.isNotBlank() } else null
 
     /** El botón Leer de las rutas abre Marvel Comics (si no, tus archivos). Misma clave que en iOS. */
+    /** Ya se mostró la explicación con dibujos de Prelude, Core, tie-ins… */
+    var routeTermsSeen by mutableStateOf(false)
+        private set
+    fun markRouteTermsSeen() { routeTermsSeen = true; prefs.edit().putBoolean("routes.termsSeen", true).apply() }
     var routesReadMarvel by mutableStateOf(false)
         private set
     fun changeRoutesReadMarvel(on: Boolean) { routesReadMarvel = on; prefs.edit().putString("routes.readWith", if (on) "marvel" else "library").apply() }
@@ -108,6 +112,7 @@ object Settings {
         autoLink = prefs.getBoolean("settings.autoLink", true)
         showMissing = prefs.getBoolean("settings.showMissing", true)
         searchPaged = prefs.getBoolean("search.paged", false)
+        routeTermsSeen = prefs.getBoolean("routes.termsSeen", false)
         routesReadMarvel = prefs.getString("routes.readWith", "library") == "marvel"
         comicVineKey = prefs.getString("comicvine.apiKey", "") ?: ""
         metronUser = prefs.getString("metron.user", "") ?: ""

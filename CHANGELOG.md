@@ -5,7 +5,11 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
-## 0.62 y Android 0.16 · Elegí con qué abrir las rutas
+## 0.62 y Android 0.16 · Rutas que siguen la historia
+- **Las rutas dicen qué papel cumple cada cómic en la historia**, con los términos que usan los lectores: Prelude, Core, Tie-in (esencial o complementario), Red skies y Epilogue. Al tocar una parada ves por qué leerla (sin spoilers), cuándo, y en cuántas listas de lectura figura.
+- **Explicación con dibujos**: aparece sola la primera vez que ves esos términos. Para volver a verla: tocá una parada → "Ver qué quiere decir cada término".
+- **La ruta de Avengers, de Avengers Disassembled a House of M, ahora sigue la historia como un continuo**, no la fecha en que salió cada cómic. Suma 96 números que faltaban: Avengers #57–64 y #72–84, Secret War, House of M completo y sus cruces. Los demás tramos y rutas se van a ir revisando.
+- **Los caminos cambian de nombre**: "La historia" (lo que hace falta para entenderla), "Completa" (suma Prelude y tie-ins) y "Todo" (también los Red skies). Tu avance y tu punto de partida se mantienen.
 - **El botón Leer de las rutas puede abrir Marvel Comics**: en Perfil → ⚙︎ Configuración → Rutas → "Botón Leer", elegí "Mi Biblioteca" (como hasta ahora) o "Marvel Comics". Con Marvel Comics, Leer aparece en todos los números de las rutas de Marvel, los tengas o no, y los abre directo en el lector de Marvel. En las rutas de DC, Leer sigue abriendo tus archivos.
 - Mantené apretado Leer para usar la otra opción solo esa vez. La opción aparece si tenés prendido "Leer en Marvel Comics" en Cuentas.
 

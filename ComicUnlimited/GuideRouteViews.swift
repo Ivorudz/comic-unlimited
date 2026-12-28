@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Pantallas de cada ruta de la guía "Por dónde empezar":
-// - Tres caminos: Esencial, + Extras (los cruces marcados como opcionales) y Con todo.
+// - Tres caminos: La historia, Completa (suma Prelude y tie-ins, sin los Red skies) y Todo.
 // - Dos formas de verlo: Bloques (lista por eras) o Camino (paradas con tapas en zigzag, tipo juego).
 // - Punto de partida a elección ("Empezá por acá" recomendados, comienzo de cada era o cualquier parada).
 // - "Seguí por acá", medallas por era, cartel de puntos y detalle de cada parada.
@@ -109,6 +109,8 @@ private struct GuideRouteScreen: View {
     let route: RouteData
     let info: RouteInfo
     @State private var showSettings = false
+    @State private var showTerms = false
+    @AppStorage(StoryTerms.seenKey) private var termsSeen = false
     @State private var cheer: GuideCheer?
     @State private var cheers = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -234,6 +236,7 @@ private struct GuideRouteScreen: View {
         .sensoryFeedback(.success, trigger: cheers)
         // Lo que abras desde acá recuerda que venís de esta ruta ("Siguiente número" la sigue).
         .onAppear { BrowsingContext.current = ReadContext.route(route.id, title: route.title) }
+        .sheet(isPresented: $showTerms) { StoryTermsSheet() }
         .sheet(isPresented: $showSettings) {
             RouteSettingsSheet(route: route) {
                 let current = progress.path(route.id)
@@ -242,6 +245,13 @@ private struct GuideRouteScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
+    }
+
+    /// La primera vez que aparece un Prelude, Core, tie-in… se explica con dibujos.
+    private func explainOnce(_ block: RouteBlock) {
+        guard block.place != nil, !termsSeen, !showSettings else { return }
+        termsSeen = true
+        showTerms = true
     }
 
     // MARK: Arriba: avance simple
@@ -295,7 +305,7 @@ private struct GuideRouteScreen: View {
             Image(systemName: "trophy.fill").font(.title).foregroundStyle(Theme.yellow)
             VStack(alignment: .leading, spacing: 2) {
                 Text("¡Terminaste este camino!").font(.headline).foregroundStyle(Theme.ink)
-                Text("Probá \"Con todo\" para sumar los extras (valen el doble).")
+                Text("Probá \"Todo\" en los ajustes de la ruta para sumar los extras (valen el doble).")
                     .font(.caption).foregroundStyle(Theme.ink2)
             }
         }
@@ -321,6 +331,7 @@ private struct GuideRouteScreen: View {
                          ownedCount: block.indices.filter { owned[route.items[$0].cvID] != nil }.count,
                          isNext: block.id == next?.id)
                     .id(block.id)
+                    .onAppear { explainOnce(block) }
                     .padding(.bottom, 6)
             }
         }
@@ -343,6 +354,7 @@ private struct GuideRouteScreen: View {
                         owned: owned,
                         isNext: block.id == next?.id)
                     .id(block.id)
+                    .onAppear { explainOnce(block) }
             }
         }
         WayEnd(color: info.color)
@@ -425,6 +437,7 @@ private struct BlockBadges: View {
         HStack(spacing: 4) {
             if isStart { badge("★ Empezá por acá", Theme.magenta) }
             if block.isEvent { badge("⚡ Evento", Color(hex: 0xE65C00)) }
+            if let place = block.place { StoryRoleBadge(role: place.role) }
             if block.isExtra { badge("Extra ×2", Theme.cyan) }
         }
     }
@@ -479,11 +492,14 @@ private struct BlockRow: View {
 
             NavigationLink(value: CommunityRoute.guideBlock(route.id, block.id, path.rawValue)) {
                 HStack(spacing: 6) {
-                    Text(block.series.label)
-                        .font(block.isExtra ? Font.footnote.weight(.medium) : Font.subheadline.weight(.bold))
-                        .foregroundStyle(block.isExtra ? Theme.ink2 : Theme.ink)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(block.series.label)
+                            .font(block.isExtra ? Font.footnote.weight(.medium) : Font.subheadline.weight(.bold))
+                            .foregroundStyle(block.isExtra ? Theme.ink2 : Theme.ink)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        if let place = block.place { StoryRoleBadge(role: place.role) }
+                    }
                     Text(block.numbersText)
                         .font((block.isExtra ? Font.caption : Font.footnote).monospacedDigit())
                         .foregroundStyle(Theme.ink2)
@@ -579,7 +595,7 @@ private struct WayStop: View {
     var body: some View {
         let done = readCount >= block.count
         let coverWidth: CGFloat = block.isExtra ? 62 : 86
-        let height: CGFloat = block.isExtra ? 128 : 172
+        let height: CGFloat = block.isExtra ? (block.place == nil ? 128 : 146) : 172
         let firstID = route.items[block.indices[0]].cvID
         GeometryReader { geo in
             let width = geo.size.width
@@ -658,10 +674,11 @@ private struct WayStop: View {
                 if block.isEvent {
                     Image(systemName: "bolt.fill").foregroundStyle(Color(hex: 0xE65C00))
                 }
-                Text(block.isExtra ? "\(block.numbersText) · extra" : block.numbersText)
+                Text(block.isExtra && block.place == nil ? "\(block.numbersText) · extra" : block.numbersText)
                     .foregroundStyle(Theme.ink2)
             }
             .font(.caption.monospacedDigit())
+            if let place = block.place { StoryRoleBadge(role: place.role) }
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
                 .font(.title3)
                 .foregroundStyle(done ? info.color : Theme.ink2.opacity(0.6))
@@ -979,6 +996,8 @@ struct GuideBlockView: View {
     let blockID: Int
     let pathRaw: String
     @State private var cheers = 0
+    @State private var showTerms = false
+    @AppStorage(StoryTerms.seenKey) private var termsSeen = false
     private var progress: GuideProgress { GuideProgress.shared }
     private var covers: GuideCovers { GuideCovers.shared }
 
@@ -1029,6 +1048,8 @@ struct GuideBlockView: View {
                 Text("Los números se marcan solos al terminarlos en el lector o al ponerlos como Leído en su ficha. Para desmarcar uno: Perfil → ⚙︎ → Leídos en las rutas.")
             }
 
+            if let place = block.place { StoryPlaceSection(place: place) { showTerms = true } }
+
             Section("Números") {
                 ForEach(block.indices, id: \.self) { index in
                     issueRow(route, index, read: read, color: info.color)
@@ -1039,7 +1060,15 @@ struct GuideBlockView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .sensoryFeedback(.success, trigger: cheers)
-        .onAppear { BrowsingContext.current = ReadContext.route(route.id, title: route.title) }
+        .sheet(isPresented: $showTerms) { StoryTermsSheet() }
+        .onAppear {
+            BrowsingContext.current = ReadContext.route(route.id, title: route.title)
+            // Por si llegaste directo (desde "Seguí por acá") sin haber visto antes estos términos.
+            if block.place != nil && !termsSeen {
+                termsSeen = true
+                showTerms = true
+            }
+        }
     }
 
     private func issueRow(_ route: RouteData, _ index: Int, read: Set<Int>, color: Color) -> some View {

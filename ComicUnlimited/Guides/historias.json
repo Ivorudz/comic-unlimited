@@ -1,0 +1,645 @@
+{
+ "stories": [
+  {
+   "id": "disassembled",
+   "title": "Avengers Disassembled",
+   "kind": "arc",
+   "year": "2004",
+   "about": "Un arco de cuatro números de Avengers, con tie-ins en otras series. Acá empieza la etapa moderna del equipo.",
+   "lists": [
+    "CBRO",
+    "LoCG"
+   ],
+   "groups": [
+    {
+     "r": "prelude",
+     "ids": [
+      114422,
+      114477,
+      114478,
+      114479,
+      114480
+     ],
+     "w": "El #76 prepara cómo arranca el #500. Los anteriores llevan hasta ahí.",
+     "a": "Antes de Avengers #500",
+     "f": [
+      0,
+      0
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      96985,
+      97334,
+      97335,
+      97336,
+      97337,
+      97338
+     ],
+     "w": "Lleva el cartel de Disassembled, pero es una historia propia de Spider-Man.",
+     "a": "En cualquier momento antes de New Avengers #1",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "prelude",
+     "ids": [
+      99917,
+      99918
+     ],
+     "w": "Muestra en qué anda Tony Stark justo antes.",
+     "a": "Antes de Avengers #500",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      99326,
+      99327,
+      99328,
+      99329,
+      99330,
+      99331
+     ],
+     "w": "Cuenta su propia saga, casi sin tocar la de los Avengers. Muy recomendada si te gusta Thor.",
+     "a": "Toda seguida, antes de Avengers #500",
+     "f": [
+      2,
+      2
+     ],
+     "n": "CBRO la parte en dos y deja #82–85 para el final. Seguimos a CMRO y League of Comic Geeks, que la ponen entera antes."
+    },
+    {
+     "r": "prelude",
+     "ids": [
+      94292,
+      94293,
+      94294
+     ],
+     "w": "Acerca a Captain America a lo que está por pasar en el equipo.",
+     "a": "Antes de Avengers #500",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "prelude",
+     "ids": [
+      99094
+     ],
+     "w": "Empieza el último arco de esta serie, que sigue en el #30.",
+     "a": "Antes de Avengers #500",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      90338,
+      90339,
+      90340,
+      101195
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Los cuatro seguidos",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      99105
+     ],
+     "w": "Qué pasa del lado de Genosha. Sirve si después vas a leer House of M.",
+     "a": "Después de Avengers #503",
+     "f": [
+      1,
+      1
+     ],
+     "n": "Lo suma CBRO; League of Comic Geeks no lo incluye."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      99919,
+      99920,
+      99921,
+      99922
+     ],
+     "w": "Lo que le toca vivir a Tony Stark por esos días.",
+     "a": "Después de Avengers #503 y antes de Avengers Finale",
+     "f": [
+      2,
+      2
+     ],
+     "n": "League of Comic Geeks mezcla el #86 entre Avengers #500 y #501. Seguimos a CMRO y CBRO."
+    },
+    {
+     "r": "epilogue",
+     "ids": [
+      141419
+     ],
+     "w": "El cierre: la despedida de esta etapa del equipo.",
+     "a": "Después de Avengers #503 (y de Iron Man #89, si lo leés)",
+     "f": [
+      2,
+      2
+     ],
+     "n": "CBRO lo deja al final de todos los cruces. Seguimos a CMRO, que lo pone justo después de Iron Man #89."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      99095,
+      99096,
+      99097
+     ],
+     "w": "Termina el arco de Captain America que empezó en el #29.",
+     "a": "Después de Avengers Finale",
+     "f": [
+      2,
+      2
+     ],
+     "n": "Las listas no coinciden: League of Comic Geeks los pone entre Avengers #502 y #503. Seguimos a CMRO."
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      132606,
+      132604,
+      139113
+     ],
+     "w": "Pasa después y es una aventura propia de los Fantastic Four.",
+     "a": "Después de Avengers Finale",
+     "f": [
+      2,
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "id": "secretwar",
+   "title": "Secret War",
+   "kind": "event",
+   "year": "2004–2005",
+   "about": "Una miniserie de Nick Fury con varios héroes. Se cuenta sola, pero vuelve a importar más adelante.",
+   "lists": [],
+   "groups": [
+    {
+     "r": "core",
+     "ids": [
+      106863,
+      106864,
+      106865,
+      106866,
+      106867
+     ],
+     "w": "Explica por qué cambia S.H.I.E.L.D. en New Avengers.",
+     "a": "Antes de New Avengers #1",
+     "n": "Una lista de fans la pone entre New Avengers #3 y #4. Seguimos a CMRO y Marvel Guides."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      99296,
+      105807,
+      105808,
+      105809
+     ],
+     "w": "La misma historia vista por Jessica Jones y Luke Cage.",
+     "a": "Después de Secret War #5",
+     "n": "Marvel Guides pone el #6 entre Secret War #3 y #4. Seguimos a CMRO."
+    }
+   ]
+  },
+  {
+   "id": "houseofm",
+   "title": "House of M",
+   "kind": "event",
+   "year": "2005",
+   "about": "Un evento con miniserie propia de ocho números. Continúa lo que quedó abierto en Avengers Disassembled.",
+   "lists": [
+    "CBRO",
+    "LoCG",
+    "Marvel Guides"
+   ],
+   "groups": [
+    {
+     "r": "prelude",
+     "ids": [
+      120015,
+      117978
+     ],
+     "w": "Lleva directo al comienzo de House of M.",
+     "a": "Antes de House of M #1",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      104861
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de New Avengers #10",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106584
+     ],
+     "w": "El evento visto por los X-Men de Uncanny.",
+     "a": "Después de House of M #1",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      104862,
+      104863,
+      104864
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de House of M #1",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      136174,
+      136175,
+      136176,
+      136177
+     ],
+     "w": "Cómo es ese mundo para la policía de un barrio mutante.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      116494,
+      116546,
+      116547,
+      116549,
+      116548
+     ],
+     "w": "La vida de Peter Parker en ese mundo.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      117046,
+      117044,
+      117041,
+      117039
+     ],
+     "w": "Dónde está Hulk durante el evento.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      126178
+     ],
+     "w": "El evento visto desde Wakanda.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      104054,
+      104055,
+      104056
+     ],
+     "w": "Qué es de Doctor Doom en ese mundo.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      118072,
+      131931,
+      136164
+     ],
+     "w": "Qué es de Tony Stark en ese mundo.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      114511,
+      114517,
+      114518
+     ],
+     "w": "Cómo es la vida de Wolverine en ese mundo.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      106394
+     ],
+     "w": "Pasa por ese mundo, pero sigue su propia historia.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106293,
+      106294,
+      106295,
+      106296
+     ],
+     "w": "Los alumnos de los X-Men en ese mundo.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      105810
+     ],
+     "w": "Se cruza con un personaje importante de la miniserie.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      136173
+     ],
+     "w": "Un diario inventado de ese mundo. Es una curiosidad, no hace avanzar la historia.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      1,
+      1
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106585,
+      106586,
+      106587
+     ],
+     "w": "Sigue lo que empezó en el #462.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      105979,
+      105980,
+      105981
+     ],
+     "w": "Los Exiles pasan por ese mundo dentro de su propia saga.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      99223
+     ],
+     "w": "Usa ese mundo, pero sigue su propia historia.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      115271
+     ],
+     "w": "Qué fue de Captain America en ese mundo. Se lee solo.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      138414,
+      139693,
+      141552,
+      145605,
+      150049
+     ],
+     "w": "Cuenta el pasado de ese mundo.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      2,
+      2
+     ],
+     "n": "Se publicó en 2008, pero la historia pasa acá. CMRO lo deja para mucho después; CBRO y Marvel Guides lo ponen dentro del evento."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      118013,
+      119712,
+      120627,
+      122065,
+      124224
+     ],
+     "w": "Muestra a otros héroes en ese mundo.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      2,
+      2
+     ],
+     "n": "Se publicó en 2008, pero la historia pasa acá. CMRO lo deja para mucho después; CBRO y Marvel Guides lo ponen dentro del evento."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      166276,
+      169225,
+      175230,
+      181091
+     ],
+     "w": "Sigue a los villanos en ese mundo.",
+     "a": "Entre House of M #4 y #5",
+     "f": [
+      2,
+      2
+     ],
+     "n": "Se publicó en 2009, pero la historia pasa acá. CMRO lo deja para mucho después; CBRO y Marvel Guides lo ponen dentro del evento."
+    },
+    {
+     "r": "core",
+     "ids": [
+      104865,
+      104866,
+      104867,
+      104868
+     ],
+     "w": "Es la historia en sí, hasta el final.",
+     "a": "Después de House of M #4",
+     "f": [
+      3,
+      3
+     ],
+     "n": "Las demás listas reparten los tie-ins entre los números de la miniserie. Seguimos a CMRO, que los junta entre el #4 y el #5: la historia se corta una sola vez."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      135114
+     ],
+     "w": "Lo que el evento le deja a Ms. Marvel. Prepara su serie propia.",
+     "a": "Después de House of M #8",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "epilogue",
+     "ids": [
+      106215
+     ],
+     "w": "Cómo queda el mundo al día siguiente.",
+     "a": "Después de House of M #8",
+     "f": [
+      1,
+      1
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      136178
+     ],
+     "w": "El final de Mutopia X, ya con el evento terminado.",
+     "a": "Después de House of M - The Day After",
+     "f": [
+      1,
+      1
+     ]
+    }
+   ]
+  }
+ ],
+ "moves": {
+  "avengers": {
+   "rev": 1,
+   "runs": [
+    [
+     0,
+     0
+    ],
+    [
+     344,
+     352
+    ],
+    [
+     351,
+     372
+    ],
+    [
+     361,
+     386
+    ],
+    [
+     374,
+     400
+    ],
+    [
+     380,
+     382
+    ],
+    [
+     384,
+     399
+    ],
+    [
+     385,
+     406
+    ],
+    [
+     389,
+     419
+    ],
+    [
+     399,
+     495
+    ]
+   ]
+  }
+ }
+}
