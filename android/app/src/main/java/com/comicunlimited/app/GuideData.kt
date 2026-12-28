@@ -206,7 +206,7 @@ object GuideProgress {
         // Si a una ruta se le sumaron números, tu punto de partida pasa a la posición nueva del mismo número.
         RouteStories.revisions.forEach { (id, revision) ->
             if ((revisions[id] ?: 0) >= revision) return@forEach
-            starts[id]?.let { if (it > 0) starts[id] = RouteStories.newPosition(it, id) }
+            starts[id]?.let { if (it > 0) starts[id] = RouteStories.newPosition(it, id, revisions[id] ?: 0) }
             revisions[id] = revision
         }
     }

@@ -112,8 +112,8 @@ struct StoryPlace {
 enum RouteStories {
     private struct Move: Decodable {
         let rev: Int
-        /// Tramos [posición vieja, posición nueva]: desde ahí avanzan de a uno.
-        let runs: [[Int]]
+        /// Un paso por revisión publicada; cada uno, en tramos [posición vieja, posición nueva] que avanzan de a uno.
+        let steps: [[[Int]]]
     }
 
     private struct File: Decodable {
@@ -142,10 +142,12 @@ enum RouteStories {
     /// Las rutas a las que les cambiaron las posiciones y en qué revisión van.
     static var revisions: [String: Int] { (file?.moves ?? [:]).mapValues(\.rev) }
 
-    /// Dónde quedó una posición guardada antes de sumar números a la ruta.
-    static func newPosition(_ old: Int, in routeID: String) -> Int {
-        guard let run = file?.moves[routeID]?.runs.last(where: { ($0.first ?? 0) <= old }), run.count == 2 else { return old }
-        return run[1] + old - run[0]
+    /// Dónde quedó una posición guardada con una revisión anterior de la ruta.
+    static func newPosition(_ old: Int, in routeID: String, from revision: Int) -> Int {
+        (file?.moves[routeID]?.steps ?? []).dropFirst(revision).reduce(old) { position, runs in
+            guard let run = runs.last(where: { ($0.first ?? 0) <= position }), run.count == 2 else { return position }
+            return run[1] + position - run[0]
+        }
     }
 }
 

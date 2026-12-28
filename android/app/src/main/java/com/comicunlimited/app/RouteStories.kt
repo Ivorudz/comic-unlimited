@@ -69,7 +69,7 @@ class StoryPlace(val story: RouteStory, val group: StoryGroup) {
 
 object RouteStories {
     private lateinit var appContext: Context
-    private class Move(val rev: Int, val runs: List<Pair<Int, Int>>)
+    private class Move(val rev: Int, val steps: List<List<Pair<Int, Int>>>)
     private class Data(val places: Map<Int, StoryPlace>, val moves: Map<String, Move>)
 
     fun init(context: Context) { appContext = context.applicationContext }
@@ -99,8 +99,9 @@ object RouteStories {
         o.getJSONObject("moves").let { m ->
             m.keys().forEach { id ->
                 val v = m.getJSONObject(id)
-                val runs = v.getJSONArray("runs").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { r -> r.getInt(0) to r.getInt(1) } } }
-                moves[id] = Move(v.getInt("rev"), runs)
+                fun runs(a: JSONArray) = (0 until a.length()).map { a.getJSONArray(it).let { r -> r.getInt(0) to r.getInt(1) } }
+                val steps = v.getJSONArray("steps").let { a -> (0 until a.length()).map { runs(a.getJSONArray(it)) } }
+                moves[id] = Move(v.getInt("rev"), steps)
             }
         }
         return Data(places, moves)
@@ -111,10 +112,13 @@ object RouteStories {
     /** Las rutas a las que les cambiaron las posiciones y en qué revisión van. */
     val revisions: Map<String, Int> get() = data.moves.mapValues { it.value.rev }
 
-    /** Dónde quedó una posición guardada antes de sumar números a la ruta. */
-    fun newPosition(old: Int, routeID: String): Int {
-        val run = data.moves[routeID]?.runs?.lastOrNull { it.first <= old } ?: return old
-        return run.second + old - run.first
+    /** Dónde quedó una posición guardada con una revisión anterior de la ruta. */
+    fun newPosition(old: Int, routeID: String, from: Int): Int = move(old, data.moves[routeID]?.steps.orEmpty().drop(from))
+
+    /** Un paso por revisión publicada; cada uno, en tramos (posición vieja, posición nueva) que avanzan de a uno. */
+    fun move(old: Int, steps: List<List<Pair<Int, Int>>>): Int = steps.fold(old) { position, runs ->
+        val run = runs.lastOrNull { it.first <= position } ?: return@fold position
+        run.second + position - run.first
     }
 }
 

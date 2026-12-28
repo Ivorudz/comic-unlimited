@@ -593,51 +593,1258 @@
      ]
     }
    ]
+  },
+  {
+   "id": "civilwar",
+   "title": "Civil War",
+   "kind": "event",
+   "year": "2006",
+   "about": "Un evento con miniserie propia de siete números. Una ley obliga a los héroes a registrarse y los divide en dos bandos.",
+   "lists": [
+    "guía de Marvel",
+    "CBRO",
+    "LoCG",
+    "Marvel Guides"
+   ],
+   "groups": [
+    {
+     "r": "prelude",
+     "ids": [
+      106482
+     ],
+     "w": "Una reunión secreta donde aparece el conflicto que va a dividir a todos.",
+     "a": "Antes de Civil War #1",
+     "f": [
+      3,
+      3
+     ],
+     "n": "Algunas listas lo ponen después de Fantastic Four #536–537 y otras antes. Se entiende de las dos formas."
+    },
+    {
+     "r": "prelude",
+     "ids": [
+      108475,
+      108474
+     ],
+     "w": "Muestra de dónde sale algo que va a pesar mucho en Civil War.",
+     "a": "Antes de Civil War #1",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "prelude",
+     "ids": [
+      106921,
+      113517,
+      113518
+     ],
+     "w": "Cómo se acercan Spider-Man y Iron Man justo antes de que empiece todo.",
+     "a": "Antes de Civil War #1",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      132594
+     ],
+     "w": "Bocetos y dibujos del evento. Es una curiosidad, no hace falta para la historia.",
+     "a": "Antes de Civil War #1",
+     "f": [
+      1,
+      1
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      105525
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de New Avengers Annual #1",
+     "f": [
+      4,
+      4
+     ],
+     "n": "Cada lista reparte los tie-ins de otra manera entre los números de la miniserie. Seguimos a CMRO y juntamos los de cada serie, para cortar menos la historia."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106974
+     ],
+     "w": "Wolverine sale a buscar al responsable de lo que pasa en Civil War #1.",
+     "a": "Entre Civil War #1 y #2",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      107245
+     ],
+     "w": "El conflicto visto desde el lado de la ley.",
+     "a": "Entre Civil War #1 y #2",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106844
+     ],
+     "w": "El evento contado por dos periodistas y por la gente que queda en el medio.",
+     "a": "Entre Civil War #1 y #2",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106097
+     ],
+     "w": "Qué piensan en X-Factor de lo que está pasando.",
+     "a": "Entre Civil War #1 y #2",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      107893
+     ],
+     "w": "Dónde queda parado Captain America. Durante el evento, New Avengers sigue a un integrante por número.",
+     "a": "Entre Civil War #1 y #2",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      108482
+     ],
+     "w": "La decisión que lleva a Spider-Man al final de Civil War #2.",
+     "a": "Entre Civil War #1 y #2",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      105570
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de The Amazing Spider-Man #532",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      106137
+     ],
+     "w": "Lo que cambia para Spider-Man apenas termina Civil War #2.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      107958,
+      107959
+     ],
+     "w": "Sigue a los periodistas y a la gente que queda en el medio.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      107246
+     ],
+     "w": "Cómo le pega el conflicto a la vida de She-Hulk.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106253,
+      106309,
+      106310
+     ],
+     "w": "Qué lugar ocupan los Thunderbolts en el conflicto.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      3,
+      4
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      106311,
+      106312,
+      106313
+     ],
+     "w": "Sigue la historia propia de los Thunderbolts y casi no toca Civil War.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      2,
+      2
+     ],
+     "n": "No figura en las listas de League of Comic Geeks ni de Marvel. Va acá porque continúa los #103–105."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108695
+     ],
+     "w": "Un grupo de héroes a sueldo toma partido.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      107895,
+      108038
+     ],
+     "w": "Qué eligen Luke Cage y Spider-Woman. Cambia cómo queda el equipo.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      113625,
+      110139,
+      113626,
+      113629
+     ],
+     "w": "Lo que cambió para Spider-Man, visto por la gente que lo rodea.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      105339,
+      105344,
+      105345,
+      105346
+     ],
+     "w": "Los héroes más jóvenes quedan atrapados en el conflicto.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      4,
+      4
+     ],
+     "n": "Cada lista lo pone en un lugar distinto. Seguimos a CMRO y Marvel Guides, que lo dejan junto."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108473
+     ],
+     "w": "Adentro de los Fantastic Four no todos piensan igual.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108675
+     ],
+     "w": "El evento visto por Black Panther y Storm.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      107009
+     ],
+     "w": "Historias cortas de personajes que eligen de qué lado están.",
+     "a": "Entre Civil War #2 y #3",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      105624,
+      105682
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de Civil War #2",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106098
+     ],
+     "w": "X-Factor decide qué hacer con el conflicto.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      106345,
+      106346,
+      106357,
+      106358
+     ],
+     "w": "Sigue la historia propia de los alumnos de los X-Men y casi no toca Civil War.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108347,
+      108696,
+      108776,
+      108777
+     ],
+     "w": "La investigación de los periodistas se complica.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108889,
+      108882
+     ],
+     "w": "El grupo de héroes a sueldo sigue a la gente de Captain America.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106444,
+      106445,
+      106446
+     ],
+     "w": "Cable y Deadpool no ven el conflicto de la misma manera.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      108847
+     ],
+     "w": "Fichas de personajes escritas como si fueran de Iron Man. Es una curiosidad, no hace falta para la historia.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108240,
+      109260,
+      108674,
+      108678,
+      108679,
+      108912
+     ],
+     "w": "Cómo sigue la búsqueda que empezó en Wolverine #42.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      3,
+      4
+     ],
+     "n": "Las listas lo reparten a lo largo de todo el evento. Seguimos a CMRO, que lo junta entre el #4 y el #5."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108673,
+      108891,
+      108901
+     ],
+     "w": "El conflicto visto por la gente más cercana a Captain America. Prepara Captain America #25.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      107679,
+      113821,
+      113823,
+      108784,
+      108954
+     ],
+     "w": "Black Panther y Storm viajan para ver el conflicto de cerca.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      2,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108786,
+      108844,
+      108845,
+      108846
+     ],
+     "w": "Por qué los X-Men no pueden quedarse afuera del todo.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108041,
+      108175,
+      108176
+     ],
+     "w": "El evento desde el lado de los que apoyan el registro.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      108214,
+      108340
+     ],
+     "w": "Sigue la historia propia de Ms. Marvel y casi no toca Civil War.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      218224
+     ],
+     "w": "Un diario inventado sobre el evento. Es una curiosidad, no hace falta para la historia.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      1,
+      1
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      108039
+     ],
+     "w": "Qué hace Sentry con el conflicto.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106020
+     ],
+     "w": "Vuelve un personaje importante. Se lee solo y prepara historias de más adelante.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ],
+     "n": "CBRO, League of Comic Geeks y Marvel lo ponen más cerca del final. Seguimos a CMRO y Marvel Guides."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108957
+     ],
+     "w": "Iron Man y Captain America hablan cara a cara. Ayuda a entender a los dos.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ],
+     "n": "Las listas no coinciden: algunas lo ponen justo antes del final. Seguimos a CMRO y Marvel Guides."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108781,
+      108886
+     ],
+     "w": "Cómo sigue el conflicto adentro de los Fantastic Four.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      105614,
+      105556
+     ],
+     "w": "Qué piensa Spider-Man a medida que el conflicto crece. Lleva directo a Civil War #5.",
+     "a": "Entre Civil War #4 y #5",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      106999
+     ],
+     "w": "Es la historia en sí.",
+     "a": "Después de The Amazing Spider-Man #535",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      106138,
+      106104
+     ],
+     "w": "Qué pasa con Spider-Man a partir de Civil War #5.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      4,
+      4
+     ],
+     "n": "CMRO y League of Comic Geeks ponen el #537 más tarde. Lo juntamos con el #536, como CBRO y Marvel Guides, porque pasa antes del final."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108549
+     ],
+     "w": "Cómo se mete Punisher en el conflicto.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108906,
+      158368
+     ],
+     "w": "Qué hace cada integrante de los Fantastic Four.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108900,
+      108948
+     ],
+     "w": "Los periodistas encuentran algo más grande de lo que esperaban.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108953
+     ],
+     "w": "Kingpin trata de sacar ventaja del conflicto. Se lee solo.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108773,
+      111399
+     ],
+     "w": "El conflicto desde el lado de Tony Stark.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      4,
+      4
+     ],
+     "n": "Algunas listas ponen el #13 antes de Civil War #3. Seguimos a CMRO, que junta los dos."
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      108514
+     ],
+     "w": "Blade y Wolverine se cruzan en una historia aparte.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      106012,
+      106904,
+      108558,
+      109665,
+      110672,
+      114432
+     ],
+     "w": "Es una historia propia de Moon Knight. El conflicto aparece de fondo.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      2,
+      3
+     ],
+     "n": "CMRO lo pone después del #2. Seguimos a CBRO y Marvel Guides, que no lo cortan."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      110140,
+      113627,
+      113628
+     ],
+     "w": "Peter y Mary Jane tratan de vivir con lo que cambió.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106186
+     ],
+     "w": "Una Navidad de Winter Soldier en medio del conflicto. Se lee solo.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      3,
+      3
+     ]
+    },
+    {
+     "r": "essential",
+     "ids": [
+      108040
+     ],
+     "w": "Qué hace Iron Man cuando el conflicto llega a su propia casa.",
+     "a": "Entre Civil War #5 y #6",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "core",
+     "ids": [
+      107000,
+      106626
+     ],
+     "w": "Es la historia en sí, hasta el final.",
+     "a": "Después de New Avengers #25",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108550,
+      106327,
+      106633
+     ],
+     "w": "Qué hizo Punisher en los últimos números del evento, y lo que siguió.",
+     "a": "Después de Civil War #7",
+     "f": [
+      2,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106282,
+      106708
+     ],
+     "w": "El final del evento visto por Black Panther y Storm.",
+     "a": "Después de Civil War #7",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      108967,
+      108968
+     ],
+     "w": "Cómo termina la investigación de los periodistas.",
+     "a": "Después de Civil War #7",
+     "f": [
+      4,
+      4
+     ],
+     "n": "Algunas listas ponen el #10 antes de Civil War #7. Seguimos a CMRO, que los deja juntos."
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106627
+     ],
+     "w": "Lo que el evento le deja a Spider-Man. Empieza su próxima historia.",
+     "a": "Después de Civil War #7",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106792
+     ],
+     "w": "Cómo quedan los Fantastic Four.",
+     "a": "Después de Civil War #7",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "epilogue",
+     "ids": [
+      106789
+     ],
+     "w": "Cómo queda organizado el mundo de los héroes.",
+     "a": "Después de Civil War #7",
+     "f": [
+      4,
+      4
+     ],
+     "n": "CMRO lo pone más adelante. Seguimos a League of Comic Geeks y Marvel."
+    },
+    {
+     "r": "epilogue",
+     "ids": [
+      106788
+     ],
+     "w": "Lo que pasa con Captain America después del evento. Es uno de los números más importantes de la época.",
+     "a": "Después de Civil War #7",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "complementary",
+     "ids": [
+      106933
+     ],
+     "w": "Cómo sigue Punisher después de Captain America #25.",
+     "a": "Después de Captain America #25",
+     "f": [
+      2,
+      2
+     ]
+    },
+    {
+     "r": "epilogue",
+     "ids": [
+      106909
+     ],
+     "w": "Lo que quedó sin decirse. Cierra el evento.",
+     "a": "Después de Captain America #25",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "epilogue",
+     "ids": [
+      108004,
+      127434,
+      109602,
+      110668,
+      111251
+     ],
+     "w": "Cómo recibe cada héroe lo que pasó en Captain America #25.",
+     "a": "Después de Captain America #25",
+     "f": [
+      4,
+      4
+     ]
+    },
+    {
+     "r": "redskies",
+     "ids": [
+      107416
+     ],
+     "w": "Un informe con datos del evento. Es una curiosidad, no hace falta para la historia.",
+     "a": "Después de Civil War #7",
+     "f": [
+      3,
+      3
+     ]
+    }
+   ]
   }
  ],
  "moves": {
   "avengers": {
-   "rev": 1,
-   "runs": [
+   "rev": 2,
+   "steps": [
     [
-     0,
-     0
+     [
+      0,
+      0
+     ],
+     [
+      344,
+      352
+     ],
+     [
+      351,
+      372
+     ],
+     [
+      361,
+      386
+     ],
+     [
+      374,
+      400
+     ],
+     [
+      380,
+      382
+     ],
+     [
+      384,
+      399
+     ],
+     [
+      385,
+      406
+     ],
+     [
+      389,
+      419
+     ],
+     [
+      399,
+      495
+     ]
     ],
     [
-     344,
-     352
-    ],
-    [
-     351,
-     372
-    ],
-    [
-     361,
-     386
-    ],
-    [
-     374,
-     400
-    ],
-    [
-     380,
-     382
-    ],
-    [
-     384,
-     399
-    ],
-    [
-     385,
-     406
-    ],
-    [
-     389,
-     419
-    ],
-    [
-     399,
-     495
+     [
+      0,
+      0
+     ],
+     [
+      507,
+      510
+     ],
+     [
+      510,
+      507
+     ],
+     [
+      513,
+      513
+     ],
+     [
+      516,
+      563
+     ],
+     [
+      519,
+      516
+     ],
+     [
+      520,
+      518
+     ],
+     [
+      522,
+      533
+     ],
+     [
+      523,
+      549
+     ],
+     [
+      524,
+      517
+     ],
+     [
+      525,
+      521
+     ],
+     [
+      526,
+      520
+     ],
+     [
+      527,
+      522
+     ],
+     [
+      528,
+      526
+     ],
+     [
+      529,
+      523
+     ],
+     [
+      530,
+      535
+     ],
+     [
+      534,
+      525
+     ],
+     [
+      535,
+      543
+     ],
+     [
+      536,
+      590
+     ],
+     [
+      537,
+      592
+     ],
+     [
+      538,
+      524
+     ],
+     [
+      539,
+      603
+     ],
+     [
+      540,
+      581
+     ],
+     [
+      545,
+      527
+     ],
+     [
+      547,
+      550
+     ],
+     [
+      550,
+      544
+     ],
+     [
+      551,
+      572
+     ],
+     [
+      555,
+      577
+     ],
+     [
+      556,
+      532
+     ],
+     [
+      557,
+      546
+     ],
+     [
+      559,
+      578
+     ],
+     [
+      562,
+      576
+     ],
+     [
+      563,
+      559
+     ],
+     [
+      566,
+      539
+     ],
+     [
+      570,
+      586
+     ],
+     [
+      571,
+      553
+     ],
+     [
+      572,
+      548
+     ],
+     [
+      573,
+      554
+     ],
+     [
+      574,
+      557
+     ],
+     [
+      576,
+      534
+     ],
+     [
+      577,
+      589
+     ],
+     [
+      578,
+      562
+     ],
+     [
+      579,
+      566
+     ],
+     [
+      581,
+      569
+     ],
+     [
+      584,
+      555
+     ],
+     [
+      586,
+      545
+     ],
+     [
+      587,
+      587
+     ],
+     [
+      588,
+      591
+     ],
+     [
+      589,
+      593
+     ],
+     [
+      592,
+      597
+     ],
+     [
+      593,
+      612
+     ],
+     [
+      596,
+      616
+     ],
+     [
+      597,
+      600
+     ],
+     [
+      599,
+      624
+     ],
+     [
+      600,
+      568
+     ],
+     [
+      601,
+      602
+     ],
+     [
+      602,
+      604
+     ],
+     [
+      603,
+      598
+     ],
+     [
+      605,
+      529
+     ],
+     [
+      608,
+      615
+     ],
+     [
+      609,
+      605
+     ],
+     [
+      610,
+      588
+     ],
+     [
+      611,
+      622
+     ],
+     [
+      612,
+      606
+     ],
+     [
+      618,
+      596
+     ],
+     [
+      619,
+      617
+     ],
+     [
+      621,
+      623
+     ],
+     [
+      622,
+      626
+     ],
+     [
+      624,
+      619
+     ],
+     [
+      627,
+      625
+     ],
+     [
+      628,
+      630
+     ],
+     [
+      631,
+      629
+     ],
+     [
+      632,
+      634
+     ],
+     [
+      637,
+      628
+     ],
+     [
+      638,
+      639
+     ],
+     [
+      640,
+      633
+     ],
+     [
+      641,
+      641
+     ]
     ]
    ]
   }

@@ -256,7 +256,7 @@ final class GuideProgress {
         var moved = false
         for (id, revision) in RouteStories.revisions where (revisions[id] ?? 0) < revision {
             if let start = saved.starts[id], start > 0 {
-                saved.starts[id] = RouteStories.newPosition(start, in: id)
+                saved.starts[id] = RouteStories.newPosition(start, in: id, from: revisions[id] ?? 0)
                 moved = true
             }
             revisions[id] = revision

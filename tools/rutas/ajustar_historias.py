@@ -16,7 +16,8 @@ import sys, re, html, json, os, glob
 
 ROOT, OUT = sys.argv[1], sys.argv[2]
 EV = "Marvel/Events/"
-MGP = "Marvel/Master Reading Order/Marvel Guides/2004-2012 Marvel Disassembled/Part 02 House of M/[Marvel] 2004-2012 "
+MG = "Marvel/Master Reading Order/Marvel Guides/2004-2012 Marvel Disassembled/"
+MGP = MG + "Part 02 House of M/[Marvel] 2004-2012 "
 CMRO = "Marvel/Master Reading Order/CMRO/Main/*.cbl"
 
 LISTS = {
@@ -31,14 +32,27 @@ LISTS = {
         "Marvel Guides": [MGP + "Part 2.1 House of M Prelude (MG).cbl", MGP + "Part 2.2 The World of M (MG).cbl",
                           MGP + "Part 2.3 The Fall of the House of M (MG).cbl"],
     },
+    "civilwar": {
+        "guía de Marvel": [EV + "Official/[Marvel] (2006-02) Civil War (Official).cbl"],
+        "CBRO": [EV + "CBRO/2005-2009 - Part 8/[Marvel] Civil War (WEB-CBRO).cbl"],
+        "LoCG": [EV + "LoCG/[2006-2007] Civil War (Marvel Comics)(LoCG).cbl"],
+        "Marvel Guides": [MG + "Part 03 Road to Civil War/[Marvel] 2004-2012 Part 3.4 End of the Road (MG).cbl"]
+                         + [MG + "Part 04 Civil War/[Marvel] 2004-2012 Part 4." + x + " (MG).cbl" for x in
+                            ("1 Inciting Incident", "2 Unmasked", "3 All-Out War", "4 Casualties of War", "5 Epilogue")]
+                         + [MG + "Part 06 Reconstruction/[Marvel] 2004-2012 Part 6.1 America's Legacy (MG).cbl"],
+    },
 }
 CORE = {"disassembled": [("Avengers", 1998, "500-503")], "secretwar": [("Secret War", 2004, "1-5")],
-        "houseofm": [("House of M", 2005, "1-8")]}
+        "houseofm": [("House of M", 2005, "1-8")], "civilwar": [("Civil War", 2006, "1-7")]}
 
 AV, NA, SSM, IM, TH, CF, CA = [("Avengers", 1998), ("New Avengers", 2004), ("Spectacular Spider-Man", 2003),
     ("Iron Man", 1998), ("Thor", 1998), ("Captain America & the Falcon", 2004), ("Captain America", 2002)]
 FF, EX, FIN = ("Fantastic Four", 1998), ("Excalibur", 2004), ("Avengers Finale", 2005)
 HM = ("House of M", 2005)
+CW, FL, ASM, FF6 = ("Civil War", 2006), ("Civil War: Front Line", 2006), ("The Amazing Spider-Man", 1963), ("Fantastic Four", 1998)
+WO, SH, XF, BP = ("Wolverine", 2003), ("She-Hulk", 2005), ("X-Factor", 2006), ("Black Panther", 2005)
+H4H, SS, TB, PWJ = ("Heroes for Hire", 2006), ("The Sensational Spider-Man", 2006), ("Thunderbolts", 2006), ("Punisher War Journal", 2007)
+CA5, IM4, MM, MK = ("Captain America", 2004), ("Iron Man", 2004), ("Ms. Marvel", 2006), ("Moon Knight", 2006)
 
 # Cada grupo: papel, serie, números, por qué, cuándo, nota sobre el orden (opcional), tipo en la ruta (0 extra, 1 y 2 esencial).
 STORIES = [
@@ -105,6 +119,89 @@ STORIES = [
    ("epilogue", ("Decimation: House of M - The Day After", 2006), "1", "Cómo queda el mundo al día siguiente.", "Después de House of M #8", None, 1),
    ("complementary", ("Mutopia X", 2005), "5", "El final de Mutopia X, ya con el evento terminado.", "Después de House of M - The Day After", None, 0),
   ]},
+ {"id": "civilwar", "title": "Civil War", "kind": "event", "year": "2006",
+  "about": "Un evento con miniserie propia de siete números. Una ley obliga a los héroes a registrarse y los divide en dos bandos.",
+  "groups": [
+   ("prelude", ("The New Avengers: Illuminati", 2006), "1", "Una reunión secreta donde aparece el conflicto que va a dividir a todos.", "Antes de Civil War #1",
+    "Algunas listas lo ponen después de Fantastic Four #536–537 y otras antes. Se entiende de las dos formas.", 0),
+   ("prelude", FF6, "536-537", "Muestra de dónde sale algo que va a pesar mucho en Civil War.", "Antes de Civil War #1", None, 0),
+   ("prelude", ASM, "529-531", "Cómo se acercan Spider-Man y Iron Man justo antes de que empiece todo.", "Antes de Civil War #1", None, 0),
+   ("redskies", ("Civil War: Opening Shot Sketchbook", 2006), "1", "Bocetos y dibujos del evento. Es una curiosidad, no hace falta para la historia.", "Antes de Civil War #1", None, 0),
+   ("core", CW, "1", "Es la historia en sí.", "Después de New Avengers Annual #1",
+    "Cada lista reparte los tie-ins de otra manera entre los números de la miniserie. Seguimos a CMRO y juntamos los de cada serie, para cortar menos la historia.", 2),
+   ("complementary", WO, "42", "Wolverine sale a buscar al responsable de lo que pasa en Civil War #1.", "Entre Civil War #1 y #2", None, 0),
+   ("complementary", SH, "8", "El conflicto visto desde el lado de la ley.", "Entre Civil War #1 y #2", None, 0),
+   ("complementary", FL, "1", "El evento contado por dos periodistas y por la gente que queda en el medio.", "Entre Civil War #1 y #2", None, 0),
+   ("complementary", XF, "8", "Qué piensan en X-Factor de lo que está pasando.", "Entre Civil War #1 y #2", None, 0),
+   ("essential", NA, "21", "Dónde queda parado Captain America. Durante el evento, New Avengers sigue a un integrante por número.", "Entre Civil War #1 y #2", None, 1),
+   ("essential", ASM, "532", "La decisión que lleva a Spider-Man al final de Civil War #2.", "Entre Civil War #1 y #2", None, 1),
+   ("core", CW, "2", "Es la historia en sí.", "Después de The Amazing Spider-Man #532", None, 2),
+   ("essential", ASM, "533", "Lo que cambia para Spider-Man apenas termina Civil War #2.", "Entre Civil War #2 y #3", None, 1),
+   ("complementary", FL, "2-3", "Sigue a los periodistas y a la gente que queda en el medio.", "Entre Civil War #2 y #3", None, 0),
+   ("complementary", SH, "9", "Cómo le pega el conflicto a la vida de She-Hulk.", "Entre Civil War #2 y #3", None, 0),
+   ("complementary", TB, "103-105", "Qué lugar ocupan los Thunderbolts en el conflicto.", "Entre Civil War #2 y #3", None, 0),
+   ("redskies", TB, "106-108", "Sigue la historia propia de los Thunderbolts y casi no toca Civil War.", "Entre Civil War #2 y #3",
+    "No figura en las listas de League of Comic Geeks ni de Marvel. Va acá porque continúa los #103–105.", 0),
+   ("complementary", H4H, "1", "Un grupo de héroes a sueldo toma partido.", "Entre Civil War #2 y #3", None, 0),
+   ("essential", NA, "22-23", "Qué eligen Luke Cage y Spider-Woman. Cambia cómo queda el equipo.", "Entre Civil War #2 y #3", None, 1),
+   ("complementary", SS, "28-31", "Lo que cambió para Spider-Man, visto por la gente que lo rodea.", "Entre Civil War #2 y #3", None, 0),
+   ("complementary", ("Civil War: Young Avengers & Runaways", 2006), "1-4", "Los héroes más jóvenes quedan atrapados en el conflicto.", "Entre Civil War #2 y #3",
+    "Cada lista lo pone en un lugar distinto. Seguimos a CMRO y Marvel Guides, que lo dejan junto.", 0),
+   ("complementary", FF6, "538", "Adentro de los Fantastic Four no todos piensan igual.", "Entre Civil War #2 y #3", None, 0),
+   ("complementary", BP, "18", "El evento visto por Black Panther y Storm.", "Entre Civil War #2 y #3", None, 0),
+   ("complementary", ("Civil War: Choosing Sides", 2006), "1", "Historias cortas de personajes que eligen de qué lado están.", "Entre Civil War #2 y #3", None, 0),
+   ("core", CW, "3-4", "Es la historia en sí.", "Después de Civil War #2", None, 2),
+   ("complementary", XF, "9", "X-Factor decide qué hacer con el conflicto.", "Entre Civil War #4 y #5", None, 0),
+   ("redskies", ("New X-Men", 2004), "28-31", "Sigue la historia propia de los alumnos de los X-Men y casi no toca Civil War.", "Entre Civil War #4 y #5", None, 0),
+   ("complementary", FL, "4-7", "La investigación de los periodistas se complica.", "Entre Civil War #4 y #5", None, 0),
+   ("complementary", H4H, "2-3", "El grupo de héroes a sueldo sigue a la gente de Captain America.", "Entre Civil War #4 y #5", None, 0),
+   ("complementary", ("Cable & Deadpool", 2004), "30-32", "Cable y Deadpool no ven el conflicto de la misma manera.", "Entre Civil War #4 y #5", None, 0),
+   ("redskies", ("Civil War Files", 2006), "1", "Fichas de personajes escritas como si fueran de Iron Man. Es una curiosidad, no hace falta para la historia.", "Entre Civil War #4 y #5", None, 0),
+   ("complementary", WO, "43-48", "Cómo sigue la búsqueda que empezó en Wolverine #42.", "Entre Civil War #4 y #5",
+    "Las listas lo reparten a lo largo de todo el evento. Seguimos a CMRO, que lo junta entre el #4 y el #5.", 0),
+   ("complementary", CA5, "22-24", "El conflicto visto por la gente más cercana a Captain America. Prepara Captain America #25.", "Entre Civil War #4 y #5", None, 0),
+   ("complementary", BP, "19-23", "Black Panther y Storm viajan para ver el conflicto de cerca.", "Entre Civil War #4 y #5", None, 0),
+   ("complementary", ("Civil War: X-Men", 2006), "1-4", "Por qué los X-Men no pueden quedarse afuera del todo.", "Entre Civil War #4 y #5", None, 0),
+   ("complementary", MM, "6-8", "El evento desde el lado de los que apoyan el registro.", "Entre Civil War #4 y #5", None, 0),
+   ("redskies", MM, "9-10", "Sigue la historia propia de Ms. Marvel y casi no toca Civil War.", "Entre Civil War #4 y #5", None, 0),
+   ("redskies", ("Daily Bugle Civil War Newspaper Special", 2006), "1", "Un diario inventado sobre el evento. Es una curiosidad, no hace falta para la historia.", "Entre Civil War #4 y #5", None, 0),
+   ("essential", NA, "24", "Qué hace Sentry con el conflicto.", "Entre Civil War #4 y #5", None, 1),
+   ("complementary", ("Civil War: The Return", 2007), "1", "Vuelve un personaje importante. Se lee solo y prepara historias de más adelante.", "Entre Civil War #4 y #5",
+    "CBRO, League of Comic Geeks y Marvel lo ponen más cerca del final. Seguimos a CMRO y Marvel Guides.", 0),
+   ("complementary", ("Iron Man/Captain America: Casualties of War", 2007), "1", "Iron Man y Captain America hablan cara a cara. Ayuda a entender a los dos.", "Entre Civil War #4 y #5",
+    "Las listas no coinciden: algunas lo ponen justo antes del final. Seguimos a CMRO y Marvel Guides.", 0),
+   ("complementary", FF6, "539-540", "Cómo sigue el conflicto adentro de los Fantastic Four.", "Entre Civil War #4 y #5", None, 0),
+   ("essential", ASM, "534-535", "Qué piensa Spider-Man a medida que el conflicto crece. Lleva directo a Civil War #5.", "Entre Civil War #4 y #5", None, 1),
+   ("core", CW, "5", "Es la historia en sí.", "Después de The Amazing Spider-Man #535", None, 2),
+   ("essential", ASM, "536-537", "Qué pasa con Spider-Man a partir de Civil War #5.", "Entre Civil War #5 y #6",
+    "CMRO y League of Comic Geeks ponen el #537 más tarde. Lo juntamos con el #536, como CBRO y Marvel Guides, porque pasa antes del final.", 1),
+   ("complementary", PWJ, "1", "Cómo se mete Punisher en el conflicto.", "Entre Civil War #5 y #6", None, 0),
+   ("complementary", FF6, "541-542", "Qué hace cada integrante de los Fantastic Four.", "Entre Civil War #5 y #6", None, 0),
+   ("complementary", FL, "8-9", "Los periodistas encuentran algo más grande de lo que esperaban.", "Entre Civil War #5 y #6", None, 0),
+   ("complementary", ("Civil War: War Crimes", 2007), "1", "Kingpin trata de sacar ventaja del conflicto. Se lee solo.", "Entre Civil War #5 y #6", None, 0),
+   ("complementary", IM4, "13-14", "El conflicto desde el lado de Tony Stark.", "Entre Civil War #5 y #6",
+    "Algunas listas ponen el #13 antes de Civil War #3. Seguimos a CMRO, que junta los dos.", 0),
+   ("redskies", ("Blade", 2006), "5", "Blade y Wolverine se cruzan en una historia aparte.", "Entre Civil War #5 y #6", None, 0),
+   ("redskies", MK, "7-12", "Es una historia propia de Moon Knight. El conflicto aparece de fondo.", "Entre Civil War #5 y #6",
+    "CMRO lo pone después del #2. Seguimos a CBRO y Marvel Guides, que no lo cortan.", 0),
+   ("complementary", SS, "32-34", "Peter y Mary Jane tratan de vivir con lo que cambió.", "Entre Civil War #5 y #6", None, 0),
+   ("complementary", ("Winter Soldier:  Winter Kills", 2007), "1", "Una Navidad de Winter Soldier en medio del conflicto. Se lee solo.", "Entre Civil War #5 y #6", None, 0),
+   ("essential", NA, "25", "Qué hace Iron Man cuando el conflicto llega a su propia casa.", "Entre Civil War #5 y #6", None, 1),
+   ("core", CW, "6-7", "Es la historia en sí, hasta el final.", "Después de New Avengers #25", None, 2),
+   ("complementary", PWJ, "2-4", "Qué hizo Punisher en los últimos números del evento, y lo que siguió.", "Después de Civil War #7", None, 0),
+   ("complementary", BP, "24-25", "El final del evento visto por Black Panther y Storm.", "Después de Civil War #7", None, 0),
+   ("complementary", FL, "10-11", "Cómo termina la investigación de los periodistas.", "Después de Civil War #7",
+    "Algunas listas ponen el #10 antes de Civil War #7. Seguimos a CMRO, que los deja juntos.", 0),
+   ("complementary", ASM, "538", "Lo que el evento le deja a Spider-Man. Empieza su próxima historia.", "Después de Civil War #7", None, 0),
+   ("complementary", FF6, "543", "Cómo quedan los Fantastic Four.", "Después de Civil War #7", None, 0),
+   ("epilogue", ("Civil War: The Initiative", 2007), "1", "Cómo queda organizado el mundo de los héroes.", "Después de Civil War #7",
+    "CMRO lo pone más adelante. Seguimos a League of Comic Geeks y Marvel.", 1),
+   ("epilogue", CA5, "25", "Lo que pasa con Captain America después del evento. Es uno de los números más importantes de la época.", "Después de Civil War #7", None, 1),
+   ("complementary", PWJ, "5", "Cómo sigue Punisher después de Captain America #25.", "Después de Captain America #25", None, 0),
+   ("epilogue", ("Civil War: The Confession", 2007), "1", "Lo que quedó sin decirse. Cierra el evento.", "Después de Captain America #25", None, 1),
+   ("epilogue", ("Fallen Son: The Death of Captain America", 2007), "1-5", "Cómo recibe cada héroe lo que pasó en Captain America #25.", "Después de Captain America #25", None, 1),
+   ("redskies", ("Civil War: Battle Damage Report", 2007), "1", "Un informe con datos del evento. Es una curiosidad, no hace falta para la historia.", "Después de Civil War #7", None, 0),
+  ]},
 ]
 
 def rng(t):
@@ -126,8 +223,10 @@ ID = {}
 for l in [cmro] + [x for s in lists.values() for x in s.values()]:
     for n, v, k, i in l:
         ID.setdefault((n, v, k), set()).add(i)
+KNOWN = {x[0] for n in ("avengers", "marvel") for x in json.load(open(os.path.join(OUT, f"ruta-{n}.json")))["items"]}
 def ids(s, t):
-    out = [ID[(s[0], s[1], k)] for k in rng(t)]
+    # Si las listas traen dos códigos para el mismo número, vale el que ya está en las rutas.
+    out = [x if len(x) == 1 else x & KNOWN for x in (ID[(s[0], s[1], k)] for k in rng(t))]
     assert all(len(x) == 1 for x in out), (s, t, out)
     return [min(x) for x in out]
 
@@ -135,52 +234,67 @@ def ids(s, t):
 path = os.path.join(OUT, "ruta-avengers.json")
 r = json.load(open(path))
 if "rev" in r: sys.exit("ruta-avengers.json ya está ajustada: volvé a armarla con armar_rutas.py primero.")
-old = r["items"]; S = [tuple(s) for s in r["series"]]
+final = r["items"]; S = [tuple(s) for s in r["series"]]
 def sidx(s):
     if s not in S: S.append(s)
     return S.index(s)
-where = {x[0]: i for i, x in enumerate(old)}
-row = {x[0]: x for x in old}
+name = lambda x: tuple(S[x[1]])
 def items(s, t, kind): return [[i, sidx(s), k, kind] for i, k in zip(ids(s, t), rng(t))]
 def groups(story, a=0, b=None):
     g = next(x for x in STORIES if x["id"] == story)["groups"][a:b]
     return [it for role, s, t, why, when, note, kind in g for it in items(s, t, kind)]
+def kept(s, t):
+    row = {x[0]: x for x in final}
+    return [row[i] for i in ids(s, t)]
+def at(s, k): return next(i for i, x in enumerate(final) if x[0] == ids(s, k)[0])
 
-first = where[ids(AV, "56")[0]] + 1
-last = where[ids(NA, "20")[0]]
-kept = lambda s, t: [row[i] for i in ids(s, t)]
-name = lambda x: tuple(S[x[1]])
-other = [x for x in old[first:last + 1]]
-gla = [x for x in other if name(x)[0] == "G.L.A."]
-glx = [x for x in other if name(x)[0] == "GLX-Mas Special"]
-new = (items(AV, "57-64", 1) + kept(AV, "65-71") + groups("disassembled", 0, 1) + items(AV, "77-84", 1)
-       + groups("disassembled", 1) + gla + groups("secretwar") + kept(NA, "1-10")
-       + groups("houseofm") + kept(NA, "11-15") + glx + kept(NA, "16-20"))
-done = {x[0] for x in new}
-assert len(done) == len(new), "números repetidos en el tramo"
-lost = [x for x in other if x[0] not in done]
-assert not lost, ("se perderían", [(name(x), x[2]) for x in lost])
-rest = old[:first] + old[last + 1:]
-dup = [x for x in rest if x[0] in done]
-assert not dup, ("ya estaban en otro lado", [(name(x), x[2]) for x in dup])
-final = old[:first] + new + old[last + 1:]
-pos = {x[0]: i for i, x in enumerate(final)}
-assert len(pos) == len(final) and set(where) <= set(pos)
-runs = []
-for i, x in enumerate(old):
-    if not runs or pos[x[0]] - runs[-1][1] != i - runs[-1][0]: runs.append([i, pos[x[0]]])
+# Un paso por versión publicada: para pasar un punto de partida guardado, las apps aplican los pasos que faltan.
+# Los pasos ya publicados no se tocan (si no, se corren los puntos de partida); lo nuevo va en un paso más.
+steps = []
+def step(first, last, new):
+    """Cambia el tramo de la ruta [first, last] por los números de `new`, sin perder ninguno."""
+    global final
+    old, done = final, {x[0] for x in new}
+    assert len(done) == len(new), "números repetidos en el tramo"
+    lost = [x for x in old[first:last + 1] if x[0] not in done]
+    assert not lost, ("se perderían", [(name(x), x[2]) for x in lost])
+    dup = [x for x in old[:first] + old[last + 1:] if x[0] in done]
+    assert not dup, ("ya estaban en otro lado", [(name(x), x[2]) for x in dup])
+    final = old[:first] + new + old[last + 1:]
+    pos = {x[0]: i for i, x in enumerate(final)}
+    assert len(pos) == len(final) and {x[0] for x in old} <= set(pos)
+    runs = []
+    for i, x in enumerate(old):
+        if not runs or pos[x[0]] - runs[-1][1] != i - runs[-1][0]: runs.append([i, pos[x[0]]])
+    for s in r["stages"] + r["marks"]: s["i"] = pos[old[s["i"]][0]]
+    steps.append(runs)
+    print("Avengers:", len(old), "→", len(final), "· posiciones:", runs)
+
+# Paso 1 (0.62 / Android 0.16): Avengers Disassembled → House of M.
+first, last = at(AV, "56") + 1, at(NA, "20")
+gla = [x for x in final[first:last] if name(x)[0] == "G.L.A."]
+glx = [x for x in final[first:last] if name(x)[0] == "GLX-Mas Special"]
+step(first, last, items(AV, "57-64", 1) + kept(AV, "65-71") + groups("disassembled", 0, 1) + items(AV, "77-84", 1)
+     + groups("disassembled", 1) + gla + groups("secretwar") + kept(NA, "1-10")
+     + groups("houseofm") + kept(NA, "11-15") + glx + kept(NA, "16-20"))
+r["marks"] += [{"i": at(AV, "500"), "t": "Avengers Disassembled (2004)", "k": "s"},
+               {"i": at(HM, "1"), "t": "House of M (2005)", "k": "e"}]
+
+# Paso 2 (0.63 / Android 0.17): Civil War.
+cw = groups("civilwar")
+def before(s, k): return next(i for i, x in enumerate(cw) if x[0] == ids(s, k)[0])
+a, b = before(FF6, "543"), before(("Fallen Son: The Death of Captain America", 2007), "1")
+step(at(ASM, "529"), at(NA, "26"), cw[:a] + kept(ASM, "539") + cw[a:b] + kept(NA, "26") + cw[b:]
+     + kept(("Deadpool/GLI Summer Fun Spectacular", 2007), "1"))
+
 r["items"], r["series"] = final, [list(s) for s in S]
-for s in r["stages"] + r["marks"]: s["i"] = pos[old[s["i"]][0]]
-r["marks"] += [{"i": pos[ids(AV, "500")[0]], "t": "Avengers Disassembled (2004)", "k": "s"},
-               {"i": pos[ids(HM, "1")[0]], "t": "House of M (2005)", "k": "e"}]
 r["marks"].sort(key=lambda m: m["i"])
-r["rev"] = 1
+r["rev"] = len(steps)
 r["source"] = "Comic Book Reading Orders (CBRO), Complete Marvel Reading Order (CMRO) y League of Comic Geeks, vía CBL-ReadingLists"
 json.dump(r, open(path, "w"), separators=(",", ":"), ensure_ascii=False)
-print("Avengers:", len(old), "→", len(final), "· posiciones:", runs)
 
 # MARK: ruta Todo Marvel (solo tipos)
-mp = os.path.join(OUT, "ruta-marvel.json"); m = json.load(open(mp)); up = set(ids(FIN, "1") + ids(("Decimation: House of M - The Day After", 2006), "1"))
+mp = os.path.join(OUT, "ruta-marvel.json"); m = json.load(open(mp)); up = {i for st in STORIES for g in st["groups"] if g[0] == "epilogue" for i in ids(g[1], g[2])}
 for x in m["items"]:
     if x[0] in up and x[3] == 0: x[3] = 1
 json.dump(m, open(mp, "w"), separators=(",", ":"), ensure_ascii=False)
@@ -194,7 +308,8 @@ for st in STORIES:
     used = set()
     for role, s, t, why, when, note, kind in st["groups"]:
         g = ids(s, t); used |= set(g)
-        found = [sum(any(x[3] == i for x in l) for l in L.values()) for i in g]
+        # Por código o por nombre (alguna lista usa otro código para el mismo número).
+        found = [sum(any(x[3] == i or x[:3] == (s[0], s[1], k) for x in l) for l in L.values()) for i, k in zip(g, rng(t))]
         e = {"r": role, "ids": g, "w": why, "a": when}
         if L: e["f"] = [min(found), max(found)]
         if note: e["n"] = note
@@ -210,5 +325,5 @@ for st in STORIES:
                     "lists": list(L), "groups": G})
 seen = [i for s in stories for g in s["groups"] for i in g["ids"]]
 assert len(seen) == len(set(seen))
-json.dump({"stories": stories, "moves": {"avengers": {"rev": 1, "runs": runs}}},
+json.dump({"stories": stories, "moves": {"avengers": {"rev": len(steps), "steps": steps}}},
           open(os.path.join(OUT, "historias.json"), "w"), indent=1, ensure_ascii=False)
