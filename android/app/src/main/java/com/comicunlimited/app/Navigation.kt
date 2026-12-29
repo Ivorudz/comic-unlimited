@@ -72,6 +72,8 @@ sealed interface Route {
     data object ReaderOptions : Route
     data object StorageSpace : Route
     data object Stats : Route
+    /** Estadísticas → "Ver todos" (year null = de siempre). */
+    data class StatsTop(val kind: ReadingStats.TopKind, val year: Int?) : Route
     data object RouteReads : Route
     data object MedalList : Route
     data object MyReviews : Route
@@ -214,6 +216,7 @@ fun RouteScreen(route: Route) {
             Route.ReaderOptions -> ReaderOptionsScreen()
             Route.StorageSpace -> StorageScreen()
             Route.Stats -> ProfileStatsScreen()
+            is Route.StatsTop -> StatsTopScreen(route.kind, route.year)
             Route.RouteReads -> RouteReadsScreen()
             Route.MedalList -> MedalsScreen()
             Route.MyReviews -> MyReviewsScreen()

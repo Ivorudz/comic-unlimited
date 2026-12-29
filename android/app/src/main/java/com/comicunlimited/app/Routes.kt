@@ -1,5 +1,15 @@
 package com.comicunlimited.app
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -210,7 +220,7 @@ private fun LevelCard(score: GuideProgress.Score) {
              color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LevelStat("${score.issues}", "leídos", Icons.AutoMirrored.Filled.MenuBook, Modifier.weight(1f))
-            LevelStat("${score.medals}", "medallas", Icons.Filled.MilitaryTech, Modifier.weight(1f))
+            LevelStat("${score.medals + score.stories}", "medallas", Icons.Filled.MilitaryTech, Modifier.weight(1f))
             LevelStat("${score.routesDone}", "rutas completas", Icons.Filled.EmojiEvents, Modifier.weight(1.2f))
         }
     }
@@ -400,6 +410,8 @@ private sealed interface WayRow {
     data object Friends : WayRow { override val key = "friends" }
     data class Era(val section: EraSection) : WayRow { override val key = "era-${section.id}" }
     data class Stop(val block: RouteBlock, val order: Int) : WayRow { override val key = "b-${block.id}" }
+    /** La medalla donde termina una historia (StoryMedals.kt). */
+    data class Medal(val story: RouteStory) : WayRow { override val key = "medalla-${story.id}" }
     data object End : WayRow { override val key = "end" }
     data object Footer : WayRow { override val key = "footer" }
 }
@@ -413,11 +425,17 @@ fun GuideRouteScreen(routeID: String) {
     val info = RouteInfo.of(routeID)
     BrowsingAs(ReadContext.route(route.id, route.title))
 
-    val read = GuideProgress.readSet()
+    // Lo recién leído aparece sin marcar hasta que la animación pasa por ahí (RouteCelebration.kt).
+    var revealed by remember { mutableStateOf(emptySet<Int>()) }
+    var gain by remember { mutableStateOf<RouteGain?>(null) }
+    val allRead = GuideProgress.readSet()
+    val read = allRead - (RouteTrip.news(route, allRead) - revealed)
     val path = GuideProgress.path(route.id)
+    val parts = GuideProgress.parts(route.id)
     val start = GuideProgress.start(route.id)
     val showsWay = GuideProgress.showsWay(route.id)
-    val blocks = remember(route, path, start) { GuideRoutesStore.blocks(route, path, start) }
+    val blocks = remember(route, path, parts, start) { GuideRoutesStore.blocks(route, path, parts, start) }
+    val medals = remember(route, blocks) { GuideLayout.medals(route, blocks) }
     val sections = remember(route, blocks) { GuideLayout.sections(route, blocks) }
     val eras = remember(route, read) { GuideLayout.eraCounts(route, read) }
     val next = GuideProgress.next(route, path, read)
@@ -431,7 +449,10 @@ fun GuideRouteScreen(routeID: String) {
             var order = 0
             sections.forEach { s ->
                 add(WayRow.Era(s))
-                s.blocks.forEach { add(WayRow.Stop(it, order++)) }
+                s.blocks.forEach { block ->
+                    add(WayRow.Stop(block, order++))
+                    medals[block.id]?.forEach { add(WayRow.Medal(it)) }
+                }
             }
             if (showsWay) add(WayRow.End)
             add(WayRow.Footer)
@@ -441,9 +462,50 @@ fun GuideRouteScreen(routeID: String) {
     var settings by remember { mutableStateOf(false) }
     var terms by remember { mutableStateOf(false) }
     var eraMenu by remember { mutableStateOf(false) }
+    var openMedal by remember { mutableStateOf<RouteStory?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // Al volver de leer: la pantalla baja desde donde empezaste hasta donde terminaste, los números se marcan al pasar
+    // y al final aparecen el confeti, los puntos y las medallas. Si te vas antes, el festejo queda para la próxima vez.
+    val still = reduceMotion()
+    LaunchedEffect(route.id) {
+        val news = RouteTrip.news(route, allRead)
+        if (news.isEmpty()) return@LaunchedEffect
+        delay(350)
+        if (!still) {
+            // Si leíste cosas muy separadas, se recorre solo el último tramo. Si tocás la pantalla, se corta ahí.
+            val stops = rows.withIndex().mapNotNull { (index, row) -> (row as? WayRow.Stop)?.let { index to it.block } }
+            fun touched(block: RouteBlock) = block.indices.any { route.items[it].cvID in news }
+            val last = stops.indexOfLast { touched(it.second) }
+            val first = stops.indexOfFirst { touched(it.second) }
+            if (last >= 0) try {
+                val from = maxOf(first, last - 30)
+                val tall = listState.layoutInfo.viewportSize.height
+                listState.scrollToItem(stops[from].first, -tall / 3)
+                delay(500)
+                val count = last - from + 1
+                val step = (count * 500).coerceIn(1200, 4500) / count
+                for (i in from..last) {
+                    val (index, block) = stops[i]
+                    revealed = revealed + block.indices.map { route.items[it].cvID }
+                    val info = listState.layoutInfo
+                    val seen = info.visibleItemsInfo.firstOrNull { it.index == index }
+                    if (seen == null) listState.animateScrollToItem(index, -tall / 3)
+                    else listState.animateScrollBy(seen.offset + seen.size / 2f - (info.viewportStartOffset + info.viewportEndOffset) / 2f,
+                                                   tween(step, easing = LinearEasing))
+                }
+                delay(250)
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+            }
+        }
+        gain = RouteGain(route, allRead, news)
+        RouteTrip.celebrated(news, route.id)
+        revealed = emptySet()
+    }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { BackBar(route.title, Color.Transparent) { Nav.pop() } }
@@ -484,10 +546,12 @@ fun GuideRouteScreen(routeID: String) {
                             // La primera vez que aparece un Prelude, Core, tie-in… se explica con dibujos.
                             if (row.block.place != null) ExplainTermsOnce { terms = true }
                             val readCount = GuideLayout.readCount(route, row.block, read)
-                            if (showsWay) WayStop(route, info, row.block, path, row.order % 2 == 0, readCount, owned, row.block.id == next?.id)
+                            val points = GuideLayout.pointsLeft(route, row.block, read)
+                            if (showsWay) WayStop(route, info, row.block, path, row.order % 2 == 0, readCount, owned, row.block.id == next?.id, points)
                             else BlockRow(route, info, row.block, path, readCount, row.block.indices.count { owned[route.items[it].cvID] != null },
-                                          row.block.id == next?.id)
+                                          row.block.id == next?.id, points)
                         }
+                        is WayRow.Medal -> StoryMedalStop(row.story, read, info.color, showsWay) { openMedal = row.story }
                         WayRow.End -> WayEnd()
                         WayRow.Footer -> Text("Orden: ${route.source}. Tapas: Comic Vine; pertenecen a sus editoriales.", color = AppColors.ink2,
                                               style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 18.dp))
@@ -510,6 +574,9 @@ fun GuideRouteScreen(routeID: String) {
             }
         }
     }
+        gain?.let { RouteGainOverlay(it, info.color) { gain = null } }
+    }
+    openMedal?.let { StoryMedalSheet(it, route) { openMedal = null } }
     if (settings) RouteSettingsSheet(route) { settings = false }
     if (terms) StoryTermsSheet { terms = false }
 }
@@ -525,7 +592,7 @@ private fun RouteHeader(route: RouteData, info: RouteInfo, read: Set<Int>, eras:
             Text(" de $essentialTotal esenciales", color = AppColors.ink2, fontWeight = FontWeight.SemiBold,
                  style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(bottom = 4.dp))
             Icon(Icons.Filled.MilitaryTech, null, tint = Yellow, modifier = Modifier.size(18.dp).padding(bottom = 2.dp))
-            Text("${score.medals}/${score.eras}", color = AppColors.ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
+            Text("${score.medals + score.stories}/${score.eras + score.storyTotal}", color = AppColors.ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
                  modifier = Modifier.padding(start = 2.dp, end = 10.dp, bottom = 4.dp))
             Text("${score.points} pts", color = AppColors.accent, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall,
                  modifier = Modifier.padding(bottom = 4.dp))
@@ -671,7 +738,7 @@ private fun ReadCircle(readCount: Int, total: Int, color: Color) {
 
 @Composable
 private fun BlockRow(route: RouteData, info: RouteInfo, block: RouteBlock, path: RoutePath, readCount: Int, ownedCount: Int,
-                     isNext: Boolean) {
+                     isNext: Boolean, points: Int) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
         .background(if (isNext) Yellow.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(10.dp))) {
         ReadCircle(readCount, block.count, info.color)
@@ -692,6 +759,8 @@ private fun BlockRow(route: RouteData, info: RouteInfo, block: RouteBlock, path:
                 Text(if (ownedCount == block.count) " Los tenés" else " $ownedCount/${block.count}", color = AppColors.accent,
                      fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
             }
+            // Los puntos que sumarías leyendo lo que falta.
+            if (points > 0) PointsChip(points, Modifier.padding(start = 8.dp))
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = AppColors.ink2.copy(alpha = 0.6f))
         }
     }
@@ -723,10 +792,10 @@ private fun EraFlag(era: RouteEra, count: EraCount, color: Color, onClick: () ->
 /** Una parada del camino en zigzag: la tapa del primer número a un lado y el nombre del otro. */
 @Composable
 private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: RoutePath, left: Boolean, readCount: Int,
-                    owned: Map<Int, LocalComic>, isNext: Boolean) {
+                    owned: Map<Int, LocalComic>, isNext: Boolean, points: Int) {
     val done = readCount >= block.count
     val coverWidth = if (block.isExtra) 62.dp else 86.dp
-    val height = if (block.isExtra) (if (block.place == null) 128.dp else 150.dp) else 172.dp
+    val height = if (block.isExtra) (if (block.place == null) 128.dp else 150.dp) else 176.dp
     val firstID = route.items[block.indices[0]].cvID
     val mineCount = block.indices.count { owned[route.items[it].cvID] != null }
     val line = AppColors.line
@@ -781,8 +850,12 @@ private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: 
                      style = MaterialTheme.typography.labelSmall)
             }
             block.place?.let { StoryRoleBadge(it.role) }
-            Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Sin leer",
-                 tint = if (done) info.color else AppColors.ink2, modifier = Modifier.size(30.dp).padding(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Sin leer",
+                     tint = if (done) info.color else AppColors.ink2, modifier = Modifier.size(30.dp).padding(2.dp))
+                // Lo que sumarías leyendo lo que te falta de esta parada.
+                if (points > 0) PointsChip(points)
+            }
         }
     }
 }
@@ -822,6 +895,26 @@ private fun RouteSettingsSheet(route: RouteData, onDismiss: () -> Unit) {
             SectionTitle("Camino")
             ChoiceChips(RoutePath.entries, path, { it.label }) { GuideProgress.setPath(it, route.id) }
             Text(path.explanation, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            if (path == RoutePath.CUSTOM) {
+                val parts = GuideProgress.parts(route.id)
+                SectionTitle("Qué aparece")
+                RoutePart.entries.forEach { part ->
+                    // Siempre queda al menos una prendida.
+                    val locked = parts == setOf(part)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                        .toggleable(part in parts, enabled = !locked, role = Role.Switch) { GuideProgress.setPart(part, it, route.id) }) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (part.role != null) StoryRoleBadge(part.role)
+                            else Text(part.label, color = AppColors.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            Text(part.meaning, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(part in parts, onCheckedChange = null, enabled = !locked,
+                               colors = SwitchDefaults.colors(checkedTrackColor = AppColors.accent, checkedThumbColor = AppColors.onAccent))
+                    }
+                }
+                Text("Lo que prendas aparece en la ruta y cuenta para \"Seguí por acá\" y \"Siguiente número\". Solo cambia esta ruta.",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+            }
             SectionTitle("Cómo verlo")
             ChoiceChips(listOf(true, false), GuideProgress.showsWay(route.id), { if (it) "Camino" else "Bloques" }) { GuideProgress.setShowsWay(it, route.id) }
             SectionTitle("Punto de partida")
@@ -847,7 +940,7 @@ private fun RouteSettingsSheet(route: RouteData, onDismiss: () -> Unit) {
 
 private fun saveList(route: RouteData): String {
     val path = GuideProgress.path(route.id)
-    val items = GuideRoutesStore.blocks(route, path, GuideProgress.start(route.id)).flatMap { block ->
+    val items = GuideRoutesStore.blocks(route, path, GuideProgress.parts(route.id), GuideProgress.start(route.id)).flatMap { block ->
         block.indices.map { index ->
             val item = route.items[index]
             val name = route.series[item.series].name
@@ -926,7 +1019,8 @@ fun GuideEraScreen(routeID: String, eraIndex: Int) {
     val read = GuideProgress.readSet()
     val path = GuideProgress.path(route.id)
     val end = route.stages.getOrNull(eraIndex + 1)?.i ?: route.items.size
-    val blocks = remember(route, path, era.i) { GuideRoutesStore.blocks(route, path, era.i).filter { it.id < end } }
+    val parts = GuideProgress.parts(route.id)
+    val blocks = remember(route, path, parts, era.i) { GuideRoutesStore.blocks(route, path, parts, era.i).filter { it.id < end } }
     val count = remember(route, read) { GuideLayout.eraCounts(route, read) }.getOrElse(eraIndex) { EraCount() }
     val next = GuideProgress.next(route, path, read)
     val owned = Library.comicsByIssue
@@ -960,7 +1054,8 @@ fun GuideEraScreen(routeID: String, eraIndex: Int) {
         item { SectionTitle(if (blocks.size == 1) "1 parada" else "${blocks.size} paradas") }
         items(blocks, key = { it.id }) { block ->
             BlockRow(route, info, block, path, GuideLayout.readCount(route, block, read),
-                     block.indices.count { owned[route.items[it].cvID] != null }, block.id == next?.id)
+                     block.indices.count { owned[route.items[it].cvID] != null }, block.id == next?.id,
+                     GuideLayout.pointsLeft(route, block, read))
         }
     }
 }
@@ -970,7 +1065,7 @@ fun GuideEraScreen(routeID: String, eraIndex: Int) {
 @Composable
 fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
     val route = GuideRoutesStore.route(routeID)
-    val block = route?.let { GuideRoutesStore.blocks(it, RoutePath.of(pathRaw), blockID).firstOrNull() }
+    val block = route?.let { GuideRoutesStore.blocks(it, RoutePath.of(pathRaw), GuideProgress.parts(routeID), blockID).firstOrNull() }
     if (route == null || block == null) { Page("Parada") { item { Notice("No se encontró esta parada.") } }; return }
     BrowsingAs(ReadContext.route(route.id, route.title))
     val info = RouteInfo.of(routeID)
@@ -991,7 +1086,7 @@ fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (isStart) Badge("★ Empezá por acá", AppColors.accent)
                     if (block.isEvent) Badge("⚡ Evento", EventOrange)
-                    if (block.isExtra) Badge("Extra ×2", Color(0xFF0097A7))
+                    if (block.isExtra) Badge("Vale ×2", Color(0xFF0097A7))
                 }
                 Text(if (block.isExtra) "Lectura extra (opcional): cada número vale ${GuideProgress.POINTS_EXTRA} puntos."
                      else "Cada número vale ${GuideProgress.POINTS_ISSUE} puntos.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
@@ -1040,6 +1135,7 @@ private fun GuideIssueRow(route: RouteData, index: Int, read: Set<Int>, color: C
                      style = MaterialTheme.typography.labelSmall)
             }
         }
+        if (!done) PointsChip(GuideLayout.points(item), Modifier.padding(horizontal = 6.dp))
         RouteReadPill(route, item, mine != null, color)
     }
 }

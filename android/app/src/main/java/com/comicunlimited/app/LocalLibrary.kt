@@ -180,6 +180,7 @@ object Library {
     // MARK: Lectura
 
     fun opened(id: String) {
+        RouteTrip.started()
         // Abrirlo ya cuenta como "Leyendo" (aparece en Seguir leyendo), como en el iPhone.
         update(id) { it.copy(lastOpened = System.currentTimeMillis(), hiddenFromRecent = false, lastPage = it.lastPage ?: 0) }
         // Leer un cómic con ficha lo pasa a "Leyendo" en tus listas (Perfil).

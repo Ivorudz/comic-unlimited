@@ -392,13 +392,16 @@ private object CommunityFeed {
         Community.loadFriends()
         try {
             items = Community.feed()
+            loadedAt = System.currentTimeMillis()
         } catch (e: Exception) {
             // Si ya había comentarios en pantalla, se dejan.
             if (items.isEmpty()) error = e.message
         }
         loading = false
-        loadedAt = System.currentTimeMillis()
+        val space = Community.activeID
         Social.loadHome(items)
+        // Se guarda para la próxima vez (si mientras tanto no cambiaste de comunidad).
+        if (space == Community.activeID && error == null) Community.saveCache(items)
     }
 
     /** Al entrar a la pestaña: borra solo si cambiaste de comunidad o de cuenta; si no, actualiza por detrás cada 3 minutos. */
@@ -407,8 +410,11 @@ private object CommunityFeed {
         val sameSpace = loadedFor?.startsWith("${Community.activeID}|") == true
         val wasSignedOut = loadedFor?.endsWith("|") == true
         if (loadedFor != key && !(sameSpace && wasSignedOut)) {
-            items = emptyList()
+            // Lo último que se vio (guardado en el teléfono) aparece enseguida; lo nuevo llega por detrás.
+            items = Community.cachedFeed
             error = null
+            loadedFor = key
+            loadedAt = 0L
         } else if (System.currentTimeMillis() - loadedAt < 180_000) {
             return
         }

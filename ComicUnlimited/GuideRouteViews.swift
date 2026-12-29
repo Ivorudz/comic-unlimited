@@ -280,10 +280,8 @@ private struct GuideRouteScreen: View {
         let trip = RouteTrip.shared
         let news = trip.news(route, read: read)
         guard !news.isEmpty else { return }
-        defer {
-            trip.celebrated(news, in: route.id)
-            revealed = []
-        }
+        // Si te vas o abrís otro cómic antes del final, el festejo queda para la próxima vez.
+        defer { revealed = [] }
         try? await Task.sleep(for: .milliseconds(350))
         guard !Task.isCancelled else { return }
         if !reduceMotion {
@@ -307,7 +305,7 @@ private struct GuideRouteScreen: View {
             }
         }
         guard !Task.isCancelled else { return }
-        revealed.formUnion(news)
+        trip.celebrated(news, in: route.id)
         withAnimation { gain = RouteGain(route: route, read: read, news: news) }
     }
 

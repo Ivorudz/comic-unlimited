@@ -61,12 +61,43 @@ data class RouteInfo(val id: String, val subtitle: String, val icon: ImageVector
     }
 }
 
+/** Los caminos de cada ruta: tres ya armados y uno a tu gusto. */
 enum class RoutePath(val raw: String, val label: String, val explanation: String) {
     ESSENTIAL("essential", "La historia", "Lo que hace falta para seguir la historia: las series principales, el centro de cada evento y los cierres."),
     WITH_EXTRAS("withExtras", "Completa", "Suma lo que la completa (Prelude y tie-ins) y saltea los Red skies. En lo que todavía no está clasificado, los demás cruces aparecen como extras opcionales."),
-    EVERYTHING("everything", "Todo", "Todos los números, también los Red skies, cada uno en su lugar (los extras valen el doble).");
+    EVERYTHING("everything", "Todo", "Todos los números, también los Red skies, cada uno en su lugar (los extras valen el doble)."),
+    CUSTOM("custom", "Personalizado", "Elegís vos qué aparece.");
 
-    companion object { fun of(raw: String?) = entries.firstOrNull { it.raw == raw } ?: ESSENTIAL }
+    companion object {
+        /** Los tres que ya vienen armados. */
+        val ready = listOf(ESSENTIAL, WITH_EXTRAS, EVERYTHING)
+        fun of(raw: String?) = entries.firstOrNull { it.raw == raw } ?: ESSENTIAL
+    }
+}
+
+/** Lo que se prende o se apaga en el camino Personalizado. */
+enum class RoutePart(val raw: String, val role: StoryRole?, val label: String, val meaning: String) {
+    MAIN("main", null, "Series principales", "Los números de las series de la ruta que van entre una historia y otra."),
+    PRELUDE(StoryRole.PRELUDE),
+    CORE(StoryRole.CORE),
+    ESSENTIAL(StoryRole.ESSENTIAL),
+    COMPLEMENTARY(StoryRole.COMPLEMENTARY),
+    REDSKIES(StoryRole.REDSKIES),
+    EPILOGUE(StoryRole.EPILOGUE),
+    OTHERS("others", null, "Otros extras", "Cruces y series secundarias que todavía no están clasificados.");
+
+    constructor(role: StoryRole) : this(role.raw, role, role.label, role.meaning)
+
+    companion object {
+        /** Con lo que arranca: lo mismo que Completa, sin los extras sin clasificar. */
+        val initial = setOf(MAIN, PRELUDE, CORE, ESSENTIAL, COMPLEMENTARY, EPILOGUE)
+
+        /** Qué parte es un número. */
+        fun of(item: RouteItem): RoutePart {
+            val role = RouteStories.place(item.cvID)?.role ?: return if (item.isExtra) OTHERS else MAIN
+            return entries.first { it.role == role }
+        }
+    }
 }
 
 /** Una parada: números seguidos de la misma serie. `id` = posición del primero en la ruta. */
@@ -113,7 +144,7 @@ object GuideRoutesStore {
         return route
     }
 
-    private fun parse(o: JSONObject): RouteData {
+    internal fun parse(o: JSONObject): RouteData {
         val series = o.getJSONArray("series").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { s -> RouteSeries(s.getString(0), s.getInt(1)) } } }
         val items = o.getJSONArray("items").let { a ->
             (0 until a.length()).map { a.getJSONArray(it).let { s -> RouteItem(s.getInt(0), s.getInt(1), s.getString(2), s.getInt(3)) } }
@@ -123,7 +154,19 @@ object GuideRoutesStore {
         return RouteData(o.getString("id"), o.getString("title"), o.getString("source"), series, items, stages, marks)
     }
 
-    fun blocks(route: RouteData, path: RoutePath, from: Int = 0): List<RouteBlock> {
+    private val positionCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Map<Int, Int>>>()
+
+    /** En qué posición de la ruta está cada número (por código de Comic Vine). */
+    fun positions(route: RouteData): Map<Int, Int> {
+        positionCache[route.id]?.let { if (it.first == route.items.size) return it.second }
+        val map = HashMap<Int, Int>(route.items.size * 2)
+        route.items.forEachIndexed { index, item -> map.putIfAbsent(item.cvID, index) }
+        positionCache[route.id] = route.items.size to map
+        return map
+    }
+
+    /** Los tramos del camino elegido, desde `from`. `parts`: lo prendido en Personalizado ([GuideProgress.parts]). */
+    fun blocks(route: RouteData, path: RoutePath, parts: Set<RoutePart>, from: Int = 0): List<RouteBlock> {
         val result = ArrayList<RouteBlock>()
         var cSeries = -1
         var cExtra = false
@@ -142,6 +185,7 @@ object GuideRoutesStore {
             val item = route.items[index]
             if (index in eraStarts) close().also { cIndices = ArrayList() }
             if (path == RoutePath.ESSENTIAL && item.isExtra) continue
+            if (path == RoutePath.CUSTOM && RoutePart.of(item) !in parts) continue
             val place = RouteStories.place(item.cvID)
             // "Completa" saltea lo que casi no se conecta con la historia.
             if (path == RoutePath.WITH_EXTRAS && item.isExtra && place?.role == StoryRole.REDSKIES) continue
@@ -161,8 +205,10 @@ object GuideRoutesStore {
     /**
      * Si el camino pasa por este número al seguir la ruta ("Seguí por acá" y "Siguiente número").
      * En "Completa", los extras sin clasificar son opcionales: se ven, pero no frenan.
+     * En Personalizado, todo lo que prendiste es parte del camino.
      */
-    fun follows(item: RouteItem, path: RoutePath): Boolean {
+    fun follows(item: RouteItem, path: RoutePath, parts: Set<RoutePart>): Boolean {
+        if (path == RoutePath.CUSTOM) return RoutePart.of(item) in parts
         if (!item.isExtra || path == RoutePath.EVERYTHING) return true
         if (path != RoutePath.WITH_EXTRAS) return false
         val place = RouteStories.place(item.cvID) ?: return false
@@ -178,6 +224,8 @@ object GuideProgress {
     const val POINTS_EXTRA = 20
     const val POINTS_ERA = 50
     const val POINTS_ROUTE = 300
+    /** Lo que suma la medalla de una historia según su nivel (sin medalla, La historia, Completa, Todo). */
+    val POINTS_STORY = listOf(0, 30, 60, 100)
 
     val levels = listOf(
         0 to "Lector curioso", 100 to "Aprendiz de comiquería", 300 to "Lector de grapas", 600 to "Coleccionista",
@@ -196,6 +244,8 @@ object GuideProgress {
     private val revisions = HashMap<String, Int>()
     private val paths = HashMap<String, String>()
     private val formats = HashMap<String, String>()
+    /** Lo prendido en el camino Personalizado de cada ruta (0.19). */
+    private val customs = HashMap<String, Set<RoutePart>>()
     private var loaded = false
     private val file get() = File(AppFiles.files, "guia-progreso.json")
 
@@ -219,6 +269,12 @@ object GuideProgress {
         o.optJSONObject("revisions")?.let { m -> m.keys().forEach { k -> revisions[k] = m.getInt(k) } }
         map("paths", paths)
         map("formats", formats)
+        o.optJSONObject("customs")?.let { m ->
+            m.keys().forEach { k ->
+                val list = m.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }
+                customs[k] = RoutePart.entries.filter { it.raw in list }.toSet()
+            }
+        }
     }
 
     private fun save() {
@@ -230,6 +286,9 @@ object GuideProgress {
             put("revisions", JSONObject(revisions as Map<*, *>))
             put("paths", JSONObject(paths as Map<*, *>))
             put("formats", JSONObject(formats as Map<*, *>))
+            if (customs.isNotEmpty()) {
+                put("customs", JSONObject().apply { customs.forEach { (k, v) -> put(k, JSONArray(v.map { it.raw }.sorted())) } })
+            }
         })
     }
 
@@ -237,6 +296,15 @@ object GuideProgress {
     fun setStart(index: Int, routeID: String) { load(); starts[routeID] = index; save() }
     fun path(routeID: String): RoutePath { load(); version; return RoutePath.of(paths[routeID]) }
     fun setPath(path: RoutePath, routeID: String) { load(); paths[routeID] = path.raw; save() }
+    /** Lo que aparece en el camino Personalizado de esta ruta. */
+    fun parts(routeID: String): Set<RoutePart> { load(); version; return customs[routeID] ?: RoutePart.initial }
+    /** Prende o apaga una parte (siempre queda al menos una). */
+    fun setPart(part: RoutePart, on: Boolean, routeID: String) {
+        val parts = if (on) parts(routeID) + part else parts(routeID) - part
+        if (parts.isEmpty()) return
+        customs[routeID] = parts
+        save()
+    }
     fun showsWay(routeID: String): Boolean { load(); version; return formats[routeID] != "bloques" }
     fun setShowsWay(way: Boolean, routeID: String) { load(); formats[routeID] = if (way) "camino" else "bloques"; save() }
 
@@ -264,6 +332,15 @@ object GuideProgress {
         if (changed) save()
     }
 
+    /** Marcados fuera de tus archivos y tus listas (versiones viejas o Marvel Comics), sin los desmarcados. */
+    val markedIDs: Set<Int> get() { load(); version; return marked - unmarked }
+
+    /** Lo sacaste de "Leído" en su ficha: tampoco cuenta más en las rutas. */
+    fun forget(cvID: Int) {
+        load()
+        if (marked.remove(cvID)) save()
+    }
+
     /** Terminaste otra vez estos números en el lector: vuelven a contar aunque los hubieras desmarcado. */
     fun finishedAgain(ids: List<Int>) {
         load()
@@ -287,8 +364,13 @@ object GuideProgress {
         save()
     }
 
-    data class Score(val points: Int = 0, val issues: Int = 0, val medals: Int = 0, val eras: Int = 0, val routesDone: Int = 0) {
-        operator fun plus(b: Score) = Score(points + b.points, issues + b.issues, medals + b.medals, eras + b.eras, routesDone + b.routesDone)
+    data class Score(
+        val points: Int = 0, val issues: Int = 0, val medals: Int = 0, val eras: Int = 0, val routesDone: Int = 0,
+        /** Medallas de historias ganadas (de cualquier nivel) y cuántas hay en la ruta. */
+        val stories: Int = 0, val storyTotal: Int = 0,
+    ) {
+        operator fun plus(b: Score) = Score(points + b.points, issues + b.issues, medals + b.medals, eras + b.eras, routesDone + b.routesDone,
+                                            stories + b.stories, storyTotal + b.storyTotal)
     }
 
     fun score(route: RouteData, read: Set<Int>): Score {
@@ -306,7 +388,14 @@ object GuideProgress {
         points += medals * POINTS_ERA
         var done = 0
         if (eras > 0 && medals == eras) { done = 1; points += POINTS_ROUTE }
-        return Score(points, issues, medals, eras, done)
+        var stories = 0
+        val stops = RouteStories.medalStops(route.id)
+        stops.forEach { (_, story) ->
+            val level = StoryProgress(story, read).level
+            if (level > 0) stories++
+            points += POINTS_STORY[level]
+        }
+        return Score(points, issues, medals, eras, done, stories, stops.size)
     }
 
     fun total(read: Set<Int>) = RouteInfo.all.mapNotNull { GuideRoutesStore.route(it.id) }.map { score(it, read) }.fold(Score()) { a, b -> a + b }
@@ -319,11 +408,13 @@ object GuideProgress {
     }
 
     /** La próxima parada para leer en el camino elegido. */
-    fun next(route: RouteData, path: RoutePath, read: Set<Int>): RouteBlock? =
-        GuideRoutesStore.blocks(route, path, start(route.id)).firstOrNull { block ->
-            if (!GuideRoutesStore.follows(route.items[block.indices.first()], path)) false
+    fun next(route: RouteData, path: RoutePath, read: Set<Int>): RouteBlock? {
+        val parts = parts(route.id)
+        return GuideRoutesStore.blocks(route, path, parts, start(route.id)).firstOrNull { block ->
+            if (!GuideRoutesStore.follows(route.items[block.indices.first()], path, parts)) false
             else block.indices.any { route.items[it].cvID !in read }
         }
+    }
 
     /** Puntos que da un cómic en las rutas (para el final del lector). */
     fun reward(comic: LocalComic): Pair<Int, List<String>>? {
@@ -378,6 +469,27 @@ object GuideLayout {
     }
 
     fun readCount(route: RouteData, block: RouteBlock, read: Set<Int>) = block.indices.count { route.items[it].cvID in read }
+
+    fun points(item: RouteItem) = if (item.isExtra) GuideProgress.POINTS_EXTRA else GuideProgress.POINTS_ISSUE
+
+    /** Los puntos que sumarías leyendo lo que te falta de esa parada. */
+    fun pointsLeft(route: RouteData, block: RouteBlock, read: Set<Int>) =
+        block.indices.sumOf { index -> route.items[index].let { if (it.cvID in read) 0 else points(it) } }
+
+    /** Las medallas de historias que van después de cada parada (por el id de la parada). */
+    fun medals(route: RouteData, blocks: List<RouteBlock>): Map<Int, List<RouteStory>> {
+        val result = HashMap<Int, MutableList<RouteStory>>()
+        val first = blocks.firstOrNull()?.id ?: return result
+        val positions = GuideRoutesStore.positions(route)
+        var index = 0
+        RouteStories.medalStops(route.id).forEach { (cvID, story) ->
+            val position = positions[cvID] ?: return@forEach
+            if (position < first) return@forEach
+            while (index + 1 < blocks.size && blocks[index + 1].id <= position) index++
+            result.getOrPut(blocks[index].id) { ArrayList() } += story
+        }
+        return result
+    }
 
     fun startName(route: RouteData, index: Int): String {
         if (index <= 0) return "Desde el principio"

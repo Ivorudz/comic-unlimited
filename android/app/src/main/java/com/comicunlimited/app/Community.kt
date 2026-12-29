@@ -232,6 +232,29 @@ object Community {
         me = readProfile(activeID)
         friends = emptyList(); requests = emptyList(); pending = emptyList()
         Social.reset()
+        restoreCache()
+    }
+
+    /** Lo último que se vio de esta comunidad, guardado en el teléfono (CommunityCache.kt). */
+    var cachedFeed: List<RemoteReview> = emptyList()
+        private set
+
+    private fun restoreCache() {
+        cachedFeed = emptyList()
+        val account = session?.userID ?: return
+        val saved = CommunityCache.load(activeID, account) ?: return
+        cachedFeed = saved.feed.filter { !isMuted(it.userID) }
+        friends = saved.friends
+        requests = saved.requests.filter { !isMuted(it.id) }
+        pending = saved.pending
+        Social.restore(saved)
+    }
+
+    /** Guarda lo que se está viendo para la próxima vez que abras la app. */
+    suspend fun saveCache(feed: List<RemoteReview>) {
+        val account = session?.userID ?: return
+        cachedFeed = feed
+        Social.cache(account, feed, friends, requests, pending).save(activeID)
     }
 
     private fun saveSpaces() {
@@ -356,6 +379,8 @@ object Community {
         session = null
         me = null
         friends = emptyList(); requests = emptyList(); pending = emptyList()
+        cachedFeed = emptyList()
+        CommunityCache.remove(activeID)
         Social.reset()
         Settings.prefs.edit().remove(scoped(SESSION_KEY)).remove(scoped(PROFILE_KEY)).apply()
     }
@@ -614,7 +639,7 @@ object Community {
             return
         }
         val list = runCatching { restList("profiles?select=$profileColumns&id=in.(${ids.joinToString(",")})") }.getOrNull()
-            ?.map { CommunityProfile.fromJson(it) }?.sortedBy { it.username } ?: emptyList()
+            ?.map { CommunityProfile.fromJson(it) }?.sortedBy { it.username } ?: return // sin internet se sigue viendo lo último
         friends = list.filter { it.id in iFollow && it.id in followMe }
         requests = list.filter { it.id in followMe && it.id !in iFollow && !isMuted(it.id) }
         pending = list.filter { it.id in iFollow && it.id !in followMe }

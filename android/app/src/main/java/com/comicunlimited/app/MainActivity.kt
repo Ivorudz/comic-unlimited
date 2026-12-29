@@ -155,6 +155,9 @@ fun Root() {
         return
     }
 
+    // Va antes del lector: así, al volver de leer, cada pantalla sigue donde la dejaste.
+    val holder = rememberSaveableStateHolder()
+
     Nav.marvel?.let { open ->
         key(open) { MarvelWebScreen(open, onClose = { Nav.marvel = null }) }
         return
@@ -168,7 +171,6 @@ fun Root() {
         return
     }
 
-    val holder = rememberSaveableStateHolder()
     Appearance.load()
     Scaffold(
         containerColor = AppColors.paper,

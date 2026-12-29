@@ -1,5 +1,11 @@
 package com.comicunlimited.app
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.ui.graphics.vector.ImageVector
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,11 +44,11 @@ enum class StoryRole(val raw: String, val label: String, val color: Color, val m
         "El cierre y las consecuencias. Se lee después.")
 }
 
-enum class StoryKind(val raw: String, val meaning: String) {
-    ARC("arc", "Un arco es una historia de varios números dentro de una misma serie."),
-    CROSSOVER("crossover", "Un crossover es una historia que salta de una serie a otra."),
-    EVENT("event", "Un evento es una historia grande, con miniserie propia, que afecta a otras series."),
-    BANNER("banner", "Una etapa es un cartel que muestra cómo quedó el mundo después de un evento.")
+enum class StoryKind(val raw: String, val label: String, val icon: ImageVector, val meaning: String) {
+    ARC("arc", "Arco", Icons.AutoMirrored.Filled.MenuBook, "Un arco es una historia de varios números dentro de una misma serie."),
+    CROSSOVER("crossover", "Crossover", Icons.AutoMirrored.Filled.CallSplit, "Un crossover es una historia que salta de una serie a otra."),
+    EVENT("event", "Evento", Icons.Filled.Bolt, "Un evento es una historia grande, con miniserie propia, que afecta a otras series."),
+    BANNER("banner", "Etapa", Icons.Filled.Flag, "Una etapa es un cartel que muestra cómo quedó el mundo después de un evento.")
 }
 
 class StoryGroup(val role: StoryRole, val ids: List<Int>, val why: String, val whenToRead: String, val found: List<Int>, val note: String?)
@@ -70,13 +76,17 @@ class StoryPlace(val story: RouteStory, val group: StoryGroup) {
 object RouteStories {
     private lateinit var appContext: Context
     private class Move(val rev: Int, val steps: List<List<Pair<Int, Int>>>)
-    private class Data(val places: Map<Int, StoryPlace>, val moves: Map<String, Move>)
+    private class Data(val places: Map<Int, StoryPlace>, val moves: Map<String, Move>, val stories: List<RouteStory>,
+                       val medals: Map<String, List<Pair<Int, RouteStory>>>)
 
     fun init(context: Context) { appContext = context.applicationContext }
 
+    /** De dónde sale el archivo (las pruebas lo leen del disco). */
+    internal var source: () -> String = { appContext.assets.open("historias.json").bufferedReader().use { it.readText() } }
+
     private val data: Data by lazy {
-        runCatching { parse(appContext.assets.open("historias.json").bufferedReader().use { it.readText() }) }
-            .getOrElse { Data(emptyMap(), emptyMap()) }
+        runCatching { parse(source()) }
+            .getOrElse { Data(emptyMap(), emptyMap(), emptyList(), emptyMap()) }
     }
 
     private fun JSONArray.ints() = (0 until length()).map { getInt(it) }
@@ -84,7 +94,7 @@ object RouteStories {
     private fun parse(text: String): Data {
         val o = JSONObject(text)
         val places = HashMap<Int, StoryPlace>()
-        o.getJSONArray("stories").objectList().forEach { s ->
+        val stories = o.getJSONArray("stories").objectList().map { s ->
             val groups = s.getJSONArray("groups").objectList().map { g ->
                 StoryGroup(StoryRole.entries.first { it.raw == g.getString("r") }, g.getJSONArray("ids").ints(),
                            g.getString("w"), g.getString("a"), g.optJSONArray("f")?.ints() ?: emptyList(),
@@ -94,6 +104,19 @@ object RouteStories {
             val story = RouteStory(s.getString("id"), s.getString("title"), StoryKind.entries.first { it.raw == s.getString("kind") },
                                    s.getString("year"), s.getString("about"), lists, groups)
             groups.forEach { g -> g.ids.forEach { places[it] = StoryPlace(story, g) } }
+            story
+        }
+        // En cada ruta, detrás de qué número va la medalla de cada historia.
+        val byID = stories.associateBy { it.id }
+        val medals = HashMap<String, List<Pair<Int, RouteStory>>>()
+        o.optJSONObject("medals")?.let { m ->
+            m.keys().forEach { route ->
+                val list = m.getJSONArray(route)
+                medals[route] = (0 until list.length()).mapNotNull { i ->
+                    val stop = list.getJSONArray(i)
+                    byID[stop.getString(1)]?.let { stop.getInt(0) to it }
+                }
+            }
         }
         val moves = HashMap<String, Move>()
         o.getJSONObject("moves").let { m ->
@@ -104,10 +127,22 @@ object RouteStories {
                 moves[id] = Move(v.getInt("rev"), steps)
             }
         }
-        return Data(places, moves)
+        return Data(places, moves, stories, medals)
     }
 
     fun place(cvID: Int): StoryPlace? = data.places[cvID]
+
+    private val byID: Map<String, RouteStory> by lazy { data.stories.associateBy { it.id } }
+    fun story(id: String): RouteStory? = byID[id]
+
+    /** Las medallas de una ruta, en orden: el número donde termina cada historia y la historia. */
+    fun medalStops(routeID: String): List<Pair<Int, RouteStory>> = data.medals[routeID].orEmpty()
+
+    /** Las historias que tienen medalla en alguna ruta, de la más vieja a la más nueva. */
+    val withMedal: List<RouteStory> by lazy {
+        val ids = data.medals.values.flatMap { list -> list.map { it.second.id } }.toSet()
+        data.stories.filter { it.id in ids }
+    }
 
     /** Las rutas a las que les cambiaron las posiciones y en qué revisión van. */
     val revisions: Map<String, Int> get() = data.moves.mapValues { it.value.rev }

@@ -1,5 +1,6 @@
 package com.comicunlimited.app
 
+import androidx.compose.foundation.layout.widthIn
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -104,6 +105,8 @@ import java.util.Locale
 data class ReadItem(
     val id: String, val date: Long, val title: String, val cover: String?, val series: NamedRef?,
     val publisher: String?, val writers: List<NamedRef>, val characters: List<NamedRef>, val rating: Int?,
+    /** Leído en una versión vieja que no guardaba el día: cuenta en el año, pero no en el calendario ni en las rachas. */
+    val undated: Boolean = false,
 )
 
 class ReadingStats(val reads: List<ReadItem>, val sessions: List<ReadingSession>) {
@@ -142,11 +145,20 @@ class ReadingStats(val reads: List<ReadItem>, val sessions: List<ReadingSession>
             fun publisher(issue: Int?, series: Int?): String? =
                 issue?.let { byIssue[it] } ?: series?.let { bySeries[it] ?: asked.optString(it.toString()).takeIf { s -> s.isNotEmpty() } }
 
+            // La serie de cada número, para los que se guardaron sin ella: de tus archivos o de las rutas.
+            val seriesOfFile = HashMap<Int, NamedRef>()
+            local.forEach { c ->
+                val issue = c.cvIssueID ?: return@forEach
+                c.cvSeriesID?.let { seriesOfFile.putIfAbsent(issue, NamedRef(it, c.cvSeriesName ?: c.displayTitle)) }
+            }
+            fun seriesOf(issue: Int, known: NamedRef?) = known ?: seriesOfFile[issue] ?: routeIssue(issue)?.let { NamedRef(0, it.first) }
+
             val items = ArrayList<ReadItem>()
             val seen = HashSet<Int>()
             RealLibrary.entries.values.filter { it.isIssue && it.status == ReadStatus.READ }.forEach { e ->
                 seen.add(e.id)
-                items.add(ReadItem(e.key, e.finishedAt, e.title, e.coverURL, e.series, publisher(e.id, e.series?.id),
+                val series = seriesOf(e.id, e.series)
+                items.add(ReadItem(e.key, e.finishedAt, e.title, e.coverURL, series, publisher(e.id, series?.id),
                                    e.writers, e.characters, e.rating))
             }
             local.filter { it.finished }.forEach { c ->
@@ -156,8 +168,26 @@ class ReadingStats(val reads: List<ReadItem>, val sessions: List<ReadingSession>
                                    c.cvSeriesID?.let { NamedRef(it, c.cvSeriesName ?: c.displayTitle) }, c.cvPublisher,
                                    emptyList(), emptyList(), null))
             }
+            // Lo que está marcado en las rutas desde versiones viejas (la app empezó en 2026 y no guardaba el día).
+            GuideProgress.markedIDs.forEach { id ->
+                if (id in seen) return@forEach
+                val (series, number) = routeIssue(id) ?: return@forEach
+                seen.add(id)
+                items.add(ReadItem("ruta-$id", 1_796_083_200_000, CVText.issueTitle(series, number), null, seriesOf(id, null),
+                                   publisher(id, seriesOfFile[id]?.id), emptyList(), emptyList(), null, undated = true))
+            }
             items.sortByDescending { it.date }
             return ReadingStats(items, ReadingHistory.sessions.toList())
+        }
+
+        /** Serie y número de un cómic que está en alguna ruta. */
+        private fun routeIssue(cvID: Int): Pair<String, String>? {
+            RouteInfo.all.forEach { info ->
+                val route = GuideRoutesStore.route(info.id) ?: return@forEach
+                val item = route.items[GuideRoutesStore.positions(route)[cvID] ?: return@forEach]
+                return route.series[item.series].name to item.number
+            }
+            return null
         }
     }
 
@@ -174,7 +204,7 @@ class ReadingStats(val reads: List<ReadItem>, val sessions: List<ReadingSession>
         result
     }
 
-    val activeDays: Set<LocalDate> by lazy { (sessions.map { day(it.start) } + reads.map { day(it.date) }).toSet() }
+    val activeDays: Set<LocalDate> by lazy { (sessions.map { day(it.start) } + reads.filter { !it.undated }.map { day(it.date) }).toSet() }
 
     /** Días seguidos hasta hoy (si hoy todavía no leíste, cuenta hasta ayer). */
     val currentStreak: Int get() {
@@ -199,12 +229,20 @@ class ReadingStats(val reads: List<ReadItem>, val sessions: List<ReadingSession>
 
     fun top(kind: TopKind, year: Int?, limit: Int = 5): List<Count> {
         val counts = LinkedHashMap<String, Count>()
+        // Sin código (0), la serie se junta con la del mismo nombre si hay una sola que ya lo tenga.
+        val idsByName = HashMap<String, HashSet<Int>>()
+        if (kind == TopKind.SERIES) reads.forEach { r ->
+            r.series?.takeIf { it.id != 0 }?.let { idsByName.getOrPut(it.name.lowercase()) { HashSet() } += it.id }
+        }
         fun add(key: String, id: Int?, name: String) {
             counts[key] = counts[key]?.let { it.copy(count = it.count + 1) } ?: Count(key, id, name, 1)
         }
         reads(year).forEach { r ->
             when (kind) {
-                TopKind.SERIES -> r.series?.let { add("s${it.id}", it.id, it.name) }
+                TopKind.SERIES -> r.series?.let { s ->
+                    val id = if (s.id != 0) s.id else idsByName[s.name.lowercase()]?.singleOrNull()
+                    if (id != null) add("s$id", id, s.name) else add("n" + s.name.lowercase(), null, s.name)
+                }
                 TopKind.WRITERS -> r.writers.forEach { add("w${it.id}", it.id, it.name) }
                 TopKind.CHARACTERS -> r.characters.forEach { add("c${it.id}", it.id, it.name) }
                 TopKind.PUBLISHERS -> r.publisher?.let { add("p" + it.lowercase(), null, it) }
@@ -227,7 +265,9 @@ object ReadingGoal {
 
 // MARK: - Medallas
 
-data class Medal(val id: String, val icon: ImageVector, val title: String, val detail: String, val earned: Boolean, val progress: String? = null)
+data class Medal(val id: String, val icon: ImageVector, val title: String, val detail: String, val earned: Boolean, val progress: String? = null,
+                 /** Nivel de la medalla de una historia (0 a 3; null en las demás). StoryMedals.kt. */
+                 val level: Int? = null)
 
 object Medals {
     fun all(stats: ReadingStats, route: GuideProgress.Score?): List<Medal> {
@@ -272,6 +312,16 @@ object Medals {
             list.add(Medal("ruta", Icons.Filled.Flag, "Ruta completa", "Leíste todo lo esencial de una ruta.", route.routesDone >= 1))
         }
         return list
+    }
+
+    /** Las medallas de las historias que empezaste: primero las ganadas (de mayor a menor nivel). */
+    fun stories(): List<Medal> {
+        val read = GuideProgress.readSet()
+        if (read.isEmpty()) return emptyList()
+        return RouteStories.withMedal.map { it to StoryProgress(it, read) }.filter { it.second.read[2] > 0 }
+            .sortedWith(compareByDescending<Pair<RouteStory, StoryProgress>> { it.second.level }
+                            .thenByDescending { it.second.read[2].toDouble() / maxOf(it.second.total, 1) })
+            .map { (story, progress) -> StoryMedals.medal(story, progress.level, progress.nextText) }
     }
 }
 
@@ -659,16 +709,36 @@ fun ProfileStatsScreen() {
         SectionTitle("Últimas 18 semanas")
         ReadingHeatmap(stats)
         ReadingStats.TopKind.entries.forEach { kind ->
-            val top = stats.top(kind, year)
-            if (top.isNotEmpty()) {
-                SectionTitle(kind.title)
-                TopList(kind, top)
+            val all = stats.top(kind, year, Int.MAX_VALUE)
+            if (all.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SectionTitle(kind.title) }
+                    if (all.size > 5) TextButton(onClick = { Nav.push(Route.StatsTop(kind, year)) },
+                                                 modifier = Modifier.semantics { contentDescription = "Ver todos: ${kind.title}" }) {
+                        Text("Ver todos (${all.size})", color = AppColors.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                TopList(kind, all.take(5))
             }
         }
-        Text("Cuentan los números que están en Leído en tus listas y tus archivos terminados. Las páginas y las horas salen del historial de lectura de tus archivos. Guionistas y personajes aparecen al abrir la ficha de cada número.",
+        Text("Cuentan los números que están en Leído en tus listas y tus archivos terminados. Las páginas y las horas salen del historial de lectura de tus archivos. La serie, los guionistas y los personajes que falten se completan solos con Comic Vine, de a poco, cada vez que abrís esta pantalla.",
              color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 22.dp, bottom = 24.dp))
     }
     if (editingGoal) GoalDialog { editingGoal = false }
+    LaunchedEffect(Unit) { RealLibrary.completeMissing() }
+}
+
+/** "Ver todos": la lista completa de series, guionistas, personajes o editoriales. */
+@Composable
+fun StatsTopScreen(kind: ReadingStats.TopKind, year: Int?) {
+    val items = ReadingStats.current().top(kind, year, Int.MAX_VALUE)
+    val most = items.firstOrNull()?.count ?: 1
+    BackBar(kind.title) { Nav.pop() }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
+               verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text(if (year == null) "Siempre" else "En $year", color = AppColors.ink2) }
+        items(items.size, key = { items[it].key }) { index -> TopRow(kind, index, items[index], most) }
+    }
 }
 
 @Composable
@@ -767,25 +837,27 @@ fun ReadingHeatmap(stats: ReadingStats) {
 /** Lo que más leés, con una barrita. */
 @Composable
 private fun TopList(kind: ReadingStats.TopKind, items: List<ReadingStats.Count>) {
-    val most = (items.firstOrNull()?.count ?: 1).toFloat()
-    Card {
-        items.forEachIndexed { index, item ->
-            val id = item.refID
-            val click: (() -> Unit)? = when {
-                id != null && kind == ReadingStats.TopKind.SERIES -> { { Nav.push(Route.Series(id, item.name)) } }
-                id != null && kind == ReadingStats.TopKind.WRITERS -> { { Nav.push(Route.Person(id, item.name)) } }
-                else -> null
-            }
-            Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().let { if (click != null) it.clickable(onClick = click) else it }) {
-                Text("${index + 1}", color = AppColors.ink2, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(24.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(item.name, color = AppColors.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Box(Modifier.fillMaxWidth(item.count / most).height(5.dp).clip(CircleShape).background(AppColors.accent.copy(alpha = 0.8f)))
-                }
-                Text("${item.count}", color = AppColors.ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
-            }
+    val most = items.firstOrNull()?.count ?: 1
+    Card { items.forEachIndexed { index, item -> TopRow(kind, index, item, most) } }
+}
+
+@Composable
+private fun TopRow(kind: ReadingStats.TopKind, index: Int, item: ReadingStats.Count, most: Int) {
+    val id = item.refID
+    val click: (() -> Unit)? = when {
+        id != null && kind == ReadingStats.TopKind.SERIES -> { { Nav.push(Route.Series(id, item.name)) } }
+        id != null && kind == ReadingStats.TopKind.WRITERS -> { { Nav.push(Route.Person(id, item.name)) } }
+        else -> null
+    }
+    Row(verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().let { if (click != null) it.clickable(onClick = click) else it }) {
+        Text("${index + 1}", color = AppColors.ink2, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false,
+             modifier = Modifier.widthIn(min = 24.dp).padding(end = 6.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(item.name, color = AppColors.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.fillMaxWidth(item.count.toFloat() / maxOf(most, 1)).height(5.dp).clip(CircleShape).background(AppColors.accent.copy(alpha = 0.8f)))
         }
+        Text("${item.count}", color = AppColors.ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
     }
 }
 
@@ -815,6 +887,7 @@ object FeaturedMedal {
     fun medal(medals: List<Medal>): Medal? {
         load()
         val wanted = id ?: return null
+        if (wanted.startsWith(StoryMedals.PREFIX)) return Medals.stories().firstOrNull { it.id == wanted && it.earned }
         return medals.firstOrNull { it.id == wanted && it.earned }
     }
 }
@@ -825,6 +898,8 @@ fun MedalsScreen() {
     val medals = Medals.all(ReadingStats.current(), score)
     FeaturedMedal.load()
     var choosing by remember { mutableStateOf<Medal?>(null) }
+    var openStory by remember { mutableStateOf<RouteStory?>(null) }
+    val stories = Medals.stories()
     BackBar("Medallas") { Nav.pop() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -842,9 +917,22 @@ fun MedalsScreen() {
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        SectionTitle("Historias de las rutas")
+        Text("Cada historia tiene una medalla con tres niveles: La historia, Completa y Todo. Ganaste ${stories.count { it.earned }} de ${RouteStories.withMedal.size}.",
+             color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
+        stories.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { medal ->
+                    MedalCard(medal, Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { openStory = StoryMedals.storyOf(medal) },
+                              featured = medal.earned && FeaturedMedal.id == medal.id)
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
         Text("Las medallas salen de lo que leés en la app (tus listas, tus archivos y el historial) y de las Rutas. La que elegís para tu perfil (y las demás, si compartís tus estadísticas) la ven tus amigos de la comunidad.",
              color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp, bottom = 24.dp))
     }
+    openStory?.let { StoryMedalSheet(it, null) { openStory = null } }
     choosing?.let { medal ->
         val isFeatured = FeaturedMedal.id == medal.id
         AlertDialog(
@@ -885,15 +973,16 @@ val Medal.colors: List<Color>
             "meta" -> 0xFFFCA5A5 to 0xFFE11D48
             "era" -> 0xFFC4B5FD to 0xFF7C3AED
             "ruta" -> 0xFFFDBA74 to 0xFFEA580C
-            else -> 0xFFC4B5FD to 0xFFDB2777
+            else -> if (level != null) StoryMedals.colors(id) else 0xFFC4B5FD to 0xFFDB2777
         }
         return listOf(Color(pair.first), Color(pair.second))
     }
 
 /** 1 = gema sola, 2 = marco de bronce, 3 = plata, 4 = oro con gema doble, 5 = gema estrella en oro con rayos,
- *  6 = diamante arcoíris en platino con corona (igual que en el iPhone). */
+ *  6 = diamante arcoíris en platino con corona (igual que en el iPhone).
+ *  Las de historias: La historia = bronce, Completa = plata, Todo = oro. */
 val Medal.tier: Int
-    get() = when (id) {
+    get() = if (level != null) level + 1 else when (id) {
         "leidos-1" -> 1
         "leidos-10", "racha-3", "noche", "manana" -> 2
         "leidos-50", "racha-7", "maraton", "serie", "comentarista", "critico", "explorador" -> 3
@@ -1093,7 +1182,7 @@ class YearSummary(stats: ReadingStats, val year: Int) {
         )
         val streak = stats.longestStreak(year)
         if (streak > 1) result.add("Racha más larga" to "$streak días")
-        reads.groupingBy { ReadingStats.day(it.date).monthValue }.eachCount()
+        reads.filter { !it.undated }.groupingBy { ReadingStats.day(it.date).monthValue }.eachCount()
             .maxWithOrNull(compareBy<Map.Entry<Int, Int>> { it.value }.thenByDescending { it.key })
             ?.let { result.add("Mes con más lecturas" to "${ReadingStats.monthName(it.key)} (${it.value})") }
         stats.top(ReadingStats.TopKind.SERIES, year, 1).firstOrNull()?.let { result.add("Serie más leída" to it.name) }

@@ -189,6 +189,7 @@ object MarvelReading {
     /** Abriste el cómic en el lector de Marvel: va a "Seguir leyendo" y a tu lista "Leyendo". */
     fun opened(cvID: Int, query: MarvelQuery, context: ReadContext? = null) {
         load()
+        RouteTrip.started()
         val ctx = context ?: entries[cvID]?.context
         entries[cvID] = Entry(cvID, query.series, query.number, query.year, query.cover, System.currentTimeMillis(),
                               query.volumeID ?: entries[cvID]?.volumeID, ctx)
@@ -221,7 +222,10 @@ object MarvelReading {
         save()
     }
 
-    fun template(cvID: Int, query: MarvelQuery) = RealEntry(cvID, EntryKind.ISSUE, query.title, query.cover, null)
+    fun template(cvID: Int, query: MarvelQuery) = RealEntry(
+        cvID, EntryKind.ISSUE, query.title, query.cover,
+        (query.volumeID ?: entries[cvID]?.volumeID)?.let { NamedRef(it, query.series) },
+    )
 
     /** ¿Este número es parte del arco, serie, lista o ruta? Sin los arcos del número, para un arco se le pregunta a Comic Vine. */
     suspend fun belongs(cvID: Int, volumeID: Int?, arcIDs: List<Int>?, context: ReadContext): Boolean = when (context.kind) {
@@ -308,7 +312,8 @@ object MarvelNext {
                 if (position < 0) return null
                 // Como "Seguí por acá": se saltea lo que no es del camino elegido.
                 val path = GuideProgress.path(route.id)
-                val item = route.items.drop(position + 1).firstOrNull { GuideRoutesStore.follows(it, path) } ?: return null
+                val parts = GuideProgress.parts(route.id)
+                val item = route.items.drop(position + 1).firstOrNull { GuideRoutesStore.follows(it, path, parts) } ?: return null
                 nextID = item.cvID
                 fallback = MarvelQuery(route.series.getOrNull(item.series)?.name ?: "", item.number, null, GuideCovers.url(item.cvID))
             }

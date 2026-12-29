@@ -30,7 +30,7 @@ final class RouteTrip {
 
     /// Los números de esta ruta que terminaste y todavía no se festejaron.
     func news(_ route: RouteData, read: Set<Int>) -> Set<Int> {
-        guard let before, read.count > before.count else { return [] }
+        guard let before else { return [] }
         let fresh = read.subtracting(before).subtracting(shown[route.id] ?? [])
         guard !fresh.isEmpty else { return [] }
         let positions = GuideRoutesStore.positions(route)

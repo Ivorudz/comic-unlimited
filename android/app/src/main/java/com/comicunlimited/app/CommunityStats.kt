@@ -50,7 +50,7 @@ data class SharedStats(
 ) {
     /** La medalla que eligió mostrar (con su dibujo), si la tiene. */
     val featured: Medal?
-        get() = featuredMedal?.takeIf { it in medals }?.let { id ->
+        get() = featuredMedal?.let { StoryMedals.shared(it) } ?: featuredMedal?.takeIf { it in medals }?.let { id ->
             Medals.all(ReadingStats(emptyList(), emptyList()), GuideProgress.Score()).firstOrNull { it.id == id }?.copy(earned = true)
         }
 
@@ -101,7 +101,9 @@ object SharedStatsStore {
         val stats = ReadingStats.current()
         val year = ReadingStats.thisYear
         ProfileFavorites.load()
-        val medals = Medals.all(stats, GuideProgress.total(GuideProgress.readSet())).filter { it.earned }.map { it.id }
+        val general = Medals.all(stats, GuideProgress.total(GuideProgress.readSet())).filter { it.earned }
+        // Las de historias van con su nivel; como mucho 120, para no pasar el tope de la base de datos.
+        val medals = (general + Medals.stories().filter { it.earned }.take(120)).map { it.sharedID }
         return SharedStats(
             year = year,
             yearReads = stats.reads(year).size,
@@ -113,7 +115,7 @@ object SharedStatsStore {
             medals = medals,
             favorites = ProfileFavorites.items.map { SharedStats.Favorite(it.kind.raw, it.cvID, it.name.take(80), it.image) },
             topSeries = stats.top(ReadingStats.TopKind.SERIES, year, 3).map { SharedStats.Top(it.name.take(80), it.count) },
-            featuredMedal = FeaturedMedal.let { it.load(); it.id }?.takeIf { it in medals },
+            featuredMedal = FeaturedMedal.medal(general)?.sharedID,
         )
     }
 
@@ -160,6 +162,7 @@ fun FriendStatsSection(stats: SharedStats) {
     val catalog = remember { Medals.all(ReadingStats(emptyList(), emptyList()), GuideProgress.Score()) }
     val earned = stats.medals.toSet()
     val medals = catalog.filter { it.id in earned }.map { it.copy(earned = true) }
+        .plus(stats.medals.mapNotNull { StoryMedals.shared(it) })
         .sortedWith(compareByDescending<Medal> { it.tier }.thenBy { it.title })
 
     Column(Modifier.fillMaxWidth()) {
@@ -202,7 +205,7 @@ fun FriendStatsSection(stats: SharedStats) {
         Row(Modifier.fillMaxWidth().padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Medallas", color = AppColors.ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
                  modifier = Modifier.weight(1f))
-            Text("${medals.size} de ${catalog.size}", color = AppColors.ink2, fontWeight = FontWeight.SemiBold)
+            Text("${medals.size} ganadas", color = AppColors.ink2, fontWeight = FontWeight.SemiBold)
         }
         if (medals.isEmpty()) {
             Text("Todavía no ganó ninguna.", color = AppColors.ink2, modifier = Modifier.padding(top = 6.dp))

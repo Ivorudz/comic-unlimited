@@ -291,6 +291,23 @@ object Social {
         recommendations = emptyList(); repliesToMe = emptyList(); activity = emptyList(); clubs = emptyList(); routeRows = emptyList()
     }
 
+    // MARK: Lo último que se vio, guardado en el teléfono (CommunityCache.kt)
+
+    fun restore(saved: CommunityCache) {
+        reactions.putAll(saved.reactions)
+        replyCounts.putAll(saved.replyCounts)
+        recommendations = saved.recommendations.filter { !Community.isMuted(it.fromUser) }
+        repliesToMe = saved.replies.filter { !Community.isMuted(it.author) }
+        activity = saved.activity.filter { !Community.isMuted(it.userID) }
+        clubs = saved.clubs
+        routeRows = saved.routeRows
+    }
+
+    fun cache(account: String, feed: List<RemoteReview>, friends: List<CommunityProfile>, requests: List<CommunityProfile>,
+              pending: List<CommunityProfile>) =
+        CommunityCache(account, feed, friends, requests, pending, recommendations, repliesToMe, activity, clubs, routeRows,
+                       reactions.toMap(), replyCounts.toMap())
+
     fun key(user: String, comicKey: String) = "$user|$comicKey"
     private fun safeKey(k: String) = k.isNotEmpty() && k.all { it.isLetterOrDigit() || it == '-' || it == '_' }
     private fun enc(s: String) = Community.enc(s)
@@ -318,8 +335,9 @@ object Social {
         val keys = pairs.map { it.second }.filter { safeKey(it) }.distinct().take(80)
         if (keys.isEmpty()) return
         val filter = "comic_key=in.(${keys.joinToString(",")})"
-        val found = runCatching { Community.restList("reactions?select=review_user,comic_key,user_id,emoji&$filter&limit=2000") }.getOrDefault(emptyList())
-        val refs = runCatching { Community.restList("replies?select=review_user,comic_key&$filter&limit=2000") }.getOrDefault(emptyList())
+        // Sin internet quedan las que ya se veían.
+        val found = runCatching { Community.restList("reactions?select=review_user,comic_key,user_id,emoji&$filter&limit=2000") }.getOrNull() ?: return
+        val refs = runCatching { Community.restList("replies?select=review_user,comic_key&$filter&limit=2000") }.getOrNull() ?: return
         val wanted = pairs.map { key(it.first, it.second) }.toSet()
         val newReactions = wanted.associateWith { mutableListOf<ReactionItem>() }
         val newCounts = wanted.associateWith { 0 }.toMutableMap()
@@ -389,7 +407,7 @@ object Social {
         repliesToMe = runCatching {
             Community.restList("replies?select=$REPLY_COLUMNS&review_user=eq.$mine&author=neq.$mine&order=created_at.desc&limit=20").map { ReplyItem.from(it) }
                 .filter { !Community.isMuted(it.author) }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(repliesToMe)
     }
 
     // MARK: Recomendaciones
@@ -404,7 +422,7 @@ object Social {
         recommendations = runCatching {
             Community.restList("recommendations?select=$REC_COLUMNS&to_user=eq.$mine&order=created_at.desc&limit=30").map { Recommendation.from(it) }
                 .filter { !Community.isMuted(it.fromUser) }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(recommendations)
     }
 
     suspend fun recommend(entry: RealEntry, friends: List<String>, note: String) {
@@ -446,7 +464,7 @@ object Social {
         activity = runCatching {
             Community.restList("activity?select=$ACTIVITY_COLUMNS&user_id=neq.$mine&order=created_at.desc&limit=40").map { ActivityItem.from(it) }
                 .filter { !Community.isMuted(it.userID) }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(activity)
     }
 
     /** Empezaste o terminaste un número: lo ven tus amigos (si compartís tus listas). Una sola vez por número. */
@@ -532,7 +550,7 @@ object Social {
         if (!Community.social) return
         routeRows = runCatching {
             Community.restList("route_progress?select=$ROUTE_COLUMNS&order=points.desc&limit=500").map { RouteProgressRow.from(it) }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(routeRows)
     }
 
     /** Puntos de vos y tus amigos en una ruta. */

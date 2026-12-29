@@ -227,6 +227,8 @@ object RealLibrary {
     /** Cambia la lista. Tocar la misma de nuevo la saca. */
     fun toggleStatus(status: ReadStatus, template: RealEntry) {
         val e = entries[template.key] ?: template
+        // Si lo sacás de "Leído", tampoco cuenta más en las rutas por haberlo leído en Marvel Comics.
+        if (e.status == ReadStatus.READ && e.isIssue) GuideProgress.forget(e.id)
         save(e.copy(status = if (e.status == status) null else status))
     }
 
@@ -298,6 +300,41 @@ object RealLibrary {
         }
     }
 
+    /**
+     * Completa lo que falta de los números que leíste (lo de Marvel Comics se guardaba sin serie, y lo de tus archivos
+     * sin guionistas): la serie de todos con una consulta cada 100, y guionistas y personajes de hasta 15 por vez.
+     */
+    private var completing = false
+    suspend fun completeMissing() {
+        if (completing || !Settings.hasComicVine) return
+        completing = true
+        try {
+            fun read() = entries.values.filter { it.isIssue && it.status == ReadStatus.READ && it.id > 0 }
+            val noSeries = read().filter { it.series == null }.map { it.id }
+            if (noSeries.isNotEmpty()) {
+                runCatching { ComicVine.issues(noSeries.take(300)) }.getOrNull()?.forEach { issue ->
+                    val e = entries["issue-${issue.id}"] ?: return@forEach
+                    val volume = issue.volume ?: return@forEach
+                    if (e.series == null && volume.name != null) entries[e.key] = e.copy(series = NamedRef(volume.id, volume.name))
+                }
+                store()
+            }
+            // Se pregunta una sola vez por número: hay cómics sin autores cargados en Comic Vine.
+            val asked = Settings.prefs.getStringSet("stats.creditsAsked", emptySet()).orEmpty().toMutableSet()
+            val pending = read().filter { it.writers.isEmpty() && it.characters.isEmpty() && "${it.id}" !in asked }
+                .sortedByDescending { it.finishedAt }.take(15)
+            for (e in pending) {
+                val detail = runCatching { ComicVine.issue(e.id) }.getOrNull() ?: return
+                completeCredits(RealEntry.of(detail))
+                asked += "${e.id}"
+                Settings.prefs.edit().putStringSet("stats.creditsAsked", asked.toSet()).apply()
+                kotlinx.coroutines.delay(1200)
+            }
+        } finally {
+            completing = false
+        }
+    }
+
     /** Estrellas. Tocar la misma lo borra. Puntuar pasa a "Leído" si no estaba en ninguna lista. */
     fun setRating(rating: Int, template: RealEntry) {
         val e = entries[template.key] ?: template
@@ -319,10 +356,10 @@ object RealLibrary {
         val e = entries[template.key] ?: template
         if (finished) {
             if (e.status == ReadStatus.READ) return
-            save(e.copy(status = ReadStatus.READ, coverURL = e.coverURL ?: template.coverURL))
+            save(e.copy(status = ReadStatus.READ, coverURL = e.coverURL ?: template.coverURL, series = e.series ?: template.series))
         } else {
             if (e.status == ReadStatus.READ || e.status == ReadStatus.READING) return
-            save(e.copy(status = ReadStatus.READING, coverURL = e.coverURL ?: template.coverURL))
+            save(e.copy(status = ReadStatus.READING, coverURL = e.coverURL ?: template.coverURL, series = e.series ?: template.series))
         }
         // "Ana empezó / terminó …" en la actividad de tus amigos (solo números).
         if (e.isIssue) {

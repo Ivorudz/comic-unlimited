@@ -73,7 +73,7 @@ fun StoryTermsSheet(onDismiss: () -> Unit) {
     val visible = if (page < 2) roles else when (path) {
         RoutePath.ESSENTIAL -> listOf(StoryRole.CORE, StoryRole.ESSENTIAL, StoryRole.EPILOGUE)
         RoutePath.WITH_EXTRAS -> listOf(StoryRole.PRELUDE, StoryRole.CORE, StoryRole.ESSENTIAL, StoryRole.COMPLEMENTARY, StoryRole.EPILOGUE)
-        RoutePath.EVERYTHING -> StoryRole.entries.toList()
+        RoutePath.EVERYTHING, RoutePath.CUSTOM -> StoryRole.entries.toList()
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                      containerColor = AppColors.paper) {
@@ -84,10 +84,10 @@ fun StoryTermsSheet(onDismiss: () -> Unit) {
             Text(when (page) {
                 0 -> "La ruta sigue la historia, no la fecha en que salió cada cómic. Cada rectángulo del dibujo es un número y la línea es la historia."
                 1 -> "Un tie-in es un número de otra serie que se conecta con la historia. Algunos importan más que otros."
-                else -> "Tocá cada camino para ver qué incluye. El tuyo se elige con la ruedita de la ruta."
+                else -> "Tocá cada camino para ver qué incluye. El tuyo se elige con la ruedita de la ruta, y ahí también podés armar uno Personalizado."
             }, color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
             StoryDiagram(visible)
-            if (page == 2) ChoiceChips(RoutePath.entries, path, { it.label }) { path = it }
+            if (page == 2) ChoiceChips(RoutePath.ready, path, { it.label }) { path = it }
             (if (page == 2) visible else roles).forEach { role ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     StoryRoleBadge(role)

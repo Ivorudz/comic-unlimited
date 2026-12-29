@@ -304,7 +304,7 @@ fun ModernRouteHeader(route: RouteData, info: RouteInfo, eras: List<EraCount>, s
                 Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("$essentialRead de $essentialTotal esenciales", color = Color.White, fontWeight = FontWeight.ExtraBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Chip("🏅 ${score.medals}/${score.eras}")
+                        Chip("🏅 ${score.medals + score.stories}/${score.eras + score.storyTotal}")
                         Chip("${score.points} pts")
                     }
                 }

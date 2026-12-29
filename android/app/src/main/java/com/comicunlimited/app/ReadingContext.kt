@@ -94,7 +94,8 @@ object NextIssue {
     private fun inRoute(comic: LocalComic, context: ReadContext): LocalComic? {
         val route = routeData(context) ?: return null
         val path = GuideProgress.path(route.id)
-        return nextAmong(comic, route.items.filter { GuideRoutesStore.follows(it, path) || it.cvID == comic.cvIssueID }.map { it.cvID })
+        val parts = GuideProgress.parts(route.id)
+        return nextAmong(comic, route.items.filter { GuideRoutesStore.follows(it, path, parts) || it.cvID == comic.cvIssueID }.map { it.cvID })
     }
 
     private fun inList(comic: LocalComic, listID: Int): LocalComic? {

@@ -368,16 +368,18 @@ enum Medals {
     static func stories() -> [Medal] {
         let read = GuideProgress.shared.readSet()
         guard !read.isEmpty else { return [] }
-        return RouteStories.withMedal.compactMap { story -> (Medal, StoryProgress)? in
+        var found: [(medal: Medal, level: Int, share: Double)] = []
+        for story in RouteStories.withMedal {
             let progress = StoryProgress(story, read)
-            guard progress.read[2] > 0 else { return nil }
-            return (Medal(story: story, level: progress.level, progress: progress.nextText), progress)
+            guard progress.read[2] > 0 else { continue }
+            let medal = Medal(story: story, level: progress.level, progress: progress.nextText)
+            found.append((medal, progress.level, Double(progress.read[2]) / Double(max(progress.total, 1))))
         }
-        .sorted { a, b in
-            a.1.level != b.1.level ? a.1.level > b.1.level
-                : Double(a.1.read[2]) / Double(a.1.total) > Double(b.1.read[2]) / Double(b.1.total)
+        found.sort { a, b in
+            if a.level != b.level { return a.level > b.level }
+            return a.share > b.share
         }
-        .map { $0.0 }
+        return found.map { $0.medal }
     }
 }
 

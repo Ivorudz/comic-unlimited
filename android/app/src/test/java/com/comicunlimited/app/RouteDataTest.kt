@@ -1,5 +1,6 @@
 package com.comicunlimited.app
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,9 +29,106 @@ class RouteDataTest {
 
     @Test fun papelesConocidos() {
         val text = File(assets, "historias.json").readText()
-        val roles = Regex("\"r\": \"(\\w+)\"").findAll(text).map { it.groupValues[1] }.toSet()
+        val roles = Regex("\"r\":\\s*\"(\\w+)\"").findAll(text).map { it.groupValues[1] }.toSet()
         assertTrue(roles.isNotEmpty() && roles.all { r -> StoryRole.entries.any { it.raw == r } })
-        val kinds = Regex("\"kind\": \"(\\w+)\"").findAll(text).map { it.groupValues[1] }.toSet()
+        val kinds = Regex("\"kind\":\\s*\"(\\w+)\"").findAll(text).map { it.groupValues[1] }.toSet()
         assertTrue(kinds.isNotEmpty() && kinds.all { r -> StoryKind.entries.any { it.raw == r } })
+    }
+
+    // MARK: Personalizado y medallas de historias (0.19)
+
+    private val routes by lazy {
+        RouteStories.source = { File(assets, "historias.json").readText() }
+        RouteInfo.all.map { GuideRoutesStore.parse(JSONObject(File(assets, "ruta-${it.id}.json").readText())) }
+    }
+
+    @Test fun medallasEnElCamino() {
+        assertTrue(routes.isNotEmpty())
+        assertTrue(RouteStories.withMedal.size > 100)
+        routes.forEach { route ->
+            val stops = RouteStories.medalStops(route.id)
+            assertTrue(route.id, stops.isNotEmpty())
+            assertEquals(route.id, stops.size, stops.map { it.second.id }.toSet().size)
+            // Van en orden y todas entran en el camino, después del número donde termina la historia.
+            val positions = GuideRoutesStore.positions(route)
+            val order = stops.map { positions.getValue(it.first) }
+            assertEquals(route.id, order.sorted(), order)
+            listOf(RoutePath.ESSENTIAL, RoutePath.EVERYTHING).forEach { path ->
+                val blocks = GuideRoutesStore.blocks(route, path, emptySet())
+                val medals = GuideLayout.medals(route, blocks)
+                assertEquals(route.id, stops.size, medals.values.sumOf { it.size })
+                assertTrue(medals.keys.all { id -> blocks.any { it.id == id } })
+            }
+            // Lo que pide el primer nivel está entero en la ruta (si no, la medalla no se podría ganar ahí).
+            stops.forEach { (_, story) -> assertTrue("${route.id} ${story.id}", StoryProgress(story, emptySet()).needs[0].all { it in positions }) }
+        }
+    }
+
+    @Test fun nivelesDeLaMedalla() {
+        routes
+        val story = RouteStories.story("civilwar")!!
+        val none = StoryProgress(story, emptySet())
+        assertEquals(0, none.level)
+        assertEquals(1, StoryProgress(story, none.needs[0].toSet()).level)
+        assertEquals(0, StoryProgress(story, none.needs[0].drop(1).toSet()).level)
+        assertEquals(2, StoryProgress(story, none.needs[1].toSet()).level)
+        assertEquals(3, StoryProgress(story, none.needs[2].toSet()).level)
+        assertEquals("historia-civilwar-2", StoryMedals.medal(story, 2).sharedID)
+        assertEquals(2, StoryMedals.shared("historia-civilwar-2")?.level)
+        assertEquals(null, StoryMedals.shared("historia-civilwar-7"))
+        assertEquals(null, StoryMedals.shared("leidos-10"))
+        assertEquals("80–82, 85, 1/2", StoryMedals.ranges(listOf("80", "81", "82", "85", "1/2")))
+    }
+
+    @Test fun caminoPersonalizado() {
+        val route = routes.first { it.id == "avengers" }
+        fun ids(path: RoutePath, parts: Set<RoutePart>) = GuideRoutesStore.blocks(route, path, parts).flatMap { it.indices }
+        assertEquals(route.items.indices.toList(), ids(RoutePath.CUSTOM, RoutePart.entries.toSet()))
+        val core = ids(RoutePath.CUSTOM, setOf(RoutePart.CORE))
+        assertTrue(core.isNotEmpty() && core.all { RouteStories.place(route.items[it].cvID)?.role == StoryRole.CORE })
+        val noRed = ids(RoutePath.CUSTOM, RoutePart.entries.toSet() - RoutePart.REDSKIES)
+        assertEquals(ids(RoutePath.WITH_EXTRAS, emptySet()).toSet(), noRed.toSet())
+        // En Personalizado, todo lo que se ve es parte del camino.
+        assertTrue(noRed.all { GuideRoutesStore.follows(route.items[it], RoutePath.CUSTOM, RoutePart.entries.toSet() - RoutePart.REDSKIES) })
+    }
+
+    @Test fun puntosDeUnaHistoria() {
+        val route = routes.first { it.id == "avengers" }
+        val story = RouteStories.story("civilwar")!!
+        val need = StoryProgress(story, emptySet()).needs
+        val empty = GuideProgress.score(route, emptySet())
+        assertEquals(0, empty.points)
+        assertEquals(RouteStories.medalStops("avengers").size, empty.storyTotal)
+        val gain = RouteGain(route, need[0].toSet(), need[0].toSet())
+        val issues = route.items.filter { it.cvID in need[0] }.sumOf { GuideLayout.points(it) }
+        assertEquals(issues + 30, gain.points)
+        assertEquals(listOf(1), gain.medals.map { it.level })
+        assertEquals("Leíste ${need[0].size} números y ganaste una medalla.", gain.summary)
+    }
+
+    /** Lo guardado de la comunidad vuelve igual. */
+    @Test fun cacheDeLaComunidad() {
+        val review = RemoteReview("u1", "issue-5", 5, null, "issue", "Thor #80", null, 4, null, "¡Muy bueno!", null, "2026-12-01T00:00:00Z",
+                                  "ana", "🦸", true, listOf(PageRef(3, 20, "mirá", true, "u1/x.jpg")))
+        val cache = CommunityCache(
+            "yo", listOf(review), listOf(CommunityProfile("u1", "ana", displayName = "Ana", shareLists = true)), emptyList(), emptyList(),
+            listOf(Recommendation("r1", "u1", "issue-5", 5, null, "issue", "Thor #80", null, "leelo", false, null, "ana", null)),
+            listOf(ReplyItem("p1", "yo", "issue-5", "u1", "sí", false, null, "ana", null)),
+            listOf(ActivityItem("a1", "u1", "termino", 5, "issue", "Thor #80", null, null, null, "ana", null)),
+            listOf(Club("c1", "u1", "Club", "arc", "9", null, listOf(ClubItem(5, "Thor #80", null)))),
+            listOf(RouteProgressRow("u1", "avengers", 120, 1, 9, "ana", null)),
+            mapOf("u1|issue-5" to listOf(ReactionItem("u1", "issue-5", "yo", "🔥"))), mapOf("u1|issue-5" to 2),
+        )
+        val back = CommunityCache.fromJson(JSONObject(cache.toJson().toString()))
+        assertEquals(cache.account, back.account)
+        assertEquals(cache.feed, back.feed)
+        assertEquals(cache.friends, back.friends)
+        assertEquals(cache.recommendations, back.recommendations)
+        assertEquals(cache.replies, back.replies)
+        assertEquals(cache.activity, back.activity)
+        assertEquals(cache.clubs, back.clubs)
+        assertEquals(cache.routeRows, back.routeRows)
+        assertEquals(cache.reactions, back.reactions)
+        assertEquals(cache.replyCounts, back.replyCounts)
     }
 }
