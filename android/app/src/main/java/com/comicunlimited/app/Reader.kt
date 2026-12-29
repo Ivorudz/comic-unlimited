@@ -235,7 +235,7 @@ fun ReaderScreen(comicID: String, onClose: () -> Unit, onOpenNext: (LocalComic, 
             // Historial de lectura: cuándo, qué páginas y cuánto tiempo.
             Library.comic(comicID)?.let { c ->
                 val end = System.currentTimeMillis()
-                ReadingHistory.record(c, sessionStart, end, ((end - sessionStart) / 1000).toInt(), sessionFrom, sessionTo)
+                ReadingHistory.record(c, sessionStart, end, ((end - sessionStart) / 1000).toInt(), sessionFrom, sessionTo, finishedHere)
             }
             val cv = Library.comic(comicID)?.cvIssueID
             if (finishedHere && cv != null) AppFiles.scope.launch { MetronSync.markRead(cv) }

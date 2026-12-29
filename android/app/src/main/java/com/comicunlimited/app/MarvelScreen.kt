@@ -89,6 +89,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -552,6 +554,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         web.loadUrl(MarvelLinks.id(open.cvID)?.let { MarvelLinks.viewerURL(it) } ?: open.query.searchURL)
         onDispose {
             MarvelSession.keep()
+            MarvelSessionLog.close()
             // Lo terminaste y cerraste sin pasar al siguiente: también queda leído en tu colección de Metron.
             endedCV?.let { AppFiles.scope.launch { MetronSync.markRead(it) } }
             window?.let { WindowCompat.getInsetsController(it, view).show(WindowInsetsCompat.Type.systemBars()) }
@@ -768,8 +771,19 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         if (page.issue != MarvelLinks.id(cvID)) return@LaunchedEffect
         if (page.ended) {
             // Llegaste al final: queda en Leído y nuestra pantalla tapa la de Marvel.
-            if (ending?.id != cvID) finish()
-        } else MarvelReading.setPage(cvID, page.page, page.total)
+            if (ending?.id != cvID) {
+                MarvelSessionLog.page(page.page, cvID, query)
+                finish()
+            }
+        } else {
+            MarvelSessionLog.page(page.page, cvID, query)
+            MarvelReading.setPage(cvID, page.page, page.total)
+        }
+    }
+    // El historial no cuenta el rato que la app está cerrada.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { MarvelSessionLog.close() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        model.page?.takeIf { !it.ended && ending == null && it.issue == MarvelLinks.id(cvID) }?.let { MarvelSessionLog.page(it.page, cvID, query) }
     }
     LaunchedEffect(reading) {
         val current = model.currentID

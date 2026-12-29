@@ -221,6 +221,7 @@ object MarvelReading {
     /** Terminaste el cómic ("Ya lo terminé" o al pasar al siguiente en el lector de Marvel). */
     fun finished(cvID: Int, query: MarvelQuery) {
         passed.remove(cvID)
+        MarvelSessionLog.finish(cvID)
         RealLibrary.startedOrFinished(template(cvID, query), finished = true)
         // Cuenta como leído en las rutas (avanza "Seguí por acá", medallas y puntos).
         GuideProgress.markRead(cvID)

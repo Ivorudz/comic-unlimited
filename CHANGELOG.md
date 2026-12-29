@@ -5,6 +5,11 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.65.4 y Android 0.19.4 · Lo que leés en Marvel, en tu historial
+- **Historial de lectura**: ahora anota también lo que leés en Marvel Comics: cuándo, qué páginas, cuánto tiempo y si lo terminaste. Dice "En Marvel Comics" y al tocarlo se abre su ficha.
+- **Lo que ya habías terminado en Marvel** aparece con el día y la hora en que quedó en Leído (las páginas y el tiempo de esas lecturas no se habían guardado).
+- Las páginas y las horas de Marvel también suman en Estadísticas.
+
 ## 0.65.3 y Android 0.19.3 · Medalla de Avengers Disassembled
 - **La medalla de Avengers Disassembled ya no pide Avengers #72–76**: ninguna de las listas de lectura comparadas los pone en esa historia. En la ruta siguen marcados como Prelude, para quien quiera leerlos. Si ya leíste el resto, la medalla sube sola al nivel que corresponde, con sus puntos.
 

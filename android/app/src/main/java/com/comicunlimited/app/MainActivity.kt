@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
         AppFiles.init(applicationContext)
         AppUpdates.init(applicationContext)
         RealLibrary.init()
+        // Lo que ya habías leído en Marvel Comics pasa al historial (una sola vez).
+        runCatching { ReadingHistory.addOldMarvelReads() }
         MetronSync.init()
         Community.init()
         WebShare.init(applicationContext)

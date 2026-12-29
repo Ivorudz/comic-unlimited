@@ -122,6 +122,8 @@ struct RootView: View {
             }
         }
         .task { await SocialStore.shared.checkNews() }
+        // Lo que ya habías leído en Marvel Comics pasa al historial (una sola vez).
+        .task { ReadingHistory.shared.addOldMarvelReads() }
         // ¿Hay una versión nueva en GitHub? Siempre al abrir la app (estaba cerrada); al volver a ella,
         // como mucho una vez cada 6 horas (AppUpdates.swift).
         .task { await AppUpdates.shared.check(force: true) }

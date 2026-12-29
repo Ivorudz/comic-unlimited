@@ -201,6 +201,7 @@ final class MarvelReading {
     /// Terminaste el cómic (también al pasar al siguiente en el lector de Marvel).
     func finished(cvID: Int, query: MarvelQuery) {
         passed.remove(cvID)
+        MarvelSessionLog.shared.finish(cvID: cvID)
         RealLibrary.shared.startedOrFinished(template(cvID: cvID, query: query), finished: true)
         // Cuenta como leído en las rutas (avanza "Seguí por acá", medallas y puntos).
         GuideProgress.shared.markRead(cvID)
@@ -823,9 +824,13 @@ struct MarvelWebScreen: View {
         guard let page = model.page, page.issue == links.id(forCV: cvID) else { return }
         if page.ended {
             // Llegaste al final: queda en Leído y nuestra pantalla tapa la de Marvel.
-            if ending?.id != cvID { finish() }
+            if ending?.id != cvID {
+                MarvelSessionLog.shared.page(page.page, cvID: cvID, query: query)
+                finish()
+            }
             return
         }
+        MarvelSessionLog.shared.page(page.page, cvID: cvID, query: query)
         MarvelReading.shared.setPage(cvID: cvID, page: page.page, total: page.total)
     }
 
@@ -984,6 +989,8 @@ struct MarvelWebScreen: View {
         .onChange(of: brightness) { _, value in ReaderBrightness.apply(brightnessOn, value) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { ReaderBrightness.apply(brightnessOn, brightness) } else { ReaderBrightness.restore() }
+            // El historial no cuenta el rato que la app está cerrada.
+            if phase == .background { MarvelSessionLog.shared.close() } else if phase == .active && ending == nil { savePage() }
         }
         .overlay(alignment: .bottom) { if revealed && ending == nil { banner.padding(14) } }
         .sheet(item: $rateTarget) { target in MarvelRateSheet(template: target.template) }
@@ -1038,6 +1045,7 @@ struct MarvelWebScreen: View {
             if model.auto == .searching, model.pageURL.contains("/explore") { model.auto = .notFound }
         }
         .onDisappear {
+            MarvelSessionLog.shared.close()
             ReaderBrightness.restore()
             AppOrientation.readerClosed()
             RouteTrip.shared.readerClosed()
