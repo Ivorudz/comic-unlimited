@@ -1118,7 +1118,7 @@ private fun GuideIssueRow(route: RouteData, index: Int, read: Set<Int>, color: C
     val item = route.items[index]
     val name = route.series[item.series].name
     val done = item.cvID in read
-    val mine = Library.byIssue(item.cvID)
+    val mine = Library.byIssue(item.cvID) ?: Library.collectedIssues[item.cvID] // suelto o dentro de un TPB
     LaunchedEffect(item.cvID) { GuideCovers.want(item.cvID) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Sin leer",
@@ -1129,13 +1129,13 @@ private fun GuideIssueRow(route: RouteData, index: Int, read: Set<Int>, color: C
             RemoteCover(GuideCovers.url(item.cvID), Modifier.width(44.dp), gray = mine == null)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text("${route.series[item.series].label} #${item.number}", color = AppColors.ink, fontWeight = FontWeight.SemiBold,
-                     style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                     style = MaterialTheme.typography.bodyMedium)
                 if (item.isEvent) Text("⚡ Evento", color = EventOrange, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                 Text(if (mine == null) "No lo tenés" else if (mine.cvIssueID != item.cvID) "En TPB: ${mine.displayTitle}" else "En tu Biblioteca", color = if (mine == null) AppColors.ink2 else AppColors.accent,
                      style = MaterialTheme.typography.labelSmall)
+                if (!done) PointsChip(GuideLayout.points(item), Modifier.padding(top = 3.dp))
             }
         }
-        if (!done) PointsChip(GuideLayout.points(item), Modifier.padding(horizontal = 6.dp))
         RouteReadPill(route, item, mine != null, color)
     }
 }
