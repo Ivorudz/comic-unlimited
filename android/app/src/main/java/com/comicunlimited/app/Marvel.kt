@@ -266,9 +266,10 @@ object MarvelReading {
 }
 
 /** Página del lector de Marvel: número de Marvel Comics, página (la primera es 1) y total. */
-data class MarvelPage(val issue: Int, val page: Int, val total: Int) {
+data class MarvelPage(val issue: Int, val page: Int, val total: Int, /** Pantalla final: la que ofrece el siguiente. */ val ended: Boolean = false) {
     /** "Página 5 de 22 · quedan 17". */
     val text: String get() {
+        if (ended) return "Leído ✓"
         val left = total - page
         return "Página $page de $total" + if (left <= 0) "" else if (left == 1) " · queda 1" else " · quedan $left"
     }

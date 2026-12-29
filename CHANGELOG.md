@@ -5,6 +5,9 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.65.1 y Android 0.19.1 · Marvel marca Leído al llegar al final
+- **Los cómics de Marvel Comics quedan en Leído al llegar a la pantalla final** (la que ofrece el siguiente), aunque no toques el botón para seguir. Suman puntos y medallas, avanzan en tus rutas y salen de "Seguir leyendo". Abajo dice "Leído ✓".
+
 ## 0.65 y Android 0.19 · Medallas por historia y todas las rutas ordenadas
 - **Todas las rutas siguen la historia** (Avengers, X-Men, Spider-Man, Batman, Liga de la Justicia y Todo Marvel): 154 historias y eventos con el papel de cada cómic (Prelude, Core, Tie-in, Red skies y Epilogue), por qué leerlo y cuándo, sin spoilers. Se armó comparando varias listas de lectura. No se pierde nada de lo que leíste y tu punto de partida sigue en el mismo cómic.
 - **Camino "Personalizado"**: en la ruta → ⚙︎ → Camino → Personalizado, prendé o apagá qué aparece (series principales, Prelude, Core, tie-ins esenciales, tie-ins complementarios, Red skies, Epilogue y los demás). Cada ruta guarda lo suyo.

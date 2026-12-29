@@ -258,9 +258,12 @@ struct MarvelPage: Equatable {
     let issue: Int
     let page: Int
     let total: Int
+    /// Llegaste a la pantalla final (la que ofrece el siguiente).
+    var ended = false
 
     /// "Página 5 de 22 · quedan 17".
     var text: String {
+        if ended { return "Leído ✓" }
         let left = total - page
         guard left > 0 else { return "Página \(page) de \(total)" }
         return "Página \(page) de \(total) · " + (left == 1 ? "queda 1" : "quedan \(left)")
@@ -558,6 +561,8 @@ struct MarvelWebScreen: View {
     @State private var nextNotice: NextNotice?
     /// "¿Qué te pareció?" del cómic que terminaste al pasar al siguiente.
     @State private var rateTarget: RateTarget?
+    /// Lo terminaste al llegar a la pantalla final y todavía no se avisó a Metron (se avisa al calificarlo o al cerrar).
+    @State private var endedCV: Int?
 
     /// Página de Marvel que acabás de guardar con el marcador (para escribirle una nota).
     @State private var markEditing: MarkEditing?
@@ -630,6 +635,12 @@ struct MarvelWebScreen: View {
     /// "Seguir leyendo" muestra cuánto te falta también en los de Marvel.
     private func savePage() {
         guard let page = model.page, page.issue == links.id(forCV: cvID) else { return }
+        if page.ended {
+            // Llegaste al final: queda en Leído aunque no toques el siguiente.
+            MarvelReading.shared.finished(cvID: cvID, query: query)
+            endedCV = cvID
+            return
+        }
         MarvelReading.shared.setPage(cvID: cvID, page: page.page, total: page.total)
     }
 
@@ -819,7 +830,11 @@ struct MarvelWebScreen: View {
             ReaderBrightness.restore()
             AppOrientation.readerClosed()
             RouteTrip.shared.readerClosed()
+            // Lo terminaste y cerraste sin pasar al siguiente: también queda leído en tu colección de Metron.
+            if let endedCV { Task { await MetronSync.markRead(cvID: endedCV) } }
         }
+        // Al pasar al siguiente, a Metron se le avisa al cerrar "¿Qué te pareció?".
+        .onChange(of: rateTarget?.id) { _, id in if id != nil { endedCV = nil } }
         .alert("Diagnóstico copiado", isPresented: $diagnosticsCopied) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -1822,7 +1837,8 @@ private struct MarvelWebView: UIViewRepresentable {
             case "page":
                 guard let issue = (info["issue"] as? NSNumber)?.intValue, let page = (info["page"] as? NSNumber)?.intValue,
                       let total = (info["total"] as? NSNumber)?.intValue, page > 0, total > 0 else { return }
-                model.page = MarvelPage(issue: issue, page: min(page, total), total: total)
+                model.page = MarvelPage(issue: issue, page: min(page, total), total: total,
+                                        ended: (info["end"] as? Bool) == true)
             case "zoom":
                 // Con el dibujo agrandado, mover el dedo desde el borde no tiene que volver a la página anterior.
                 web?.allowsBackForwardNavigationGestures = (info["on"] as? Bool) != true
@@ -1933,7 +1949,7 @@ enum MarvelScripts {
     (function () {
       if (window.top !== window || window.__cuPages) return;
       window.__cuPages = true;
-      var last = '';
+      var last = '', open = '';
       // Los dos números que el lector dice en voz alta para quien no ve la pantalla: "Page 5 of 22".
       function read() {
         var spoken = document.querySelectorAll('[aria-live="polite"]');
@@ -1949,6 +1965,12 @@ enum MarvelScripts {
         }
         return [page, rows.length];
       }
+      // La pantalla final, donde ofrece el siguiente: ahí no se puede avanzar más.
+      function atEnd() {
+        if (document.querySelector('[data-testid="viewer-bottom-bar"] button[aria-label="Next"]:disabled')) return true;
+        var last = document.querySelector('[data-testid="scroll-viewer-end-view"]');
+        return !!last && last.getBoundingClientRect().top < window.innerHeight / 2;
+      }
       function send(m) {
         try {
           if (window.webkit && window.webkit.messageHandlers) window.webkit.messageHandlers.cuMarvel.postMessage(m);
@@ -1959,10 +1981,14 @@ enum MarvelScripts {
         var issue = /[/]viewer[/]([0-9]+)/.exec(location.pathname);
         var p = issue ? read() : null;
         if (!p || !p[1]) return;
-        var key = issue[1] + ':' + p[0] + ':' + p[1];
+        // Solo cuenta si antes se vio este mismo número abierto (al pasar al siguiente, la pantalla final tarda en irse).
+        var end = atEnd();
+        if (!end) open = issue[1];
+        else if (open !== issue[1]) return;
+        var key = issue[1] + ':' + p[0] + ':' + p[1] + ':' + end;
         if (key === last) return;
         last = key;
-        send({ type: 'page', issue: Number(issue[1]), page: Math.min(p[0], p[1]), total: p[1] });
+        send({ type: 'page', issue: Number(issue[1]), page: Math.min(p[0], p[1]), total: p[1], end: end });
       }, 400);
     })();
     """

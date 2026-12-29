@@ -291,7 +291,7 @@ class MarvelWebModel {
             }
             "page" -> {
                 val (n, total) = o.optInt("page") to o.optInt("total")
-                if (n > 0 && total > 0) page = MarvelPage(o.optInt("issue"), minOf(n, total), total)
+                if (n > 0 && total > 0) page = MarvelPage(o.optInt("issue"), minOf(n, total), total, o.optBoolean("end"))
             }
             else -> if (auto == AutoSearch.Searching) auto = AutoSearch.NotFound
         }
@@ -466,6 +466,8 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     var strayID by remember { mutableStateOf<Int?>(null) }
     var nextNotice by remember { mutableStateOf<NextNotice?>(null) }
     var rateTarget by remember { mutableStateOf<RealEntry?>(null) }
+    // Lo terminaste al llegar a la pantalla final y todavía no se avisó a Metron (se avisa al calificarlo o al cerrar).
+    var endedCV by remember { mutableStateOf<Int?>(null) }
     var revealed by remember { mutableStateOf(false) }
     var stayRevealed by remember { mutableStateOf(false) }
     var viewerReturns by remember { mutableIntStateOf(0) }
@@ -534,6 +536,8 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         web.loadUrl(MarvelLinks.id(open.cvID)?.let { MarvelLinks.viewerURL(it) } ?: open.query.searchURL)
         onDispose {
             MarvelSession.keep()
+            // Lo terminaste y cerraste sin pasar al siguiente: también queda leído en tu colección de Metron.
+            endedCV?.let { AppFiles.scope.launch { MetronSync.markRead(it) } }
             window?.let { WindowCompat.getInsetsController(it, view).show(WindowInsetsCompat.Type.systemBars()) }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -571,6 +575,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     /** "¿Qué te pareció?" del que terminaste y el nuevo en "Seguir leyendo". */
     fun finishPrevious(previousCV: Int, previousQuery: MarvelQuery) {
         MarvelReading.finished(previousCV, previousQuery)
+        endedCV = null // a Metron se le avisa al cerrar "¿Qué te pareció?"
         rateTarget = MarvelReading.template(previousCV, previousQuery)
     }
 
@@ -674,7 +679,12 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     // "Seguir leyendo" muestra cuánto te falta también en los de Marvel.
     LaunchedEffect(model.page, cvID) {
         val page = model.page ?: return@LaunchedEffect
-        if (page.issue == MarvelLinks.id(cvID)) MarvelReading.setPage(cvID, page.page, page.total)
+        if (page.issue != MarvelLinks.id(cvID)) return@LaunchedEffect
+        if (page.ended) {
+            // Llegaste al final: queda en Leído aunque no toques el siguiente.
+            MarvelReading.finished(cvID, query)
+            endedCV = cvID
+        } else MarvelReading.setPage(cvID, page.page, page.total)
     }
     LaunchedEffect(reading) {
         val current = model.currentID
