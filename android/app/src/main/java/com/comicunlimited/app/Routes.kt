@@ -645,7 +645,7 @@ private fun NextUpCard(route: RouteData, info: RouteInfo, block: RouteBlock, rea
 }
 
 /** Rutas de Marvel (en las de DC, Leer siempre abre tus archivos). */
-private val marvelRoutes = setOf("avengers", "xmen", "spiderman", "marvel")
+val marvelRoutes = setOf("avengers", "xmen", "spiderman", "marvel")
 
 /**
  * Leer un número de la ruta: tu archivo o Marvel Comics, según Configuración → Rutas → Botón Leer.

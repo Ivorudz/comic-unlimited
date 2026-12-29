@@ -142,8 +142,12 @@ class ReadingStats(val reads: List<ReadItem>, val sessions: List<ReadingSession>
             }
             // Las editoriales que se le preguntaron a Comic Vine para "Leer en Marvel Comics".
             val asked = runCatching { JSONObject(Settings.prefs.getString("marvel.publisherByVolume", "{}") ?: "{}") }.getOrDefault(JSONObject())
+            // Si no se sabe: lo abriste en Marvel Comics, o es de una ruta de Marvel.
+            fun fromMarvel(issue: Int) = MarvelLinks.id(issue) != null ||
+                marvelRoutes.any { id -> GuideRoutesStore.route(id)?.let { issue in GuideRoutesStore.positions(it) } == true }
             fun publisher(issue: Int?, series: Int?): String? =
                 issue?.let { byIssue[it] } ?: series?.let { bySeries[it] ?: asked.optString(it.toString()).takeIf { s -> s.isNotEmpty() } }
+                    ?: issue?.takeIf { fromMarvel(it) }?.let { "Marvel" }
 
             // La serie de cada número, para los que se guardaron sin ella: de tus archivos o de las rutas.
             val seriesOfFile = HashMap<Int, NamedRef>()
@@ -721,7 +725,7 @@ fun ProfileStatsScreen() {
                 TopList(kind, all.take(5))
             }
         }
-        Text("Cuentan los números que están en Leído en tus listas y tus archivos terminados. Las páginas y las horas salen del historial de lectura de tus archivos. La serie, los guionistas y los personajes que falten se completan solos con Comic Vine, de a poco, cada vez que abrís esta pantalla.",
+        Text("Cuentan los números que están en Leído en tus listas y tus archivos terminados. Las páginas y las horas salen del historial de lectura (tus archivos y Marvel Comics; lo que leíste en Marvel antes de la 0.19.4 cuenta como leído, pero sus páginas y su tiempo no se habían guardado). La serie, los guionistas y los personajes que falten se completan solos con Comic Vine, de a poco, cada vez que abrís esta pantalla.",
              color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 22.dp, bottom = 24.dp))
     }
     if (editingGoal) GoalDialog { editingGoal = false }

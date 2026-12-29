@@ -91,8 +91,13 @@ struct ReadingStats {
         let asked = UserDefaults.standard.dictionary(forKey: "marvel.publisherByVolume") as? [String: String] ?? [:]
         func publisher(issue: Int?, series: Int?) -> String? {
             if let issue, let name = publisherByIssue[issue] { return name }
-            guard let series else { return nil }
-            return publisherBySeries[series] ?? asked[String(series)]
+            if let series, let name = publisherBySeries[series] ?? asked[String(series)] { return name }
+            // Lo abriste en Marvel Comics, o es de una ruta de Marvel.
+            guard let issue else { return nil }
+            let marvel = MarvelLinks.shared.id(forCV: issue) != nil || AppSettings.marvelRoutes.contains { id in
+                GuideRoutesStore.route(id).map { GuideRoutesStore.positions($0)[issue] != nil } ?? false
+            }
+            return marvel ? "Marvel" : nil
         }
 
         // La serie de cada número, para los que se guardaron sin ella: de tus archivos o de las rutas.
@@ -953,7 +958,7 @@ struct ProfileStatsScreen: View {
                     }
                 }
 
-                Text("Cuentan los números que están en Leído en tus listas y tus archivos terminados. Las páginas y las horas salen del historial de lectura de tus archivos. La serie, los guionistas y los personajes que falten se completan solos con Comic Vine, de a poco, cada vez que abrís esta pantalla.")
+                Text("Cuentan los números que están en Leído en tus listas y tus archivos terminados. Las páginas y las horas salen del historial de lectura (tus archivos y Marvel Comics; lo que leíste en Marvel antes de la 0.65.4 cuenta como leído, pero sus páginas y su tiempo no se habían guardado). La serie, los guionistas y los personajes que falten se completan solos con Comic Vine, de a poco, cada vez que abrís esta pantalla.")
                     .font(.footnote)
                     .foregroundStyle(Theme.ink2)
                     .padding(.top, 24)
