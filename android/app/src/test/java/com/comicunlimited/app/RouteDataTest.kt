@@ -106,6 +106,22 @@ class RouteDataTest {
         assertEquals("Leíste ${need[0].size} números y ganaste una medalla.", gain.summary)
     }
 
+    /** Las series de un personaje cuando Comic Vine manda la lista cortada. */
+    @Test fun seriesDeUnPersonaje() {
+        assertTrue(CharacterWorks.isCut(1, 11803))
+        assertTrue(!CharacterWorks.isCut(900, 6000))
+        for (n in listOf(0, 1, 499, 500, 501, 3300, 11803)) {
+            val ids = (1..n).toList()
+            val rounds = generateSequence(0) { it + 1 }.map { CharacterWorks.sample(ids, it) }.takeWhile { it.isNotEmpty() }.toList()
+            assertTrue("$n", rounds.all { it.size <= 500 })
+            assertEquals("$n", ids, rounds.flatten().sorted()) // entre todas las vueltas, cada número una sola vez
+        }
+        assertTrue(CharacterWorks.hasName("The Invincible Iron Man", "Iron Man"))
+        assertTrue(CharacterWorks.hasName("Blade: Vampire Hunter", "Blade"))
+        assertTrue(!CharacterWorks.hasName("Bladerunner", "Blade"))
+        assertTrue(!CharacterWorks.hasName("Iron Fist", "Iron Man"))
+    }
+
     /** Lo guardado de la comunidad vuelve igual. */
     @Test fun cacheDeLaComunidad() {
         val review = RemoteReview("u1", "issue-5", 5, null, "issue", "Thor #80", null, 4, null, "¡Muy bueno!", null, "2026-12-01T00:00:00Z",

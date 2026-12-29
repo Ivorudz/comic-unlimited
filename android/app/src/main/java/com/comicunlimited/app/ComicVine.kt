@@ -336,6 +336,10 @@ object ComicVine {
             o.refs("volume_credits"), o.refs("story_arc_credits"))
     }
 
+    /** Los códigos de todos los números donde aparece un personaje (puede pesar un par de MB: solo si hace falta). */
+    suspend fun characterIssues(id: Int): List<Int> =
+        single("character/4005-$id", mapOf("field_list" to "id,issue_credits")).refs("issue_credits").map { it.id }.sorted()
+
     /**
      * Series cuyo nombre contiene `name` (hasta 100, las de más números primero). El buscador de Comic Vine a veces deja
      * afuera la serie principal cuando hay muchas con el mismo nombre (tomos, ediciones de otros países).

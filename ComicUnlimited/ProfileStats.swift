@@ -104,6 +104,7 @@ struct ReadingStats {
             known ?? bySeriesOfFile[issue] ?? routeIssue(issue).map { RealLibrary.Ref(id: 0, name: $0.series) }
         }
 
+        let cast = IssueCast.shared
         var items: [ReadItem] = []
         var seen = Set<Int>()
         for entry in RealLibrary.shared.entries.values where entry.isIssue && entry.status == .read {
@@ -112,7 +113,8 @@ struct ReadingStats {
             items.append(ReadItem(id: entry.key, date: Date(timeIntervalSince1970: entry.finishedAt),
                                   title: entry.title, cover: entry.coverURL, series: series,
                                   publisher: publisher(issue: entry.id, series: series?.id),
-                                  writers: entry.writers, characters: entry.characters, rating: entry.rating))
+                                  writers: entry.writers.isEmpty ? cast.writers(entry.id) : entry.writers,
+                                  characters: cast.characters(entry.id) ?? entry.characters, rating: entry.rating))
         }
         for comic in local where comic.isFinished {
             if let cv = comic.cvIssueID, !seen.insert(cv).inserted { continue }
@@ -129,7 +131,7 @@ struct ReadingStats {
             items.append(ReadItem(id: "ruta-\(id)", date: Date(timeIntervalSince1970: 1_796_083_200),
                                   title: CVText.issueTitle(series: found.series, number: found.number), cover: nil,
                                   series: seriesOf(id, nil), publisher: publisher(issue: id, series: bySeriesOfFile[id]?.id),
-                                  writers: [], characters: [], rating: nil, undated: true))
+                                  writers: cast.writers(id), characters: cast.characters(id) ?? [], rating: nil, undated: true))
         }
         items.sort { $0.date > $1.date }
         return ReadingStats(reads: items, sessions: ReadingHistory.shared.sessions)
@@ -1160,6 +1162,8 @@ struct TopList: View {
                     NavigationLink(value: CVRoute.series(id: id, name: item.name)) { row }.buttonStyle(.plain)
                 } else if let id = item.refID, kind == .writers {
                     NavigationLink(value: CVRoute.person(id: id, name: item.name)) { row }.buttonStyle(.plain)
+                } else if let id = item.refID, kind == .characters {
+                    NavigationLink(value: CVRoute.character(id: id, name: item.name)) { row }.buttonStyle(.plain)
                 } else {
                     row
                 }

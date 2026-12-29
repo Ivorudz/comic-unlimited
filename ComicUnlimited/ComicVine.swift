@@ -316,6 +316,25 @@ struct ComicVineClient {
         return person.volumeCredits ?? []
     }
 
+    /// Series cuyo nombre contiene `name` (hasta 100, las de más números primero).
+    func seriesNamed(_ name: String) async throws -> [CVVolumeSummary] {
+        let page: CVResponse<CVVolumeSummary> = try await request("volumes", [
+            "filter": "name:" + name.replacingOccurrences(of: ",", with: " "),
+            "sort": "count_of_issues:desc",
+            "field_list": "id,name,start_year,count_of_issues,publisher,image",
+            "limit": "100",
+        ], cached: true)
+        return page.results
+    }
+
+    /// Los códigos de todos los números donde aparece un personaje (puede pesar un par de MB: solo si hace falta).
+    func characterIssues(id: Int) async throws -> [Int] {
+        let character: CVIssueCreditsDetail = try await requestObject("character/4005-\(id)", [
+            "field_list": "id,issue_credits",
+        ])
+        return (character.issueCredits ?? []).map(\.id).sorted()
+    }
+
     /// Series en las que aparece un personaje.
     func characterSeries(id: Int) async throws -> [CVRef] {
         let character: CVCreditsDetail = try await requestObject("character/4005-\(id)", [
@@ -540,6 +559,10 @@ struct CVIssueWithSeries: Decodable, Identifiable {
     let storeDate: String?
     let image: CVImage?
     let volume: CVRef?
+}
+
+struct CVIssueCreditsDetail: Decodable {
+    let issueCredits: [CVRef]?
 }
 
 struct CVCreditsDetail: Decodable {

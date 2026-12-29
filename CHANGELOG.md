@@ -13,7 +13,9 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - **Los puntos de cada cómic** se ven al costado, antes de leerlo.
 - **La comunidad aparece enseguida**: al abrir la app se ve lo último que habías visto y lo nuevo se carga por detrás.
 - **Arreglo en Estadísticas**: los cómics leídos en Marvel Comics (y los marcados en las rutas en versiones viejas) no aparecían en "Series que más leés". Ahora cuentan, y lo que falte se completa solo de a poco.
-- **"Ver todos" en Estadísticas**: la lista completa de series, guionistas, personajes y editoriales.
+- **"Ver todos" en Estadísticas**: la lista completa de series, guionistas, personajes y editoriales. Tocar un personaje abre su ficha.
+- **Arreglo en "Personajes que más leés"**: contaba solo los 3 primeros de cada número por orden alfabético; ahora cuenta todos. Los números que ya leíste se completan de a poco (unos 40 cada vez que abrís Estadísticas).
+- **Arreglo en la ficha de un personaje**: los que salen en miles de números (Iron Man) aparecían sin series, o con una que no era suya, porque Comic Vine manda su lista cortada. Ahora la app la arma con las series que llevan su nombre y las de una parte de sus números; "Buscar más series" suma otras.
 
 ## 0.64 y Android 0.18 · World War Hulk en la ruta de Avengers
 - **La ruta de Avengers suma World War Hulk, que faltaba entero**: 65 números, desde Planet Hulk (dónde estuvo Hulk todo este tiempo) hasta lo que pasa después, con el papel de cada cómic (Prelude, Core, Tie-in, Red skies y Epilogue), por qué leerlo y cuándo, sin spoilers.

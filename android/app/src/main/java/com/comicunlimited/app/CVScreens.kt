@@ -1,5 +1,7 @@
 package com.comicunlimited.app
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.background
 
@@ -255,7 +257,7 @@ private fun LazyListScope.issueContent(d: CVIssueDetail) {
     }
     item {
         // Si ya estaba en tus listas sin guionistas ni personajes (viene de un archivo), se completan.
-        LaunchedEffect(d.id) { RealLibrary.completeCredits(RealEntry.of(d)) }
+        LaunchedEffect(d.id) { RealLibrary.completeCredits(d) }
         RealLibraryControls(RealEntry.of(d))
     }
     item { Box(Modifier.padding(top = 12.dp)) { AddToListButton(ListItem.from(d)) } }
@@ -544,6 +546,15 @@ fun CharacterScreen(id: Int, name: String) {
     val scope = rememberCoroutineScope()
     val character = (state as? Load.Done)?.value
 
+    // Si Comic Vine mandó la lista cortada (CharacterWorks): las series encontradas y en cuántos números se lo vio.
+    val found = remember(id) { mutableStateMapOf<Int, CVRef>() }
+    val seenIn = remember(id) { mutableStateMapOf<Int, Int>() }
+    var issueIDs by remember(id) { mutableStateOf<List<Int>?>(null) }
+    var round by remember(id) { mutableStateOf(0) }
+    var finding by remember(id) { mutableStateOf(false) }
+    val isCut = character != null && CharacterWorks.isCut(character.volumeCredits.size, character.appearances ?: 0)
+    val credits = if (found.isEmpty()) character?.volumeCredits.orEmpty() else found.values.toList()
+
     // 2 = la serie lleva el nombre del personaje ("Doctor Strange"); 1 = una palabra fuerte del nombre ("Strange Tales").
     val characterName = character?.name?.lowercase()
     val strongWords = remember(characterName) {
@@ -561,7 +572,7 @@ fun CharacterScreen(id: Int, name: String) {
 
     // Comic Vine junta todas las ediciones del mundo: de entrada solo las de editoriales de cómics,
     // primero las del propio personaje y las más largas.
-    val works = (character?.volumeCredits ?: emptyList())
+    val works = credits
         .filter { ref -> allEditions || volumes[ref.id]?.let { ComicPublishers.isComics(it.publisher?.name) } == true }
         .filter { filter.isBlank() || (it.name ?: "").lowercase().contains(filter.trim().lowercase()) }
         .sortedWith(Comparator { a, b ->
@@ -571,6 +582,8 @@ fun CharacterScreen(id: Int, name: String) {
                 0 -> {
                     val sa = nameScore(a); val sb = nameScore(b)
                     if (sa != sb) return@Comparator sb - sa
+                    val na = seenIn[a.id] ?: 0; val nb = seenIn[b.id] ?: 0
+                    if (na != nb) return@Comparator nb - na
                     val ia = volumes[a.id]?.countOfIssues ?: 0; val ib = volumes[b.id]?.countOfIssues ?: 0
                     if (ia != ib) return@Comparator ib - ia
                 }
@@ -582,27 +595,59 @@ fun CharacterScreen(id: Int, name: String) {
             a.id - b.id
         })
     val visible = works.take(shown)
-    val unchecked = (character?.volumeCredits ?: emptyList()).filter { it.id !in checked }
+    fun pending() = (if (found.isEmpty()) character?.volumeCredits.orEmpty() else found.values.toList()).filter { it.id !in checked }
         .sortedWith(compareByDescending<CVRef> { nameScore(it) }.thenBy { it.id })
+    val unchecked = pending()
 
     /** Revisa (de a 100 por consulta) las series que faltan, para saber su editorial, año y tapa. */
     suspend fun checkMore(limit: Int) {
         if (checking || character == null) return
-        val ids = unchecked.take(limit).map { it.id }
+        val ids = pending().take(limit).map { it.id }
         if (ids.isEmpty()) return
         checking = true
         try {
             for (chunk in ids.chunked(100)) {
-                val found = runCatching { ComicVine.volumes(chunk) }.getOrNull() ?: break
+                val details = runCatching { ComicVine.volumes(chunk) }.getOrNull() ?: break
                 chunk.forEach { checked[it] = true }
-                found.forEach { volumes[it.id] = it }
+                details.forEach { volumes[it.id] = it }
             }
         } finally {
             checking = false
         }
     }
 
-    LaunchedEffect(character != null) { if (character != null && checked.isEmpty()) checkMore(500) }
+    /** Arma la lista cuando viene cortada: las series con su nombre (de su editorial) y las de una parte de sus números. */
+    suspend fun findMore() {
+        if (finding || character == null) return
+        finding = true
+        try {
+            if (round == 0) runCatching { ComicVine.seriesNamed(character.name ?: name) }.getOrNull()
+                ?.filter { it.publisher?.name == character.publisher?.name && CharacterWorks.hasName(it.name, character.name) }
+                ?.forEach { volumes[it.id] = it; checked[it.id] = true; found[it.id] = CVRef(it.id, it.name) }
+            if (issueIDs == null) runCatching { ComicVine.characterIssues(id) }.getOrNull()?.let { ids ->
+                // Si esta lista también viene cortada, no sirve.
+                issueIDs = if (ids.size * 10 >= (character.appearances ?: 0)) ids else emptyList()
+            }
+            val sample = CharacterWorks.sample(issueIDs.orEmpty(), round)
+            if (sample.isNotEmpty()) runCatching { ComicVine.issues(sample) }.getOrNull()?.let { issues ->
+                issues.mapNotNull { it.volume }.forEach { v ->
+                    if (v.id !in found) found[v.id] = v
+                    seenIn[v.id] = (seenIn[v.id] ?: 0) + 1
+                }
+                round++
+            }
+            currentCoroutineContext().ensureActive()
+            if (round == 0) round = 1
+            checkMore(500)
+        } finally {
+            finding = false
+        }
+    }
+
+    LaunchedEffect(character != null) {
+        if (character == null) return@LaunchedEffect
+        if (isCut && round == 0) findMore() else if (checked.isEmpty()) checkMore(500)
+    }
 
     // Con "otros países" prendido: año, editorial y tapa de las series que se ven (una consulta por tanda).
     LaunchedEffect(character != null, shown, filter, allEditions, order) {
@@ -611,9 +656,9 @@ fun CharacterScreen(id: Int, name: String) {
         val missing = visible.map { it.id }.filter { it !in volumes && it !in checked }
         if (missing.isEmpty()) return@LaunchedEffect
         val ids = missing.take(100)
-        runCatching { ComicVine.volumes(ids) }.getOrNull()?.let { found ->
+        runCatching { ComicVine.volumes(ids) }.getOrNull()?.let { details ->
             ids.forEach { checked[it] = true }
-            found.forEach { volumes[it.id] = it }
+            details.forEach { volumes[it.id] = it }
         }
     }
 
@@ -662,16 +707,18 @@ fun CharacterScreen(id: Int, name: String) {
                         ArcStrip(d.arcCredits.sortedByDescending { it.id }.take(20))
                     }
                     SectionTitle("Series donde aparece")
-                    if (d.volumeCredits.isEmpty()) {
+                    if (credits.isEmpty() && (finding || (isCut && round == 0))) {
+                        LoadingRow("Buscando sus series…")
+                    } else if (credits.isEmpty()) {
                         Text("Comic Vine no tiene series cargadas para este personaje.", color = AppColors.ink2)
                     } else {
                         ChoiceChips(listOf(0, 1, 2), order, { listOf("Principales", "Más viejas", "Más nuevas")[it] }) { order = it; shown = 30 }
                         Box(Modifier.padding(vertical = 6.dp)) {
                             SwitchLine("Ver también ediciones de otros países", allEditions) { allEditions = it; shown = 30 }
                         }
-                        if (d.volumeCredits.size > 12) SearchField(filter, "Buscar en sus series", { filter = it; shown = 30 })
+                        if (credits.size > 12) SearchField(filter, "Buscar en sus series", { filter = it; shown = 30 })
                         if (works.isEmpty()) {
-                            if (checking || checked.isEmpty()) LoadingRow("Buscando sus series…")
+                            if (checking || finding || checked.isEmpty()) LoadingRow("Buscando sus series…")
                             else Text(if (filter.isBlank()) "No hay series de editoriales de cómics entre las revisadas." else "Ninguna serie se llama así.",
                                       color = AppColors.ink2, modifier = Modifier.padding(top = 10.dp))
                         }
@@ -691,14 +738,18 @@ fun CharacterScreen(id: Int, name: String) {
             if (works.size > shown) full {
                 SecondaryButton("Ver más series (${works.size - shown} más)") { shown += 30 }
             }
-            if (checking && works.isNotEmpty()) full { LoadingRow("Buscando más series…") }
-            else if (unchecked.isNotEmpty() && !allEditions && d.volumeCredits.isNotEmpty()) full {
+            if ((checking || finding) && works.isNotEmpty()) full { LoadingRow("Buscando más series…") }
+            else if (unchecked.isNotEmpty() && !allEditions && credits.isNotEmpty() && !finding) full {
                 SecondaryButton("Revisar ${minOf(unchecked.size, 300)} series más (faltan ${unchecked.size})") {
                     scope.launch { checkMore(300) }
                 }
             }
-            if (d.volumeCredits.isNotEmpty()) full {
-                Text("Comic Vine junta todas las ediciones del mundo. De entrada se ven solo las de editoriales de cómics (Marvel, DC, Image…), con las del personaje primero.",
+            else if (isCut && !checking && !finding && CharacterWorks.sample(issueIDs.orEmpty(), round).isNotEmpty()) full {
+                SecondaryButton("Buscar más series") { scope.launch { findMore() } }
+            }
+            if (credits.isNotEmpty()) full {
+                Text("Comic Vine junta todas las ediciones del mundo. De entrada se ven solo las de editoriales de cómics (Marvel, DC, Image…), con las del personaje primero." +
+                         if (found.isEmpty()) "" else " Como sale en muchísimos números, Comic Vine no manda su lista entera: la app la arma con las series que llevan su nombre y una parte de sus números. \"Buscar más series\" suma otras.",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
             full { AttributionFooter(d.siteUrl) }

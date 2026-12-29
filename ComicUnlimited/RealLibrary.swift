@@ -354,7 +354,12 @@ final class RealLibrary {
     /// Al abrir la ficha de un número que ya está en tus listas: completa guionistas y personajes
     /// si faltaban (los que vienen de tus archivos se guardan sin ellos). Sirve para las estadísticas.
     /// No cambia la fecha ni se sube a la comunidad.
-    func completeCredits(_ template: Entry) {
+    func completeCredits(from detail: CVIssueDetail) {
+        if entries["issue-\(detail.id)"] != nil { IssueCast.shared.save(detail) }
+        completeCredits(Self.makeEntry(detail))
+    }
+
+    private func completeCredits(_ template: Entry) {
         guard var entry = entries[template.key], entry.isIssue,
               entry.writers.isEmpty && entry.characters.isEmpty,
               !(template.writers.isEmpty && template.characters.isEmpty) else { return }
@@ -368,7 +373,7 @@ final class RealLibrary {
     }
 
     /// Completa lo que falta de los números que leíste (lo de Marvel Comics se guardaba sin serie, y lo de tus archivos
-    /// sin guionistas): la serie de todos con una consulta cada 100, y guionistas y personajes de hasta 15 por vez.
+    /// sin guionistas): la serie de todos con una consulta cada 100, y guionistas y personajes de hasta 40 por vez.
     private var completing = false
     func completeMissing() async {
         guard !completing, !ComicVineKey.current.isEmpty else { return }
@@ -385,16 +390,14 @@ final class RealLibrary {
             }
             persist()
         }
-        // Se pregunta una sola vez por número: hay cómics sin autores cargados en Comic Vine.
-        let key = "stats.creditsAsked"
-        var asked = Set(UserDefaults.standard.array(forKey: key) as? [Int] ?? [])
-        let pending = read.filter { $0.writers.isEmpty && $0.characters.isEmpty && !asked.contains($0.id) }
-            .sorted { $0.finishedAt > $1.finishedAt }.prefix(15)
-        for entry in pending {
-            guard !Task.isCancelled, let detail = try? await ComicVineKey.client.issue(id: entry.id) else { return }
+        // Se pregunta una sola vez por número; también lo marcado en las rutas desde versiones viejas.
+        let recent = read.sorted { $0.finishedAt > $1.finishedAt }.map(\.id)
+        let known = Set(recent)
+        let old = GuideProgress.shared.markedIDs.filter { $0 > 0 && !known.contains($0) }.sorted()
+        for id in (recent + old).filter({ !IssueCast.shared.has($0) }).prefix(40) {
+            guard !Task.isCancelled, let detail = try? await ComicVineKey.client.issue(id: id) else { return }
+            IssueCast.shared.save(detail)
             completeCredits(Self.makeEntry(detail))
-            asked.insert(entry.id)
-            UserDefaults.standard.set(Array(asked), forKey: key)
             try? await Task.sleep(for: .milliseconds(1200))
         }
     }

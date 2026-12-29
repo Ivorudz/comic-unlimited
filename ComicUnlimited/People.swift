@@ -286,6 +286,12 @@ struct CharacterView: View {
     /// Series ya pedidas a Comic Vine (aunque no hayan vuelto), para no pedirlas de nuevo.
     @State private var checked: Set<Int> = []
     @State private var checking = false
+    /// Si Comic Vine mandó la lista cortada (CharacterWorks): las series encontradas y en cuántos números se lo vio.
+    @State private var found: [Int: CVRef] = [:]
+    @State private var seenIn: [Int: Int] = [:]
+    @State private var issueIDs: [Int]?
+    @State private var round = 0
+    @State private var finding = false
     @State private var order: WorksOrder = .main
     @State private var allEditions = false
     @State private var shown = 30
@@ -310,6 +316,20 @@ struct CharacterView: View {
         }
     }
 
+    private var isCut: Bool {
+        CharacterWorks.isCut(series: detail?.volumeCredits?.count ?? 0, appearances: detail?.countOfIssueAppearances ?? 0)
+    }
+
+    private var credits: [CVRef] {
+        found.isEmpty ? (detail?.volumeCredits ?? []) : Array(found.values)
+    }
+
+    /// Quedan números de la muestra sin mirar.
+    private var canFindMore: Bool {
+        guard isCut, let issueIDs else { return false }
+        return !CharacterWorks.sample(issueIDs, round: round).isEmpty
+    }
+
     /// 2 = la serie lleva el nombre del personaje ("Doctor Strange"); 1 = una palabra fuerte del nombre ("Strange Tales").
     private func nameScore(_ ref: CVRef) -> Int {
         guard let character = detail?.name?.lowercased(), let series = ref.name?.lowercased() else { return 0 }
@@ -328,7 +348,7 @@ struct CharacterView: View {
     /// Las series donde aparece: solo de editoriales de cómics (sin ediciones de otros países),
     /// salvo que se pida ver todas; primero las del propio personaje y las más largas.
     private var works: [CVRef] {
-        var all = detail?.volumeCredits ?? []
+        var all = credits
         if !allEditions {
             all = all.filter { ref in volumes[ref.id].map { ComicPublishers.isComics($0.publisher?.name) } ?? false }
         }
@@ -341,6 +361,8 @@ struct CharacterView: View {
             case .main:
                 let sa = nameScore(a), sb = nameScore(b)
                 if sa != sb { return sa > sb }
+                let na = seenIn[a.id] ?? 0, nb = seenIn[b.id] ?? 0
+                if na != nb { return na > nb }
                 let ia = volumes[a.id]?.countOfIssues ?? 0, ib = volumes[b.id]?.countOfIssues ?? 0
                 if ia != ib { return ia > ib }
             case .oldest, .newest:
@@ -352,7 +374,7 @@ struct CharacterView: View {
 
     /// Las que faltan revisar, en el orden en que conviene pedirlas: las del personaje y las más viejas en Comic Vine primero.
     private var unchecked: [CVRef] {
-        (detail?.volumeCredits ?? []).filter { !checked.contains($0.id) }
+        credits.filter { !checked.contains($0.id) }
             .sorted { a, b in
                 let sa = nameScore(a), sb = nameScore(b)
                 return sa != sb ? sa > sb : a.id < b.id
@@ -411,7 +433,7 @@ struct CharacterView: View {
         .toolbar(.visible, for: .navigationBar)
         .task {
             if detail == nil { await load() }
-            if checked.isEmpty { await checkMore(Self.firstCheck) }
+            if isCut && round == 0 { await findMore() } else if checked.isEmpty { await checkMore(Self.firstCheck) }
         }
         .task(id: "\(detail != nil)|\(shown)|\(filter)|\(allEditions)|\(order)") { await loadVolumes() }
     }
@@ -448,10 +470,12 @@ struct CharacterView: View {
 
     @ViewBuilder
     private func worksSection(_ d: CVCharacterDetail) -> some View {
-        let total = d.volumeCredits?.count ?? 0
+        let total = credits.count
         let list = works
         SectionTitle("Series donde aparece")
-        if total == 0 {
+        if total == 0 && (finding || (isCut && round == 0)) {
+            LoadingRow(text: "Buscando sus series…")
+        } else if total == 0 {
             Text("Comic Vine no tiene series cargadas para este personaje.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.ink2)
@@ -479,7 +503,7 @@ struct CharacterView: View {
                 .padding(.bottom, 14)
             }
             if list.isEmpty {
-                if checking || checked.isEmpty {
+                if checking || finding || checked.isEmpty {
                     LoadingRow(text: "Buscando sus series…")
                 } else {
                     Text(filter.isEmpty ? "No hay series de editoriales de cómics entre las revisadas." : "Ninguna serie se llama así.")
@@ -510,7 +534,7 @@ struct CharacterView: View {
                 .padding(.top, 16)
             }
             let pending = unchecked.count
-            if checking && !list.isEmpty {
+            if (checking || finding) && !list.isEmpty {
                 LoadingRow(text: "Buscando más series…").padding(.top, 12)
             } else if pending > 0 && !allEditions {
                 Button {
@@ -524,8 +548,21 @@ struct CharacterView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 12)
+            } else if canFindMore && !checking && !finding {
+                Button {
+                    Task { await findMore() }
+                } label: {
+                    Text("Buscar más series")
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .padding(12)
+                        .detailButtonBackground(.secondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 12)
             }
-            Text("Comic Vine junta todas las ediciones del mundo. De entrada se ven solo las de editoriales de cómics (Marvel, DC, Image…), con las del personaje primero.")
+            Text("Comic Vine junta todas las ediciones del mundo. De entrada se ven solo las de editoriales de cómics (Marvel, DC, Image…), con las del personaje primero."
+                 + (found.isEmpty ? "" : " Como sale en muchísimos números, Comic Vine no manda su lista entera: la app la arma con las series que llevan su nombre y una parte de sus números. \"Buscar más series\" suma otras."))
                 .font(.caption)
                 .foregroundStyle(Theme.ink2)
                 .padding(.top, 10)
@@ -555,6 +592,39 @@ struct CharacterView: View {
         guard let found = try? await ComicVineKey.client.volumes(ids: ids) else { return }
         checked.formUnion(ids)
         for volume in found { volumes[volume.id] = volume }
+    }
+
+    /// Arma la lista cuando Comic Vine la manda cortada: las series con su nombre (de su editorial) y las de una parte de sus números.
+    private func findMore() async {
+        guard !finding, let detail else { return }
+        finding = true
+        defer { finding = false }
+        if round == 0, let named = try? await ComicVineKey.client.seriesNamed(detail.name ?? name) {
+            for volume in named where volume.publisher?.name == detail.publisher?.name && CharacterWorks.hasName(volume.name, detail.name) {
+                volumes[volume.id] = volume
+                checked.insert(volume.id)
+                found[volume.id] = CVRef(id: volume.id, name: volume.name)
+            }
+        }
+        if issueIDs == nil, let ids = try? await ComicVineKey.client.characterIssues(id: id) {
+            // Si esta lista también viene cortada, no sirve.
+            issueIDs = ids.count * 10 >= (detail.countOfIssueAppearances ?? 0) ? ids : []
+        }
+        if let issueIDs {
+            let sample = CharacterWorks.sample(issueIDs, round: round)
+            if !sample.isEmpty, let issues = try? await ComicVineKey.client.issues(ids: sample) {
+                for issue in issues {
+                    guard let volume = issue.volume else { continue }
+                    found[volume.id] = found[volume.id] ?? volume
+                    seenIn[volume.id, default: 0] += 1
+                }
+                round += 1
+            }
+        }
+        // Si te fuiste a otra pantalla en el medio, al volver se sigue desde acá.
+        guard !Task.isCancelled else { return }
+        if round == 0 { round = 1 }
+        await checkMore(Self.firstCheck)
     }
 
     /// Revisa (de a 100 por consulta) las series que faltan, para saber su editorial, año y tapa.

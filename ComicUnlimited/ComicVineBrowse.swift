@@ -415,7 +415,7 @@ struct IssueView: View {
 
         RealLibraryControls(detail: d)
             // Si ya estaba en tus listas sin guionistas ni personajes (viene de un archivo), se completan.
-            .task(id: d.id) { RealLibrary.shared.completeCredits(RealLibrary.makeEntry(d)) }
+            .task(id: d.id) { RealLibrary.shared.completeCredits(from: d) }
         MetronCommunityRating(cvID: d.id)
         ReviewSection(template: RealLibrary.makeEntry(d))
 

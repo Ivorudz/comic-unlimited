@@ -159,7 +159,7 @@ class ReadingStats(val reads: List<ReadItem>, val sessions: List<ReadingSession>
                 seen.add(e.id)
                 val series = seriesOf(e.id, e.series)
                 items.add(ReadItem(e.key, e.finishedAt, e.title, e.coverURL, series, publisher(e.id, series?.id),
-                                   e.writers, e.characters, e.rating))
+                                   e.writers.ifEmpty { IssueCast.writers(e.id) }, IssueCast.characters(e.id) ?: e.characters, e.rating))
             }
             local.filter { it.finished }.forEach { c ->
                 val cv = c.cvIssueID
@@ -174,7 +174,7 @@ class ReadingStats(val reads: List<ReadItem>, val sessions: List<ReadingSession>
                 val (series, number) = routeIssue(id) ?: return@forEach
                 seen.add(id)
                 items.add(ReadItem("ruta-$id", 1_796_083_200_000, CVText.issueTitle(series, number), null, seriesOf(id, null),
-                                   publisher(id, seriesOfFile[id]?.id), emptyList(), emptyList(), null, undated = true))
+                                   publisher(id, seriesOfFile[id]?.id), IssueCast.writers(id), IssueCast.characters(id).orEmpty(), null, undated = true))
             }
             items.sortByDescending { it.date }
             return ReadingStats(items, ReadingHistory.sessions.toList())
@@ -847,6 +847,7 @@ private fun TopRow(kind: ReadingStats.TopKind, index: Int, item: ReadingStats.Co
     val click: (() -> Unit)? = when {
         id != null && kind == ReadingStats.TopKind.SERIES -> { { Nav.push(Route.Series(id, item.name)) } }
         id != null && kind == ReadingStats.TopKind.WRITERS -> { { Nav.push(Route.Person(id, item.name)) } }
+        id != null && kind == ReadingStats.TopKind.CHARACTERS -> { { Nav.push(Route.Character(id, item.name)) } }
         else -> null
     }
     Row(verticalAlignment = Alignment.CenterVertically,

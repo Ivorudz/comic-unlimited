@@ -212,7 +212,12 @@ object RealLibrary {
      * Al abrir la ficha de un número que ya está en tus listas: completa guionistas y personajes si faltaban
      * (los que vienen de tus archivos se guardan sin ellos). Sirve para las estadísticas. No cambia la fecha.
      */
-    fun completeCredits(template: RealEntry) {
+    fun completeCredits(detail: CVIssueDetail) {
+        if ("issue-${detail.id}" in entries) IssueCast.save(detail)
+        completeCredits(RealEntry.of(detail))
+    }
+
+    private fun completeCredits(template: RealEntry) {
         val e = entries[template.key] ?: return
         if (!e.isIssue || e.writers.isNotEmpty() || e.characters.isNotEmpty()) return
         if (template.writers.isEmpty() && template.characters.isEmpty()) return
@@ -302,7 +307,7 @@ object RealLibrary {
 
     /**
      * Completa lo que falta de los números que leíste (lo de Marvel Comics se guardaba sin serie, y lo de tus archivos
-     * sin guionistas): la serie de todos con una consulta cada 100, y guionistas y personajes de hasta 15 por vez.
+     * sin guionistas): la serie de todos con una consulta cada 100, y guionistas y personajes de hasta 40 por vez.
      */
     private var completing = false
     suspend fun completeMissing() {
@@ -319,15 +324,13 @@ object RealLibrary {
                 }
                 store()
             }
-            // Se pregunta una sola vez por número: hay cómics sin autores cargados en Comic Vine.
-            val asked = Settings.prefs.getStringSet("stats.creditsAsked", emptySet()).orEmpty().toMutableSet()
-            val pending = read().filter { it.writers.isEmpty() && it.characters.isEmpty() && "${it.id}" !in asked }
-                .sortedByDescending { it.finishedAt }.take(15)
-            for (e in pending) {
-                val detail = runCatching { ComicVine.issue(e.id) }.getOrNull() ?: return
+            // Se pregunta una sola vez por número; también lo marcado en las rutas desde versiones viejas.
+            val recent = read().sortedByDescending { it.finishedAt }.map { it.id }
+            val old = (GuideProgress.markedIDs.filter { it > 0 } - recent.toSet()).sorted()
+            for (id in (recent + old).filterNot { IssueCast.has(it) }.take(40)) {
+                val detail = runCatching { ComicVine.issue(id) }.getOrNull() ?: return
+                IssueCast.save(detail)
                 completeCredits(RealEntry.of(detail))
-                asked += "${e.id}"
-                Settings.prefs.edit().putStringSet("stats.creditsAsked", asked.toSet()).apply()
                 kotlinx.coroutines.delay(1200)
             }
         } finally {
