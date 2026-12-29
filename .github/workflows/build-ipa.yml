@@ -96,7 +96,12 @@ jobs:
           if [ -z "$APK_TAG" ]; then echo "Android todavía no está (o no cambió): si sale después, se suma solo."; exit 0; fi
           mkdir -p "$RUNNER_TEMP/apk"
           gh release download "$APK_TAG" --repo "$REPO" --pattern ComicUnlimited.apk --dir "$RUNNER_TEMP/apk" --clobber
-          gh release upload "$TAG" "$RUNNER_TEMP/apk/ComicUnlimited.apk" --repo "$REPO" --clobber
+          # Android puede estar sumándolo en el mismo segundo: si chocan, se prueba de nuevo.
+          for i in 1 2 3 4 5; do
+            gh release upload "$TAG" "$RUNNER_TEMP/apk/ComicUnlimited.apk" --repo "$REPO" --clobber && break
+            [ "$i" = 5 ] && exit 1
+            sleep 15
+          done
           AV=$(gh api "repos/$REPO/releases/tags/$APK_TAG" --jq .name | sed -n 's/.*Android \([0-9.]*\) .*/\1/p')
           # Novedades: la primera parte del historial que empieza con un número de versión (la app las muestra en el aviso).
           NOV=$(awk '/^## /{ if (n) exit; if ($2 ~ /^[0-9]/) n=1; next } n' CHANGELOG.md)
