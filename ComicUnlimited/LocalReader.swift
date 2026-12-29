@@ -2011,7 +2011,7 @@ private struct ReaderBottomPanel: ViewModifier {
 }
 
 /// Botón "Siguiente número": con el estilo moderno, degradado de tu color con brillo.
-private struct NextButtonBackground: ViewModifier {
+struct NextButtonBackground: ViewModifier {
     let modern: Bool
 
     func body(content: Content) -> some View {

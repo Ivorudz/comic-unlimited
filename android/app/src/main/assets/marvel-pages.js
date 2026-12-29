@@ -20,8 +20,10 @@
   // La pantalla final, donde ofrece el siguiente: ahí no se puede avanzar más.
   function atEnd() {
     if (document.querySelector('[data-testid="viewer-bottom-bar"] button[aria-label="Next"]:disabled')) return true;
+    // Lector vertical: recién cuando ya no se ve la última página (o no se puede bajar más).
     var last = document.querySelector('[data-testid="scroll-viewer-end-view"]');
-    return !!last && last.getBoundingClientRect().top < window.innerHeight / 2;
+    var r = last && last.getBoundingClientRect();
+    return !!r && (r.top < window.innerHeight * 0.15 || r.bottom <= window.innerHeight + 8);
   }
   function send(m) {
     try {

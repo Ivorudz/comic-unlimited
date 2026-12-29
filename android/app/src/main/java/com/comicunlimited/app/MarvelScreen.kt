@@ -30,6 +30,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -236,6 +241,7 @@ class MarvelWebModel {
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.login(), MarvelScripts.loginOrigins)
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.hideBars(showBars), MarvelScripts.marvelOrigins)
             // Zoom con los dedos sobre el dibujo (también viñeta por viñeta).
+            WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.panelAir, MarvelScripts.marvelOrigins)
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.zoom, MarvelScripts.marvelOrigins)
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.pages, MarvelScripts.marvelOrigins)
         }
@@ -264,6 +270,7 @@ class MarvelWebModel {
         if (MarvelScripts.isLoginHost(host)) view.evaluateJavascript(MarvelScripts.login(), null)
         if (host?.endsWith("marvelcomicsapp.com") == true) {
             view.evaluateJavascript(MarvelScripts.hideBars(showBars), null)
+            view.evaluateJavascript(MarvelScripts.panelAir, null)
             view.evaluateJavascript(MarvelScripts.zoom, null)
             view.evaluateJavascript(MarvelScripts.pages, null)
             fallbackSearch?.let { view.evaluateJavascript(MarvelScripts.search(it), null) }
@@ -475,6 +482,10 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     var endedCV by remember { mutableStateOf<Int?>(null) }
     // Cómics por los que ya se preguntó "¿Qué te pareció?" en esta pantalla.
     val askedRating = remember { mutableSetOf<Int>() }
+    // Nuestra pantalla final (tapa la de Marvel, que en el último número de una serie no ofrece cómo seguir).
+    var ending by remember { mutableStateOf<RealEntry?>(null) }
+    var ahead by remember { mutableStateOf<MarvelAhead>(MarvelAhead.Loading) }
+    var openFailed by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(false) }
     var stayRevealed by remember { mutableStateOf(false) }
     var viewerReturns by remember { mutableIntStateOf(0) }
@@ -579,10 +590,13 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
 
     // MARK: Siguiente número
 
-    /** "¿Qué te pareció?" del que terminaste y el nuevo en "Seguir leyendo". */
     /** "¿Qué te pareció?", una sola vez por cómic: si ya apareció en la pantalla final, no vuelve a salir al pasar al siguiente. */
     fun showRating(cv: Int, q: MarvelQuery) {
-        if (!askedRating.add(cv)) return
+        if (!askedRating.add(cv)) {
+            // Ya lo puntuaste (o no) en la pantalla final: ahora se avisa a Metron.
+            if (endedCV == cv) { endedCV = null; AppFiles.scope.launch { MetronSync.markRead(cv) } }
+            return
+        }
         endedCV = null // a Metron se le avisa al cerrar la hoja
         rateTarget = MarvelReading.template(cv, q)
     }
@@ -609,6 +623,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         MarvelLinks.set(marvelID, next.cvID)
         finishPrevious(previousCV, previousQuery)
         MarvelReading.moved(previousCV, next.cvID)
+        ending = null
         cvID = next.cvID
         query = next.query
         readContext = nextContext
@@ -630,6 +645,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         // Se tapa la página mientras se abre (o se busca) el siguiente.
         stayRevealed = false
         revealed = false
+        ending = null
         finishPrevious(previousCV, previousQuery)
         MarvelReading.moved(previousCV, target.cvID)
         cvID = target.cvID
@@ -671,6 +687,43 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     suspend fun rereadFrom(upcoming: MarvelNext.Upcoming) {
         RereadPlan.add(upcoming.skipped)
         upcoming.first?.let { open(it, upcoming.context) }
+    }
+
+    /** El que sigue, para la pantalla final. Si cerrás ahí, te espera en "Seguir leyendo". */
+    fun loadAhead() {
+        ahead = MarvelAhead.Loading
+        val (done, doneQuery, doneContext) = Triple(cvID, query, readContext)
+        // Aparte, para que no se corte al cerrar.
+        AppFiles.scope.launch {
+            val upcoming = MarvelNext.upcoming(done, doneQuery, doneContext)
+            // La tapa exacta (en las listas solo está el nombre).
+            val cover = upcoming?.next?.let { it.query.cover ?: MarvelNext.exact(it.cvID, it.query)?.query?.cover }
+            if (cvID == done) ahead = if (upcoming == null) MarvelAhead.Nothing else MarvelAhead.Found(upcoming, cover)
+            MarvelReading.queueNext(done, doneQuery, doneContext)
+        }
+    }
+
+    /** Terminaste: queda en Leído, se averigua el que sigue y aparece nuestra pantalla final. */
+    fun finish() {
+        MarvelReading.finished(cvID, query)
+        endedCV = cvID
+        askedRating.add(cvID) // "¿Qué te pareció?" ya está en la pantalla final
+        openFailed = false
+        ending = MarvelReading.template(cvID, query)
+        loadAhead()
+    }
+
+    /** Desde la pantalla final: abrir otro cómic (si no se puede, se avisa ahí mismo). */
+    fun openFromEnd(step: MarvelNext.Step?, ctx: ReadContext?) {
+        if (step == null || resolvingNext) return
+        openFailed = false
+        scope.launch { if (!open(step, ctx)) openFailed = true }
+    }
+
+    /** "Volver al cómic": se saca nuestra pantalla y se vuelve a la última página. */
+    fun backToComic() {
+        ending = null
+        if (model.page?.let { it.ended && it.issue == model.currentID } == true) model.previousPage()
     }
 
     /** "No es este" en el aviso del siguiente: se olvida esa unión y vuelve el anterior a "Seguir leyendo". */
@@ -716,15 +769,8 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         val page = model.page ?: return@LaunchedEffect
         if (page.issue != MarvelLinks.id(cvID)) return@LaunchedEffect
         if (page.ended) {
-            // Llegaste al final: queda en Leído aunque no toques el siguiente.
-            MarvelReading.finished(cvID, query)
-            endedCV = cvID
-            // Si cerrás acá, en "Seguir leyendo" te espera el que sigue (aparte, para que no se corte al cerrar).
-            val (done, doneQuery, doneContext) = Triple(cvID, query, readContext)
-            AppFiles.scope.launch { MarvelReading.queueNext(done, doneQuery, doneContext) }
-            // Se ve un momento la pantalla final y sube la hoja (si volvés atrás antes, se corta y no sale).
-            delay(900)
-            showRating(cvID, query)
+            // Llegaste al final: queda en Leído y nuestra pantalla tapa la de Marvel.
+            if (ending?.id != cvID) finish()
         } else MarvelReading.setPage(cvID, page.page, page.total)
     }
     LaunchedEffect(reading) {
@@ -821,8 +867,9 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
             }
             Row(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                // La página del número que está abierto (no la del anterior, mientras cambia).
-                model.page?.takeIf { ReaderPrefs.marvelPages && revealed && it.issue == model.currentID }?.let {
+                // Con los controles a la vista, la página del número abierto (no la del anterior, mientras cambia);
+                // en pantalla completa, la hora y la batería.
+                model.page?.takeIf { ReaderPrefs.marvelPages && revealed && model.showChrome && it.issue == model.currentID }?.let {
                     Text(it.text, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1,
                          modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 3.dp))
                 }
@@ -841,6 +888,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
                 onRotation = { rotationLocked = !rotationLocked },
                 onTheirBars = { showTheirBars = it; Settings.prefs.edit().putBoolean("marvel.showTheirBars", it).apply() },
                 onNextInContext = { lastReadID = null; scope.launch { goToNextInContext() } },
+                onFinish = { finish() },
                 onNotThisOne = { notThisOne() },
                 onForget = { MarvelLinks.set(null, cvID) },
                 onDiagnostics = {
@@ -868,6 +916,17 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
             )
         }
 
+        AnimatedVisibility(revealed && ending != null, enter = fadeIn(), exit = fadeOut()) {
+            // Mientras se va, sigue mostrando el mismo.
+            val shown = remember { ending } ?: return@AnimatedVisibility
+            // Siempre oscura, como el lector.
+            AppTheme(forceDark = true) {
+                MarvelEndPage(shown, ahead, readContext, busy = resolvingNext, failed = openFailed,
+                              onOpen = { step, ctx -> openFromEnd(step, ctx) }, onRetry = { loadAhead() },
+                              onBack = { backToComic() }, onClose = onClose)
+            }
+        }
+
         model.loadError?.let { message ->
             MarvelErrorView(message, onRetry = { model.retry() }, onClose = onClose)
         }
@@ -880,7 +939,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
             }, onClose = onClose, onShowPage = { stayRevealed = true; reveal() })
         }
 
-        if (revealed) {
+        if (revealed && ending == null) {
             Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(14.dp)) {
                 MarvelBanner(
                     nextNotice = nextNotice, auto = model.auto, foundDismissed = foundDismissed, searchText = searchText,
@@ -932,16 +991,6 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
 
     rateTarget?.let { template ->
         val sheet = rememberModalBottomSheetState()
-        // Si todavía estás en ese cómic, acá mismo se avisa si los que siguen ya los leíste.
-        var ahead by remember(template.id) { mutableStateOf<MarvelNext.Upcoming?>(null) }
-        LaunchedEffect(template.id, RereadPlan.keys) {
-            ahead = if (template.id == cvID) MarvelNext.upcoming(cvID, query, readContext) else null
-        }
-        fun leave(then: suspend () -> Unit) {
-            rateTarget = null
-            AppFiles.scope.launch { MetronSync.markRead(template.id) }
-            scope.launch { then() }
-        }
         ModalBottomSheet(onDismissRequest = {
             rateTarget = null
             // Como con tus archivos: se marca como leído en tu colección de Metron, con tus estrellas.
@@ -958,13 +1007,6 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
                     }
                 }
                 RateCard(template)
-                ahead?.takeIf { template.id == cvID }?.let { up ->
-                    if (up.skipped.isNotEmpty()) {
-                        SkipCard(up.skipped, up.next?.query?.title,
-                                 onSkip = { up.next?.let { next -> leave { open(next, up.context) } } },
-                                 onAgain = { leave { rereadFrom(up) } })
-                    } else if (up.next?.cvID in RereadPlan.issues) RereadingNote()
-                }
                 PrimaryButton("Listo") {
                     scope.launch { sheet.hide() }.invokeOnCompletion {
                         rateTarget = null
@@ -976,10 +1018,109 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     }
 }
 
+/** Lo que sigue, para la pantalla final. */
+internal sealed interface MarvelAhead {
+    data object Loading : MarvelAhead
+    data class Found(val upcoming: MarvelNext.Upcoming, val cover: String?) : MarvelAhead
+    data object Nothing : MarvelAhead
+}
+
+/**
+ * Nuestra pantalla final para los cómics de Marvel: tapa la de Marvel, que solo mira la serie (en el último número
+ * dice "You're all caught up!" y no deja seguir). Acá sigue la ruta, la lista, el arco o la serie de donde venías.
+ */
+@Composable
+internal fun MarvelEndPage(
+    template: RealEntry, ahead: MarvelAhead, context: ReadContext?, busy: Boolean, failed: Boolean,
+    onOpen: (MarvelNext.Step?, ReadContext?) -> Unit, onRetry: () -> Unit, onBack: () -> Unit, onClose: () -> Unit,
+) {
+    val reward = remember(template.id) { if (RouteTrip.hadRead(listOf(template.id))) null else GuideProgress.reward(template.id) }
+    // Venías tocando para pasar de página: el primer instante no se puede tocar nada (para no abrir el siguiente sin querer).
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(600); ready = true }
+    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures {} }, contentAlignment = Alignment.TopCenter) {
+        if (Appearance.modern) {
+            // De fondo, la tapa del que terminaste, difuminada.
+            Box(Modifier.fillMaxSize().clipToBounds()) {
+                RemoteCover(template.coverURL, Modifier.align(Alignment.Center).requiredWidth(520.dp).blur(50.dp).alpha(0.4f))
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding()
+                   .padding(horizontal = 20.dp, vertical = 24.dp),
+               verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+                RemoteCover(template.coverURL, Modifier.width(92.dp))
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Terminaste", color = AppColors.accent, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                    Text(template.title, color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+                    Text("Quedó guardado como leído.", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            // Lo que sumaste en tus rutas (releer no suma).
+            reward?.let { (points, routes) ->
+                Text("+$points puntos · Ruta ${routes.joinToString(" y ")}", color = Color(0xFF121419), fontWeight = FontWeight.ExtraBold,
+                     style = MaterialTheme.typography.bodyMedium,
+                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFFD400)).padding(horizontal = 14.dp, vertical = 8.dp))
+            }
+            // Primero, cómo seguir (se ve sin deslizar); después, "¿Qué te pareció?".
+            when (ahead) {
+                is MarvelAhead.Loading -> Row(Modifier.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically,
+                                              horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    Text("Buscando el que sigue…", color = Color.White)
+                }
+                is MarvelAhead.Nothing -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("No encontré otro cómic para seguir${context?.let { " en ${it.name}" } ?: ""}.", color = Color.White.copy(alpha = 0.8f),
+                         textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = onRetry) { Text("Buscar de nuevo", color = AppColors.accent, fontWeight = FontWeight.Bold) }
+                }
+                is MarvelAhead.Found -> {
+                    val up = ahead.upcoming
+                    val next = up.next
+                    if (up.skipped.isNotEmpty()) {
+                        // Los que siguen ya los leíste: se saltean o se vuelven a leer.
+                        SkipCard(up.skipped, next?.query?.title, Modifier.widthIn(max = 420.dp),
+                                 onSkip = { onOpen(next, up.context) },
+                                 onAgain = { if (!busy) { RereadPlan.add(up.skipped); onOpen(up.first, up.context) } })
+                        if (busy) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    } else if (next != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppColors.accent)
+                                .clickable(enabled = !busy) { onOpen(next, up.context) }.padding(12.dp)) {
+                            RemoteCover(ahead.cover, Modifier.width(60.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("Leer el siguiente", color = AppColors.onAccent, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                                Text(next.query.title, color = AppColors.onAccent, fontWeight = FontWeight.SemiBold, maxLines = 4,
+                                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                up.context?.let {
+                                    Text(it.label, color = AppColors.onAccent.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                         style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            if (busy) CircularProgressIndicator(color = AppColors.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                            else Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = AppColors.onAccent)
+                        }
+                        if (next.cvID in RereadPlan.issues) RereadingNote(Color.White.copy(alpha = 0.8f))
+                    }
+                }
+            }
+            if (failed) {
+                Text("No se pudo abrir el siguiente. Fijate si hay internet y probá de nuevo.", color = Color.White.copy(alpha = 0.8f),
+                     textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+            }
+            RateCard(template, Modifier.widthIn(max = 420.dp))
+            SecondaryButton("Volver al cómic", modifier = Modifier.widthIn(max = 420.dp), onClick = onBack)
+            TextButton(onClick = onClose) { Text("Cerrar", color = Color.White, fontWeight = FontWeight.Bold) }
+        }
+        if (!ready) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} })
+    }
+}
+
 @Composable
 private fun MarvelTopBar(
     model: MarvelWebModel, reading: Boolean, rotationLocked: Boolean, showTheirBars: Boolean, readContext: ReadContext?, saved: Boolean,
-    onClose: () -> Unit, onRotation: () -> Unit, onTheirBars: (Boolean) -> Unit, onNextInContext: () -> Unit,
+    onClose: () -> Unit, onRotation: () -> Unit, onTheirBars: (Boolean) -> Unit, onNextInContext: () -> Unit, onFinish: () -> Unit,
     onNotThisOne: () -> Unit, onForget: () -> Unit, onDiagnostics: () -> Unit, onSignOut: () -> Unit,
     marksCount: Int, onBookmark: () -> Unit, onMarks: () -> Unit, title: String,
 ) {
@@ -1034,6 +1175,8 @@ private fun MarvelTopBar(
                     item("Hora y batería", ReaderPrefs.clock) { ReaderPrefs.changeClock(!ReaderPrefs.clock) }
                     if (ReaderPrefs.brightnessOn) item("Volver al brillo del teléfono") { ReaderPrefs.setBrightness(false) }
                     item("Barras de Marvel", showTheirBars) { onTheirBars(!showTheirBars) }
+                    // Por si la app no se da cuenta sola de que llegaste al final.
+                    item("Ya lo terminé", action = onFinish)
                     if (readContext != null && readContext.kind != ReadContext.Kind.SERIES) {
                         // Terminar este y pasar al siguiente de la ruta, lista o arco (sin esperar el final de Marvel).
                         item("Siguiente en ${readContext.name}", action = onNextInContext)

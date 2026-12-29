@@ -53,8 +53,8 @@ object AppColors {
 }
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
-    val dark = when (Settings.colorMode) {
+fun AppTheme(forceDark: Boolean = false, content: @Composable () -> Unit) {
+    val dark = forceDark || when (Settings.colorMode) {
         ColorMode.AUTO -> isSystemInDarkTheme()
         ColorMode.LIGHT -> false
         ColorMode.DARK -> true

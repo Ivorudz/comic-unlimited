@@ -220,6 +220,7 @@ object MarvelReading {
 
     /** Terminaste el cómic ("Ya lo terminé" o al pasar al siguiente en el lector de Marvel). */
     fun finished(cvID: Int, query: MarvelQuery) {
+        passed.remove(cvID)
         RealLibrary.startedOrFinished(template(cvID, query), finished = true)
         // Cuenta como leído en las rutas (avanza "Seguí por acá", medallas y puntos).
         GuideProgress.markRead(cvID)
@@ -233,7 +234,6 @@ object MarvelReading {
     /** Terminaste un cómic y no abriste otro: el que sigue queda esperando en "Seguir leyendo". */
     suspend fun queueNext(after: Int, query: MarvelQuery, context: ReadContext?) {
         load()
-        passed.remove(after)
         val upcoming = MarvelNext.upcoming(after, query, context) ?: return
         val ctx = upcoming.context
         val next = upcoming.next?.let { MarvelNext.exact(it.cvID, it.query) } ?: return
@@ -594,6 +594,9 @@ object MarvelScripts {
     }
 
     val diagnostics get() = asset("marvel-diagnostics.js")
+
+    /** Un poco de aire alrededor de cada viñeta en Smart Panel (el mismo texto que `MarvelScripts.panelAir` de iOS). */
+    val panelAir get() = asset("marvel-panel-air.js")
 
     /** Zoom con dos dedos en el lector de Marvel, también viñeta por viñeta (el mismo texto que `MarvelScripts.zoom` de iOS). */
     val zoom get() = asset("marvel-zoom.js")

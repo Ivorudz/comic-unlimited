@@ -200,6 +200,7 @@ final class MarvelReading {
 
     /// Terminaste el cómic (también al pasar al siguiente en el lector de Marvel).
     func finished(cvID: Int, query: MarvelQuery) {
+        passed.remove(cvID)
         RealLibrary.shared.startedOrFinished(template(cvID: cvID, query: query), finished: true)
         // Cuenta como leído en las rutas (avanza "Seguí por acá", medallas y puntos).
         GuideProgress.shared.markRead(cvID)
@@ -212,7 +213,6 @@ final class MarvelReading {
 
     /// Terminaste un cómic y no abriste otro: el que sigue queda esperando en "Seguir leyendo".
     func queueNext(after cvID: Int, query: MarvelQuery, context: ReadContext?) async {
-        passed.remove(cvID)
         guard let upcoming = await MarvelNext.upcoming(after: cvID, query: query, context: context),
               let step = upcoming.next,
               let next = await MarvelNext.exact(cvID: step.cvID, fallback: step.query),
@@ -699,6 +699,13 @@ struct MarvelWebScreen: View {
         let template: RealLibrary.Entry
     }
 
+    /// Nuestra pantalla final (tapa la de Marvel, que en el último número de una serie no ofrece cómo seguir).
+    @State private var ending: RateTarget?
+    /// El que sigue al que terminaste, para la pantalla final.
+    @State private var ahead: MarvelAhead = .loading
+    /// No se pudo abrir el siguiente.
+    @State private var openFailed = false
+
     struct NextNotice: Equatable {
         let title: String
         let previousCV: Int
@@ -751,18 +758,61 @@ struct MarvelWebScreen: View {
     /// La página del número que está abierto (no la del anterior, mientras cambia).
     private var currentPage: MarvelPage? { model.page.flatMap { $0.issue == model.currentID ? $0 : nil } }
 
-    /// "¿Qué te pareció?" al llegar a la pantalla final (se ve un momento y sube la hoja; al cerrarla sigue el botón del siguiente).
-    private func askRating(_ cv: Int, _ query: MarvelQuery) {
+    /// Terminaste: queda en Leído, se averigua el que sigue y aparece nuestra pantalla final.
+    private func finish() {
+        MarvelReading.shared.finished(cvID: cvID, query: query)
+        endedCV = cvID
+        askedRating.insert(cvID) // "¿Qué te pareció?" ya está en la pantalla final
+        openFailed = false
+        let target = RateTarget(id: cvID, template: MarvelReading.shared.template(cvID: cvID, query: query))
+        withAnimation(.easeOut(duration: 0.25)) { ending = target }
+        loadAhead()
+    }
+
+    /// El que sigue, para la pantalla final. Si cerrás ahí, te espera en "Seguir leyendo".
+    private func loadAhead() {
+        ahead = .loading
+        let (done, doneQuery, doneContext) = (cvID, query, context)
         Task {
-            try? await Task.sleep(for: .milliseconds(900))
-            guard cvID == cv, model.page?.ended == true else { return }
-            showRating(cv, query)
+            let upcoming = await MarvelNext.upcoming(after: done, query: doneQuery, context: doneContext)
+            // La tapa exacta (en las listas solo está el nombre).
+            var cover = upcoming?.next?.query.cover
+            if cover == nil, let step = upcoming?.next {
+                cover = await MarvelNext.exact(cvID: step.cvID, fallback: step.query)?.query.cover
+            }
+            if cvID == done {
+                if let upcoming { ahead = .found(upcoming, cover: cover) } else { ahead = .nothing }
+            }
+            await MarvelReading.shared.queueNext(after: done, query: doneQuery, context: doneContext)
         }
+    }
+
+    /// Desde la pantalla final: abrir otro cómic (si no se puede, se avisa ahí mismo).
+    private func openFromEnd(_ step: MarvelNext.Step?, context: ReadContext?) {
+        guard let step, !resolvingNext else { return }
+        openFailed = false
+        Task {
+            let opened = await open(step, context: context)
+            if !opened { openFailed = true }
+        }
+    }
+
+    /// "Volver al cómic": se saca nuestra pantalla y se vuelve a la última página.
+    private func backToComic() {
+        withAnimation(.easeOut(duration: 0.25)) { ending = nil }
+        if currentPage?.ended == true { model.previousPage() }
     }
 
     /// Una sola vez por cómic: si ya apareció en la pantalla final, no vuelve a salir al pasar al siguiente.
     private func showRating(_ cv: Int, _ query: MarvelQuery) {
-        guard !askedRating.contains(cv) else { return }
+        guard !askedRating.contains(cv) else {
+            // Ya lo puntuaste (o no) en la pantalla final: ahora se avisa a Metron.
+            if endedCV == cv {
+                endedCV = nil
+                Task { await MetronSync.markRead(cvID: cv) }
+            }
+            return
+        }
         askedRating.insert(cv)
         endedCV = nil // a Metron se le avisa al cerrar la hoja
         rateTarget = RateTarget(id: cv, template: MarvelReading.shared.template(cvID: cv, query: query))
@@ -772,16 +822,26 @@ struct MarvelWebScreen: View {
     private func savePage() {
         guard let page = model.page, page.issue == links.id(forCV: cvID) else { return }
         if page.ended {
-            // Llegaste al final: queda en Leído aunque no toques el siguiente.
-            MarvelReading.shared.finished(cvID: cvID, query: query)
-            endedCV = cvID
-            askRating(cvID, query)
-            // Si cerrás acá, en "Seguir leyendo" te espera el que sigue.
-            let (done, doneQuery, doneContext) = (cvID, query, context)
-            Task { await MarvelReading.shared.queueNext(after: done, query: doneQuery, context: doneContext) }
+            // Llegaste al final: queda en Leído y nuestra pantalla tapa la de Marvel.
+            if ending?.id != cvID { finish() }
             return
         }
         MarvelReading.shared.setPage(cvID: cvID, page: page.page, total: page.total)
+    }
+
+    /// Nuestra pantalla final, encima de la de Marvel.
+    @ViewBuilder
+    private var endLayer: some View {
+        if revealed, let ending {
+            MarvelEndView(template: ending.template, ahead: ahead, context: context,
+                          busy: resolvingNext, failed: openFailed,
+                          onOpen: { step, context in openFromEnd(step, context: context) },
+                          onRetry: { loadAhead() },
+                          onBack: { backToComic() },
+                          onClose: { dismiss() })
+                .id(ending.id)
+                .transition(.opacity)
+        }
     }
 
     /// La página, nuestros controles y la pantalla de espera (separado para que el compilador no tarde de más).
@@ -794,7 +854,8 @@ struct MarvelWebScreen: View {
 
             if reading {
                 if night { nightFilter }
-                MarvelReaderFooter(page: showPages && revealed ? currentPage : nil, clock: showClock && !model.showChrome)
+                // Con los controles a la vista, la página; en pantalla completa, la hora y la batería.
+                MarvelReaderFooter(page: showPages && revealed && model.showChrome ? currentPage : nil, clock: showClock && !model.showChrome)
                 if adjustingBrightness {
                     BrightnessIndicator(value: brightness)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -815,6 +876,8 @@ struct MarvelWebScreen: View {
                     .zIndex(2)
             }
 
+            endLayer.zIndex(1)
+
             if !revealed {
                 MarvelLoadingCover(query: query, status: coverStatus,
                                    onClose: { dismiss() },
@@ -826,7 +889,7 @@ struct MarvelWebScreen: View {
         .background(Color.black.ignoresSafeArea())
         // Brillo como en nuestro lector: deslizar arriba o abajo en el rincón de abajo a la izquierda.
         .background {
-            if reading {
+            if reading && ending == nil {
                 BrightnessCornerGesture(
                     onBegan: {
                         brightnessStart = brightnessOn ? brightness : Double(UIScreen.main.brightness)
@@ -922,18 +985,8 @@ struct MarvelWebScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { ReaderBrightness.apply(brightnessOn, brightness) } else { ReaderBrightness.restore() }
         }
-        .overlay(alignment: .bottom) { if revealed { banner.padding(14) } }
-        .sheet(item: $rateTarget) { target in
-            // Si todavía estás en ese cómic, ahí mismo se avisa si los que siguen ya los leíste.
-            MarvelRateSheet(template: target.template) {
-                guard target.id == cvID else { return nil }
-                return await MarvelNext.upcoming(after: cvID, query: query, context: context)
-            } onSkip: { upcoming in
-                Task { await skip(upcoming) }
-            } onAgain: { upcoming in
-                Task { await reread(upcoming) }
-            }
-        }
+        .overlay(alignment: .bottom) { if revealed && ending == nil { banner.padding(14) } }
+        .sheet(item: $rateTarget) { target in MarvelRateSheet(template: target.template) }
         .alert(SkipText.title(skipAsk?.skipped.count ?? 1),
                isPresented: Binding(get: { skipAsk != nil }, set: { if !$0 { skipAsk = nil } }),
                presenting: skipAsk) { upcoming in
@@ -1069,6 +1122,7 @@ struct MarvelWebScreen: View {
         // Como al terminar tus archivos: estrellas, manitos y comentario del que terminaste.
         showRating(previousCV, previousQuery)
         MarvelReading.shared.moved(from: previousCV, to: next.cvID)
+        ending = nil
         cvID = next.cvID
         query = next.query
         context = nextContext
@@ -1128,7 +1182,10 @@ struct MarvelWebScreen: View {
         guard let target, cvID == previousCV else { return false }
         // Se tapa la página mientras se abre (o se busca) el siguiente.
         stayRevealed = false
-        withAnimation(.easeOut(duration: 0.25)) { revealed = false }
+        withAnimation(.easeOut(duration: 0.25)) {
+            revealed = false
+            ending = nil
+        }
         MarvelReading.shared.finished(cvID: previousCV, query: previousQuery)
         showRating(previousCV, previousQuery)
         MarvelReading.shared.moved(from: previousCV, to: target.cvID)
@@ -1269,6 +1326,8 @@ struct MarvelWebScreen: View {
                 Button { brightnessOn = false } label: { Label("Volver al brillo del iPhone", systemImage: "sun.max") }
             }
             Toggle(isOn: $showTheirBars) { Label("Barras de Marvel", systemImage: "rectangle.topthird.inset.filled") }
+            // Por si la app no se da cuenta sola de que llegaste al final.
+            Button { finish() } label: { Label("Ya lo terminé", systemImage: "checkmark.circle") }
             if let context, context.kind != .series {
                 // Terminar este y pasar al siguiente de la ruta, lista o arco (sin esperar el final de Marvel).
                 Button {
@@ -1341,7 +1400,7 @@ struct MarvelWebScreen: View {
         if let notice = nextNotice {
             HStack(spacing: 10) {
                 Image(systemName: "arrow.forward.circle.fill").foregroundStyle(Theme.magenta)
-                Text(notice.marvelID == nil
+                Text(notice.marvelID == nil && notice.previousContext != nil
                      ? "Siguiente en \(notice.previousContext?.name ?? "tu orden"): \(notice.title)"
                      : "Seguís con \(notice.title)")
                     .font(.footnote.weight(.semibold))
@@ -1449,15 +1508,199 @@ struct MarvelWebScreen: View {
     }
 }
 
-/// "¿Qué te pareció?" del cómic que terminaste en Marvel Comics (sale al pasar al siguiente).
+/// Lo que sigue, para la pantalla final.
+private enum MarvelAhead {
+    case loading
+    case found(MarvelNext.Upcoming, cover: URL?)
+    case nothing
+}
+
+/// Nuestra pantalla final para los cómics de Marvel: tapa la de Marvel, que solo mira la serie (en el último número
+/// dice "You're all caught up!" y no deja seguir). Acá sigue la ruta, la lista, el arco o la serie de donde venías.
+private struct MarvelEndView: View {
+    let template: RealLibrary.Entry
+    let ahead: MarvelAhead
+    let context: ReadContext?
+    /// Abriendo el siguiente.
+    let busy: Bool
+    let failed: Bool
+    let onOpen: (MarvelNext.Step?, ReadContext?) -> Void
+    let onRetry: () -> Void
+    let onBack: () -> Void
+    let onClose: () -> Void
+    /// Venías tocando para pasar de página: el primer instante no se puede tocar nada (para no abrir el siguiente sin querer).
+    @State private var ready = false
+
+    private var modern: Bool { AppearanceSettings.shared.modern }
+    private var cover: URL? { template.coverURL.flatMap { URL(string: $0) } }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                header
+                points
+                // Primero, cómo seguir (se ve sin deslizar); después, "¿Qué te pareció?".
+                upNext
+                if failed {
+                    Text("No se pudo abrir el siguiente. Fijate si hay internet y probá de nuevo.")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                RateCard(template: template)
+                Button(action: onBack) {
+                    Text("Volver al cómic")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .readerButtonBackground()
+                }
+                Button(action: onClose) {
+                    Text("Cerrar")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .overlay(Capsule().stroke(.white.opacity(0.3)))
+                }
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .frame(maxWidth: 400)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .background {
+            Color.black
+                .overlay {
+                    // Con el estilo moderno, de fondo la tapa del que terminaste, difuminada.
+                    if modern {
+                        RemoteCover(url: cover)
+                            .scaleEffect(1.5)
+                            .blur(radius: 50)
+                            .opacity(0.45)
+                    }
+                }
+                .clipped()
+                .ignoresSafeArea()
+        }
+        .overlay { if !ready { Color.clear.contentShape(Rectangle()).ignoresSafeArea() } }
+        .task {
+            try? await Task.sleep(for: .milliseconds(600))
+            ready = true
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private var header: some View {
+        HStack(spacing: 16) {
+            RemoteCover(url: cover).frame(width: 92)
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Terminaste", systemImage: "checkmark.seal.fill")
+                    .font(.headline)
+                    .foregroundStyle(Theme.magenta)
+                Text(template.title)
+                    .font(.title2.weight(.black).width(Theme.titleWidth))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Quedó guardado como leído.")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Lo que sumaste en tus rutas (releer no suma).
+    @ViewBuilder
+    private var points: some View {
+        if !RouteTrip.shared.hadRead([template.id]), let reward = GuideProgress.shared.reward(for: [template.id]) {
+            Label("+\(reward.points) puntos · Ruta \(reward.routes.joined(separator: " y "))", systemImage: "star.circle.fill")
+                .font(.subheadline.weight(.heavy))
+                .foregroundStyle(Color(hex: 0x121419))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color(hex: 0xFFD400), in: Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private var upNext: some View {
+        switch ahead {
+        case .loading:
+            HStack(spacing: 10) {
+                ProgressView().tint(.white)
+                Text("Buscando el que sigue…").font(.subheadline)
+            }
+            .frame(minHeight: 60)
+        case .nothing:
+            VStack(spacing: 8) {
+                Text("No encontré otro cómic para seguir\(context.map { " en \($0.name)" } ?? "").")
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.8))
+                Button("Buscar de nuevo", action: onRetry)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.magenta)
+                    .frame(minHeight: 44)
+            }
+        case .found(let upcoming, let nextCover):
+            if !upcoming.skipped.isEmpty {
+                // Los que siguen ya los leíste: se saltean o se vuelven a leer.
+                SkipCard(skipped: upcoming.skipped, nextTitle: upcoming.next?.query.title) {
+                    onOpen(upcoming.next, upcoming.context)
+                } onAgain: {
+                    RereadPlan.shared.add(upcoming.skipped)
+                    onOpen(upcoming.first, upcoming.context)
+                }
+                .disabled(busy)
+                if busy { ProgressView().tint(.white) }
+            } else if let next = upcoming.next {
+                nextButton(next, cover: nextCover, context: upcoming.context)
+                if RereadPlan.shared.issues.contains(next.cvID) {
+                    RereadingNote(color: .white.opacity(0.8))
+                }
+            }
+        }
+    }
+
+    private func nextButton(_ next: MarvelNext.Step, cover: URL?, context: ReadContext?) -> some View {
+        Button { onOpen(next, context) } label: {
+            HStack(spacing: 14) {
+                RemoteCover(url: cover).frame(width: 60)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Leer el siguiente")
+                        .font(.headline.weight(.heavy))
+                    Text(next.query.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(4)
+                    if let context {
+                        Text(context.label)
+                            .font(.caption)
+                            .opacity(0.85)
+                            .lineLimit(1)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if busy {
+                    ProgressView().tint(Theme.onAccent)
+                } else {
+                    Image(systemName: "arrow.right.circle.fill").font(.title2)
+                }
+            }
+            .foregroundStyle(Theme.onAccent)
+            .padding(12)
+            .modifier(NextButtonBackground(modern: modern))
+        }
+        .buttonStyle(CardPressStyle())
+        .disabled(busy)
+    }
+}
+
+/// "¿Qué te pareció?" del cómic que terminaste en Marvel Comics (sale al pasar al siguiente sin haber visto la pantalla final).
 /// Al cerrarla, se marca como leído en tu colección de Metron (con tus estrellas), como con tus archivos.
 private struct MarvelRateSheet: View {
     let template: RealLibrary.Entry
-    /// Lo que viene después (nil si ya pasaste a otro cómic).
-    let upcoming: () async -> MarvelNext.Upcoming?
-    let onSkip: (MarvelNext.Upcoming) -> Void
-    let onAgain: (MarvelNext.Upcoming) -> Void
-    @State private var ahead: MarvelNext.Upcoming?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1481,23 +1724,9 @@ private struct MarvelRateSheet: View {
                     .accessibilityElement(children: .combine)
                     RateCard(template: template)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if let ahead {
-                        if !ahead.skipped.isEmpty {
-                            SkipCard(skipped: ahead.skipped, nextTitle: ahead.next?.query.title) {
-                                dismiss()
-                                onSkip(ahead)
-                            } onAgain: {
-                                dismiss()
-                                onAgain(ahead)
-                            }
-                        } else if let next = ahead.next, RereadPlan.shared.issues.contains(next.cvID) {
-                            RereadingNote()
-                        }
-                    }
                 }
                 .padding(18)
             }
-            .task(id: RereadPlan.shared.keys) { ahead = await upcoming() }
             .background(Theme.paper)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1898,6 +2127,8 @@ private struct MarvelWebView: UIViewRepresentable {
             // Sin las barras del lector de Marvel: quedan solo nuestros controles (se pueden volver a mostrar en ⋯).
             WKUserScript(source: MarvelScripts.hideBars(show: UserDefaults.standard.bool(forKey: MarvelWebModel.showTheirBarsKey)),
                          injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient),
+            // Smart Panel sin bordes cortados.
+            WKUserScript(source: MarvelScripts.panelAir, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient),
             // Zoom con los dedos sobre el dibujo (también viñeta por viñeta).
             WKUserScript(source: MarvelScripts.zoom, injectionTime: .atDocumentStart, forMainFrameOnly: true),
             // "Página 5 de 22".
@@ -2124,6 +2355,32 @@ enum MarvelScripts {
             .contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
+    /// Smart Panel de Marvel agranda la viñeta hasta los bordes de la pantalla y tapa lo de afuera, a veces muy justo (se
+    /// cortan letras y dibujos). Se achica el dibujo un 5 % adentro de la misma ventana: asoma lo que quedaba tapado en cada borde.
+    static let panelAir = """
+    (function () {
+      if (window.top !== window || window.__cuAir) return;
+      window.__cuAir = true;
+      // Solo en Smart Panel: ahí Marvel tapa con franjas lo que queda afuera de la viñeta (sin franjas = página entera).
+      var cut = ' > [data-mask]:not([style*="height: 0px"]):not([style*="width: 0px"])';
+      var now = '[data-full-viewport]:has(> [data-testid="masking-overlay"]' + cut + ') [data-testid="image-layer"] ';
+      var before = '[data-testid="crossfade-ghost"]:has(> [data-testid="crossfade-ghost-masking-overlay"]' + cut + ') ';
+      var css = [now + 'img:not([data-testid="page-low-res"])', now + '[data-testid="page-placeholder"]',
+                 before + '[data-testid="crossfade-ghost-image"]'].join(',') +
+        '{translate:2.5dvw 2.5dvh;scale:.95;transition-property:transform,translate,scale}';
+      function apply() {
+        var root = document.head || document.documentElement;
+        if (!root || document.getElementById('cu-panel-air')) return;
+        var s = document.createElement('style');
+        s.id = 'cu-panel-air';
+        s.textContent = css;
+        root.appendChild(s);
+      }
+      apply();
+      setInterval(apply, 1000);
+    })();
+    """
+
     /// Esconde las barras de arriba y de abajo del lector de Marvel (con estilos; la página no cambia).
     /// Se revisa cada segundo por si la página rearma su encabezado.
     static func hideBars(show: Bool) -> String {
@@ -2176,8 +2433,10 @@ enum MarvelScripts {
       // La pantalla final, donde ofrece el siguiente: ahí no se puede avanzar más.
       function atEnd() {
         if (document.querySelector('[data-testid="viewer-bottom-bar"] button[aria-label="Next"]:disabled')) return true;
+        // Lector vertical: recién cuando ya no se ve la última página (o no se puede bajar más).
         var last = document.querySelector('[data-testid="scroll-viewer-end-view"]');
-        return !!last && last.getBoundingClientRect().top < window.innerHeight / 2;
+        var r = last && last.getBoundingClientRect();
+        return !!r && (r.top < window.innerHeight * 0.15 || r.bottom <= window.innerHeight + 8);
       }
       function send(m) {
         try {

@@ -30,7 +30,10 @@ final class RouteTrip {
 
     /// Ya los tenías leídos cuando empezaste: releerlos no suma puntos.
     func hadRead(_ comic: LocalComic) -> Bool {
-        let ids = [comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID)
+        hadRead([comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID))
+    }
+
+    func hadRead(_ ids: [Int]) -> Bool {
         guard let before, !ids.isEmpty else { return false }
         return before.isSuperset(of: ids)
     }

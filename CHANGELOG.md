@@ -5,6 +5,15 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.65.2 y Android 0.19.2 · Pantalla final propia en Marvel
+- **Al terminar un cómic en Marvel Comics aparece una pantalla final de la app**, en lugar de la de Marvel (en el último número de una serie decía "You're all caught up!" y no dejaba seguir). Muestra el cómic que terminaste, los puntos que sumaste en tus rutas y "¿Qué te pareció?" para puntuar y comentar.
+- **Leer el siguiente**: un botón grande con la tapa y el nombre del que sigue en tu ruta, lista, arco o serie, aunque sea de otra serie. Si los que siguen ya los leíste, ahí mismo elegís **Saltear** o **Volver a leerlos**.
+- **Volver al cómic** te deja en la última página, y **Cerrar** sale del lector (el que sigue te espera en "Seguir leyendo").
+- Leyendo Marvel, **el número de página se ve solo con la barra de botones** (un toque en el medio). En pantalla completa quedan la hora y la batería.
+- **Smart Panel ya no corta los bordes**: cada viñeta de Marvel se ve un 5 % más chica, con un poco de aire alrededor (antes Marvel la agrandaba hasta el borde y a veces cortaba letras).
+- ⚙︎ del lector de Marvel → **Ya lo terminé** abre esa pantalla sin llegar al final.
+- Leyendo Marvel en vertical, el cómic queda en Leído recién cuando pasaste toda la última página.
+
 ## 0.65.1 y Android 0.19.1 · Marvel marca Leído al llegar al final
 - **Los cómics de Marvel Comics quedan en Leído al llegar a la pantalla final** (la que ofrece el siguiente), aunque no toques el botón para seguir. Suman puntos y medallas, avanzan en tus rutas y salen de "Seguir leyendo". Abajo dice "Leído ✓".
 - **"¿Qué te pareció?" aparece en ese mismo momento**, para puntuar y comentar sin tener que pasar al siguiente. Sale una sola vez: al cerrarlo queda el botón del siguiente.

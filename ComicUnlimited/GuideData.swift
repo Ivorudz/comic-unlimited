@@ -520,7 +520,10 @@ final class GuideProgress {
 
     /// Para el lector: cuántos puntos da este cómic y en qué rutas.
     func reward(for comic: LocalComic) -> (points: Int, routes: [String])? {
-        let ids = Set([comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID))
+        reward(for: Set([comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID)))
+    }
+
+    func reward(for ids: Set<Int>) -> (points: Int, routes: [String])? {
         guard !ids.isEmpty else { return nil }
         var points = 0
         var names: [String] = []

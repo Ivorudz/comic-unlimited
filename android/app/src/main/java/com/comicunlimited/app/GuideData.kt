@@ -426,8 +426,9 @@ object GuideProgress {
     }
 
     /** Puntos que da un cómic en las rutas (para el final del lector). */
-    fun reward(comic: LocalComic): Pair<Int, List<String>>? {
-        val cv = comic.cvIssueID ?: return null
+    fun reward(comic: LocalComic): Pair<Int, List<String>>? = comic.cvIssueID?.let { reward(it) }
+
+    fun reward(cv: Int): Pair<Int, List<String>>? {
         var points = 0
         val names = ArrayList<String>()
         RouteInfo.all.forEach { info ->
