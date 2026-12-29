@@ -153,6 +153,8 @@ object MarvelReading {
         val lastOpened: Long, val volumeID: Int?, val context: ReadContext?,
         /** En qué página ibas (la primera es 1) y cuántas tiene (desde la 0.19). */
         val page: Int? = null, val total: Int? = null,
+        /** Todavía no lo abriste: es el que sigue después de este (el que terminaste). */
+        val after: Int? = null,
     ) {
         /** "Quedan 17 páginas", como lo elegiste en Personalizar. */
         val progressText get() = if (page != null && total != null) Settings.progressText.text(page, total) else null
@@ -163,7 +165,7 @@ object MarvelReading {
             put("id", id); put("series", series); put("number", number); year?.let { put("year", it) }
             cover?.let { put("cover", it) }; put("lastOpened", lastOpened); volumeID?.let { put("volumeID", it) }
             context?.let { put("context", it.toJson()) }
-            page?.let { put("page", it) }; total?.let { put("total", it) }
+            page?.let { put("page", it) }; total?.let { put("total", it) }; after?.let { put("after", it) }
         }
 
         companion object {
@@ -173,6 +175,7 @@ object MarvelReading {
                 o.optLong("lastOpened"), if (o.has("volumeID")) o.getInt("volumeID") else null,
                 ReadContext.fromJson(o.optJSONObject("context")),
                 o.optInt("page").takeIf { it > 0 }, o.optInt("total").takeIf { it > 0 },
+                if (o.has("after")) o.getInt("after") else null,
             )
         }
     }
@@ -221,6 +224,32 @@ object MarvelReading {
         // Cuenta como leído en las rutas (avanza "Seguí por acá", medallas y puntos).
         GuideProgress.markRead(cvID)
         remove(cvID)
+    }
+
+    /** Los que terminaste y pasaste al siguiente desde el lector (ahí ya se sabe cuál abriste). */
+    private val passed = HashSet<Int>()
+
+    /** Terminaste un cómic y no abriste otro: el que sigue queda esperando en "Seguir leyendo". */
+    suspend fun queueNext(after: Int, query: MarvelQuery, context: ReadContext?) {
+        load()
+        passed.remove(after)
+        val (next, ctx) = MarvelNext.upNext(after, query, context) ?: return
+        if (after in passed) return
+        // Si ya lo habías empezado, solo pasa adelante (con su página).
+        val entry = entries[next.cvID] ?: Entry(next.cvID, next.query.series, next.query.number, next.query.year, next.query.cover,
+                                                0, next.query.volumeID, ctx, after = after)
+        entries[next.cvID] = entry.copy(lastOpened = System.currentTimeMillis(), context = ctx ?: entry.context)
+        save()
+    }
+
+    /** Pasaste a otro cómic desde el lector: el que había quedado esperando ya no hace falta. */
+    fun moved(from: Int, to: Int) {
+        load()
+        passed.add(from)
+        val waiting = entries.values.filter { it.after == from && it.id != to }.map { it.id }
+        if (waiting.isEmpty()) return
+        waiting.forEach { entries.remove(it) }
+        save()
     }
 
     /** Lo terminaste en tus archivos: las entradas de Marvel de esos números salen de "Seguir leyendo". */
@@ -312,7 +341,26 @@ object MarvelNext {
             return Found(known, MarvelQuery(issue.volume?.name ?: query.series, issue.issueNumber ?: "",
                                             MarvelQuery.year(issue.coverDate), issue.image?.medium, issue.volume?.id))
         }
-        // 2. Lo más común: el número que sigue de la misma serie (#9 → #10), según Comic Vine.
+        return nextInSeries(after, query)
+    }
+
+    /**
+     * El que sigue para "Seguir leyendo", sin contar los que ya leíste. En una ruta, lista o arco con orden,
+     * manda ese orden; si no, el número siguiente de la serie.
+     */
+    suspend fun upNext(after: Int, query: MarvelQuery, context: ReadContext?): Pair<Found, ReadContext?>? {
+        val read = GuideProgress.readSet()
+        if (context != null && context.kind != ReadContext.Kind.SERIES) {
+            inContext(after, context, read)?.let { return it to context }
+            // Se terminó la ruta, la lista o el arco: no hay siguiente.
+            if (context.kind != ReadContext.Kind.ARC || ReadingOrderStore.order(context.id) != null) return null
+        }
+        val next = nextInSeries(after, query)?.takeIf { it.cvID !in read } ?: return null
+        return next to context?.takeIf { it.kind == ReadContext.Kind.SERIES }
+    }
+
+    /** Lo más común: el número que sigue de la misma serie (#9 → #10), según Comic Vine. */
+    suspend fun nextInSeries(after: Int, query: MarvelQuery): Found? {
         if (!Settings.hasComicVine) return null
         val number = following(query.number) ?: return null
         val volumeID = query.volumeID
@@ -327,7 +375,7 @@ object MarvelNext {
      * El que sigue en la ruta, la lista o el arco (con orden de lectura guardado) desde donde lo abriste.
      * Para una serie no hay: ahí lo que sigue es el número siguiente (lo que ofrece Marvel).
      */
-    suspend fun inContext(after: Int, context: ReadContext): Found? {
+    suspend fun inContext(after: Int, context: ReadContext, read: Set<Int> = emptySet()): Found? {
         var nextID: Int? = null
         var fallback: MarvelQuery? = null
         when (context.kind) {
@@ -339,7 +387,7 @@ object MarvelNext {
                 // Como "Seguí por acá": se saltea lo que no es del camino elegido.
                 val path = GuideProgress.path(route.id)
                 val parts = GuideProgress.parts(route.id)
-                val item = route.items.drop(position + 1).firstOrNull { GuideRoutesStore.follows(it, path, parts) } ?: return null
+                val item = route.items.drop(position + 1).firstOrNull { it.cvID !in read && GuideRoutesStore.follows(it, path, parts) } ?: return null
                 nextID = item.cvID
                 fallback = MarvelQuery(route.series.getOrNull(item.series)?.name ?: "", item.number, null, GuideCovers.url(item.cvID))
             }
@@ -347,7 +395,7 @@ object MarvelNext {
                 val items = CustomListStore.list(context.id)?.items ?: return null
                 val position = items.indexOfLast { it.cvID == after }
                 if (position < 0) return null
-                val item = items.drop(position + 1).firstOrNull { it.cvID != null } ?: return null
+                val item = items.drop(position + 1).firstOrNull { it.cvID != null && it.cvID !in read } ?: return null
                 nextID = item.cvID
                 fallback = MarvelQuery(item.series ?: item.title, item.number ?: "", null, item.cover)
             }
@@ -355,7 +403,7 @@ object MarvelNext {
                 val items = ReadingOrderStore.order(context.id)?.items ?: return null
                 val position = items.indexOfLast { it.cvID == after }
                 if (position < 0) return null
-                val item = items.drop(position + 1).firstOrNull { it.cvID != null } ?: return null
+                val item = items.drop(position + 1).firstOrNull { it.cvID != null && it.cvID !in read } ?: return null
                 nextID = item.cvID
                 fallback = MarvelQuery(item.series, item.number ?: "", MarvelQuery.year(item.coverDate))
             }

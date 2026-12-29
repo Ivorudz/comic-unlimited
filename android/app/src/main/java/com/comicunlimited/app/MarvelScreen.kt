@@ -603,6 +603,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         if (next == null) { strayID = marvelID; return }
         MarvelLinks.set(marvelID, next.cvID)
         finishPrevious(previousCV, previousQuery)
+        MarvelReading.moved(previousCV, next.cvID)
         cvID = next.cvID
         query = next.query
         readContext = nextContext
@@ -627,6 +628,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         stayRevealed = false
         revealed = false
         finishPrevious(previousCV, previousQuery)
+        MarvelReading.moved(previousCV, target.cvID)
         cvID = target.cvID
         query = target.query
         strayID = null
@@ -692,6 +694,9 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
             // Llegaste al final: queda en Leído aunque no toques el siguiente.
             MarvelReading.finished(cvID, query)
             endedCV = cvID
+            // Si cerrás acá, en "Seguir leyendo" te espera el que sigue (aparte, para que no se corte al cerrar).
+            val (done, doneQuery, doneContext) = Triple(cvID, query, readContext)
+            AppFiles.scope.launch { MarvelReading.queueNext(done, doneQuery, doneContext) }
             // Se ve un momento la pantalla final y sube la hoja (si volvés atrás antes, se corta y no sale).
             delay(900)
             showRating(cvID, query)
@@ -1130,7 +1135,7 @@ fun MarvelContinueCard(entry: MarvelReading.Entry) {
             Text(query.title, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                  maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             entry.context?.let { ContinueContextLabel(it) }
-            entry.progressText?.let {
+            (if (entry.after != null) "Sigue este" else entry.progressText)?.let {
                 Text(it, color = AppColors.ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
             Text("En Marvel Comics", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -1143,6 +1148,7 @@ fun MarvelContinueCard(entry: MarvelReading.Entry) {
                 menu = false
                 MarvelReading.finished(entry.id, query)
                 hideLocalCopies()
+                AppFiles.scope.launch { MarvelReading.queueNext(entry.id, query, entry.context) }
             })
             DropdownMenuItem(text = { Text("Quitar de Seguir leyendo") }, onClick = {
                 menu = false

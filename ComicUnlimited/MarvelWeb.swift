@@ -135,6 +135,8 @@ final class MarvelReading {
         /// En qué página ibas (la primera es 1) y cuántas tiene (desde la 0.65).
         var page: Int?
         var total: Int?
+        /// Todavía no lo abriste: es el que sigue después de este (el que terminaste).
+        var after: Int?
 
         /// "Quedan 17 páginas", como lo elegiste en Personalizar.
         @MainActor
@@ -202,6 +204,34 @@ final class MarvelReading {
         // Cuenta como leído en las rutas (avanza "Seguí por acá", medallas y puntos).
         GuideProgress.shared.markRead(cvID)
         remove(cvID)
+    }
+
+    /// Los que terminaste y pasaste al siguiente desde el lector (ahí ya se sabe cuál abriste).
+    private var passed: Set<Int> = []
+
+    /// Terminaste un cómic y no abriste otro: el que sigue queda esperando en "Seguir leyendo".
+    func queueNext(after cvID: Int, query: MarvelQuery, context: ReadContext?) async {
+        passed.remove(cvID)
+        guard let next = await MarvelNext.upNext(after: cvID, query: query, context: context),
+              !passed.contains(cvID) else { return }
+        // Si ya lo habías empezado, solo pasa adelante (con su página).
+        var entry = entries[next.found.cvID]
+            ?? Entry(id: next.found.cvID, series: next.found.query.series, number: next.found.query.number,
+                     year: next.found.query.year, cover: next.found.query.cover?.absoluteString, lastOpened: 0,
+                     volumeID: next.found.query.volumeID, context: next.context, after: cvID)
+        entry.lastOpened = Date().timeIntervalSince1970
+        if let context = next.context { entry.context = context }
+        entries[entry.id] = entry
+        save()
+    }
+
+    /// Pasaste a otro cómic desde el lector: el que había quedado esperando ya no hace falta.
+    func moved(from cvID: Int, to next: Int) {
+        passed.insert(cvID)
+        let waiting = entries.values.filter { $0.after == cvID && $0.id != next }.map(\.id)
+        guard !waiting.isEmpty else { return }
+        waiting.forEach { entries[$0] = nil }
+        save()
     }
 
     /// Lo terminaste en tus archivos: las entradas de Marvel de esos números salen de "Seguir leyendo".
@@ -339,7 +369,27 @@ enum MarvelNext {
                                                          year: year(issue.coverDate), cover: issue.image?.medium,
                                                          volumeID: issue.volume?.id))
         }
-        // 2. Lo más común: el número que sigue de la misma serie (#9 → #10), según Comic Vine.
+        return await nextInSeries(after: cvID, query: query)
+    }
+
+    /// El que sigue para "Seguir leyendo", sin contar los que ya leíste. En una ruta, lista o arco con orden,
+    /// manda ese orden; si no, el número siguiente de la serie.
+    @MainActor
+    static func upNext(after cvID: Int, query: MarvelQuery, context: ReadContext?) async -> (found: Found, context: ReadContext?)? {
+        let read = GuideProgress.shared.readSet()
+        if let context, context.kind != .series {
+            if let next = await inContext(after: cvID, context: context, skipping: read) { return (next, context) }
+            // Se terminó la ruta, la lista o el arco: no hay siguiente.
+            guard context.kind == .arc, ReadingOrderStore.shared.orders[context.id] == nil else { return nil }
+        }
+        guard let next = await nextInSeries(after: cvID, query: query), !read.contains(next.cvID) else { return nil }
+        return (next, context?.kind == .series ? context : nil)
+    }
+
+    /// Lo más común: el número que sigue de la misma serie (#9 → #10), según Comic Vine.
+    @MainActor
+    static func nextInSeries(after cvID: Int, query: MarvelQuery) async -> Found? {
+        let client = ComicVineKey.client
         guard !ComicVineKey.current.isEmpty, let number = following(query.number) else { return nil }
         var volumeID = query.volumeID
         if volumeID == nil {
@@ -356,7 +406,7 @@ enum MarvelNext {
     /// El que sigue en la ruta, la lista o el arco (con orden de lectura guardado) desde donde lo abriste.
     /// Para una serie no hay: ahí lo que sigue es el número siguiente (lo que ofrece Marvel).
     @MainActor
-    static func inContext(after cvID: Int, context: ReadContext) async -> Found? {
+    static func inContext(after cvID: Int, context: ReadContext, skipping read: Set<Int> = []) async -> Found? {
         var nextID: Int?
         var fallback: MarvelQuery?
         switch context.kind {
@@ -369,7 +419,7 @@ enum MarvelNext {
             // Como "Seguí por acá": se saltea lo que no es del camino elegido.
             let path = GuideProgress.shared.path(route.id)
             let parts = GuideProgress.shared.parts(route.id)
-            if let item = route.items[(position + 1)...].first(where: { GuideRoutesStore.follows($0, path: path, parts: parts) }) {
+            if let item = route.items[(position + 1)...].first(where: { !read.contains($0.cvID) && GuideRoutesStore.follows($0, path: path, parts: parts) }) {
                 nextID = item.cvID
                 let name = item.series >= 0 && item.series < route.series.count ? route.series[item.series].name : ""
                 fallback = MarvelQuery(series: name, number: item.number, year: nil, cover: GuideCovers.shared.url(item.cvID))
@@ -377,13 +427,13 @@ enum MarvelNext {
         case .list:
             guard let items = CustomListStore.shared.list(context.id)?.items,
                   let position = items.lastIndex(where: { $0.cvID == cvID }),
-                  let item = items[(position + 1)...].first(where: { $0.cvID != nil }) else { return nil }
+                  let item = items[(position + 1)...].first(where: { $0.cvID.map { !read.contains($0) } ?? false }) else { return nil }
             nextID = item.cvID
             fallback = MarvelQuery(series: item.series ?? item.title, number: item.number ?? "", year: nil)
         case .arc:
             guard let items = ReadingOrderStore.shared.orders[context.id]?.items,
                   let position = items.lastIndex(where: { $0.cvID == cvID }),
-                  let item = items[(position + 1)...].first(where: { $0.cvID != nil }) else { return nil }
+                  let item = items[(position + 1)...].first(where: { $0.cvID.map { !read.contains($0) } ?? false }) else { return nil }
             nextID = item.cvID
             fallback = MarvelQuery(series: item.series, number: item.number ?? "",
                                    year: item.coverDate.flatMap { Int($0.prefix(4)) })
@@ -659,6 +709,9 @@ struct MarvelWebScreen: View {
             MarvelReading.shared.finished(cvID: cvID, query: query)
             endedCV = cvID
             askRating(cvID, query)
+            // Si cerrás acá, en "Seguir leyendo" te espera el que sigue.
+            let (done, doneQuery, doneContext) = (cvID, query, context)
+            Task { await MarvelReading.shared.queueNext(after: done, query: doneQuery, context: doneContext) }
             return
         }
         MarvelReading.shared.setPage(cvID: cvID, page: page.page, total: page.total)
@@ -930,6 +983,7 @@ struct MarvelWebScreen: View {
         MarvelReading.shared.finished(cvID: previousCV, query: previousQuery)
         // Como al terminar tus archivos: estrellas, manitos y comentario del que terminaste.
         showRating(previousCV, previousQuery)
+        MarvelReading.shared.moved(from: previousCV, to: next.cvID)
         cvID = next.cvID
         query = next.query
         context = nextContext
@@ -960,6 +1014,7 @@ struct MarvelWebScreen: View {
         withAnimation(.easeOut(duration: 0.25)) { revealed = false }
         MarvelReading.shared.finished(cvID: previousCV, query: previousQuery)
         showRating(previousCV, previousQuery)
+        MarvelReading.shared.moved(from: previousCV, to: target.cvID)
         cvID = target.cvID
         query = target.query
         strayID = nil

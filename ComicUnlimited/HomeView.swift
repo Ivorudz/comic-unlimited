@@ -228,6 +228,7 @@ struct HomeView: View {
                                 Button {
                                     MarvelReading.shared.finished(entry)
                                     hideLocalCopies(of: entry.id)
+                                    Task { await MarvelReading.shared.queueNext(after: entry.id, query: entry.query, context: entry.context) }
                                 } label: {
                                     Label("Ya lo terminé", systemImage: "checkmark.circle")
                                 }
@@ -463,7 +464,7 @@ private struct MarvelContinueCard: View {
                 if let context = entry.context {
                     ContinueContextLabel(context: context, modern: modern)
                 }
-                if let progress = entry.progressText {
+                if let progress = entry.after != nil ? "Sigue este" : entry.progressText {
                     Text(progress)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(modern ? Color.white : Theme.ink)
