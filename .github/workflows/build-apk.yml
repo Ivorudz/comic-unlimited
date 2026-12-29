@@ -89,6 +89,7 @@ jobs:
       # Si el mismo cambio también arma la versión del iPhone, el .apk se suma a esa
       # Release (las dos juntas). Si el iPhone todavía se está compilando, espera (hasta 40 min).
       - name: Sumar el .apk a la Release del iPhone del mismo cambio
+        continue-on-error: true # si esto falla, igual se actualiza el link fijo
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -108,7 +109,12 @@ jobs:
             IOS_TAG=$(find_ios)
           done
           if [ -z "$IOS_TAG" ]; then echo "Este cambio no armó versión del iPhone (o todavía no terminó: entonces la suma el iPhone)."; exit 0; fi
-          gh release upload "$IOS_TAG" ComicUnlimited.apk --repo "$REPO" --clobber
+          # Los dos (este y el del iPhone) pueden sumarlo en el mismo segundo y chocar: se prueba de nuevo.
+          for i in 1 2 3 4 5; do
+            gh release upload "$IOS_TAG" ComicUnlimited.apk --repo "$REPO" --clobber && break
+            [ "$i" = 5 ] && exit 1
+            sleep 15
+          done
           VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
           IOS_NAME=$(gh api "repos/$REPO/releases/tags/$IOS_TAG" --jq .name)
           IV=$(echo "$IOS_NAME" | sed -n 's/^Cómic Unlimited \([0-9.]*\).*/\1/p')
