@@ -468,6 +468,8 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     var rateTarget by remember { mutableStateOf<RealEntry?>(null) }
     // Lo terminaste al llegar a la pantalla final y todavía no se avisó a Metron (se avisa al calificarlo o al cerrar).
     var endedCV by remember { mutableStateOf<Int?>(null) }
+    // Cómics por los que ya se preguntó "¿Qué te pareció?" en esta pantalla.
+    val askedRating = remember { mutableSetOf<Int>() }
     var revealed by remember { mutableStateOf(false) }
     var stayRevealed by remember { mutableStateOf(false) }
     var viewerReturns by remember { mutableIntStateOf(0) }
@@ -573,10 +575,16 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     // MARK: Siguiente número
 
     /** "¿Qué te pareció?" del que terminaste y el nuevo en "Seguir leyendo". */
+    /** "¿Qué te pareció?", una sola vez por cómic: si ya apareció en la pantalla final, no vuelve a salir al pasar al siguiente. */
+    fun showRating(cv: Int, q: MarvelQuery) {
+        if (!askedRating.add(cv)) return
+        endedCV = null // a Metron se le avisa al cerrar la hoja
+        rateTarget = MarvelReading.template(cv, q)
+    }
+
     fun finishPrevious(previousCV: Int, previousQuery: MarvelQuery) {
         MarvelReading.finished(previousCV, previousQuery)
-        endedCV = null // a Metron se le avisa al cerrar "¿Qué te pareció?"
-        rateTarget = MarvelReading.template(previousCV, previousQuery)
+        showRating(previousCV, previousQuery)
     }
 
     /** Pasaste a otro número en el lector de Marvel: si es el siguiente, el que terminaste pasa a "Leído". */
@@ -684,6 +692,9 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
             // Llegaste al final: queda en Leído aunque no toques el siguiente.
             MarvelReading.finished(cvID, query)
             endedCV = cvID
+            // Se ve un momento la pantalla final y sube la hoja (si volvés atrás antes, se corta y no sale).
+            delay(900)
+            showRating(cvID, query)
         } else MarvelReading.setPage(cvID, page.page, page.total)
     }
     LaunchedEffect(reading) {

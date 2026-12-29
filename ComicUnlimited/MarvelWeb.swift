@@ -563,6 +563,8 @@ struct MarvelWebScreen: View {
     @State private var rateTarget: RateTarget?
     /// Lo terminaste al llegar a la pantalla final y todavía no se avisó a Metron (se avisa al calificarlo o al cerrar).
     @State private var endedCV: Int?
+    /// Cómics por los que ya se preguntó "¿Qué te pareció?" en esta pantalla.
+    @State private var askedRating: Set<Int> = []
 
     /// Página de Marvel que acabás de guardar con el marcador (para escribirle una nota).
     @State private var markEditing: MarkEditing?
@@ -632,6 +634,23 @@ struct MarvelWebScreen: View {
     /// La página del número que está abierto (no la del anterior, mientras cambia).
     private var currentPage: MarvelPage? { model.page.flatMap { $0.issue == model.currentID ? $0 : nil } }
 
+    /// "¿Qué te pareció?" al llegar a la pantalla final (se ve un momento y sube la hoja; al cerrarla sigue el botón del siguiente).
+    private func askRating(_ cv: Int, _ query: MarvelQuery) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard cvID == cv, model.page?.ended == true else { return }
+            showRating(cv, query)
+        }
+    }
+
+    /// Una sola vez por cómic: si ya apareció en la pantalla final, no vuelve a salir al pasar al siguiente.
+    private func showRating(_ cv: Int, _ query: MarvelQuery) {
+        guard !askedRating.contains(cv) else { return }
+        askedRating.insert(cv)
+        endedCV = nil // a Metron se le avisa al cerrar la hoja
+        rateTarget = RateTarget(id: cv, template: MarvelReading.shared.template(cvID: cv, query: query))
+    }
+
     /// "Seguir leyendo" muestra cuánto te falta también en los de Marvel.
     private func savePage() {
         guard let page = model.page, page.issue == links.id(forCV: cvID) else { return }
@@ -639,6 +658,7 @@ struct MarvelWebScreen: View {
             // Llegaste al final: queda en Leído aunque no toques el siguiente.
             MarvelReading.shared.finished(cvID: cvID, query: query)
             endedCV = cvID
+            askRating(cvID, query)
             return
         }
         MarvelReading.shared.setPage(cvID: cvID, page: page.page, total: page.total)
@@ -833,8 +853,6 @@ struct MarvelWebScreen: View {
             // Lo terminaste y cerraste sin pasar al siguiente: también queda leído en tu colección de Metron.
             if let endedCV { Task { await MetronSync.markRead(cvID: endedCV) } }
         }
-        // Al pasar al siguiente, a Metron se le avisa al cerrar "¿Qué te pareció?".
-        .onChange(of: rateTarget?.id) { _, id in if id != nil { endedCV = nil } }
         .alert("Diagnóstico copiado", isPresented: $diagnosticsCopied) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -911,8 +929,7 @@ struct MarvelWebScreen: View {
         links.set(marvelID, forCV: next.cvID)
         MarvelReading.shared.finished(cvID: previousCV, query: previousQuery)
         // Como al terminar tus archivos: estrellas, manitos y comentario del que terminaste.
-        rateTarget = RateTarget(id: previousCV,
-                                template: MarvelReading.shared.template(cvID: previousCV, query: previousQuery))
+        showRating(previousCV, previousQuery)
         cvID = next.cvID
         query = next.query
         context = nextContext
@@ -942,8 +959,7 @@ struct MarvelWebScreen: View {
         stayRevealed = false
         withAnimation(.easeOut(duration: 0.25)) { revealed = false }
         MarvelReading.shared.finished(cvID: previousCV, query: previousQuery)
-        rateTarget = RateTarget(id: previousCV,
-                                template: MarvelReading.shared.template(cvID: previousCV, query: previousQuery))
+        showRating(previousCV, previousQuery)
         cvID = target.cvID
         query = target.query
         strayID = nil

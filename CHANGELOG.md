@@ -7,6 +7,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 
 ## 0.65.1 y Android 0.19.1 · Marvel marca Leído al llegar al final
 - **Los cómics de Marvel Comics quedan en Leído al llegar a la pantalla final** (la que ofrece el siguiente), aunque no toques el botón para seguir. Suman puntos y medallas, avanzan en tus rutas y salen de "Seguir leyendo". Abajo dice "Leído ✓".
+- **"¿Qué te pareció?" aparece en ese mismo momento**, para puntuar y comentar sin tener que pasar al siguiente. Sale una sola vez: al cerrarlo queda el botón del siguiente.
 
 ## 0.65 y Android 0.19 · Medallas por historia y todas las rutas ordenadas
 - **Todas las rutas siguen la historia** (Avengers, X-Men, Spider-Man, Batman, Liga de la Justicia y Todo Marvel): 154 historias y eventos con el papel de cada cómic (Prelude, Core, Tie-in, Red skies y Epilogue), por qué leerlo y cuándo, sin spoilers. Se armó comparando varias listas de lectura. No se pierde nada de lo que leíste y tu punto de partida sigue en el mismo cómic.
