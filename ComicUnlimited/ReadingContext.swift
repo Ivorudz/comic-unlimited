@@ -56,6 +56,65 @@ extension LocalLibrary {
         }
     }
 
+    /// Lo que viene después de un cómic tuyo: los que ya leíste (se pueden saltear) y el primero sin leer.
+    struct UpNext {
+        let skipped: [LocalComic]
+        let next: LocalComic?
+        let label: String
+
+        @MainActor
+        var notice: [SkippedIssue] {
+            skipped.map { comic in
+                let dates = RereadPlan.keys(comic).compactMap { key in
+                    key.hasPrefix("cv:") ? Int(key.dropFirst(3)).flatMap { RereadPlan.readDate($0) } : nil
+                }
+                return SkippedIssue(key: RereadPlan.keys(comic)[0], title: comic.displayTitle, date: dates.max() ?? comic.lastOpened)
+            }
+        }
+
+        /// Todo lo que hay que marcar para volver a leerlos (un TPB trae varios números).
+        @MainActor
+        var again: [SkippedIssue] {
+            skipped.flatMap { comic in
+                RereadPlan.keys(comic).map { SkippedIssue(key: $0, title: comic.displayTitle, date: nil) }
+            }
+        }
+    }
+
+    func upNext(after comic: LocalComic) -> UpNext? {
+        let read = GuideProgress.shared.readSet()
+        let again = RereadPlan.shared.keys
+        var skipped: [LocalComic] = []
+        var seen: Set<String> = [comic.id]
+        var from = comic
+        var label = ""
+        while true {
+            from.lastContext = comic.lastContext
+            guard let found = next(after: from) else {
+                return skipped.isEmpty ? nil : UpNext(skipped: skipped, next: nil, label: label)
+            }
+            label = found.label
+            // Un TPB puede volver a aparecer más adelante: no se da vueltas.
+            guard seen.insert(found.comic.id).inserted else {
+                return UpNext(skipped: skipped, next: skipped.isEmpty ? found.comic : nil, label: label)
+            }
+            guard alreadyRead(found.comic, read: read, again: again) else {
+                return UpNext(skipped: skipped, next: found.comic, label: label)
+            }
+            skipped.append(found.comic)
+            from = found.comic
+        }
+    }
+
+    /// ¿Ya lo leíste entero? Si lo estás leyendo ahora o elegiste volver a leerlo, no cuenta.
+    private func alreadyRead(_ comic: LocalComic, read: Set<Int>, again: Set<String>) -> Bool {
+        if !again.isDisjoint(with: RereadPlan.keys(comic)) { return false }
+        if comic.isFinished { return true }
+        if comic.hasStarted { return false }
+        let ids = comic.cvIssueID.map { [$0] } ?? (comic.contents ?? []).map(\.cvID)
+        return !ids.isEmpty && ids.allSatisfy { read.contains($0) }
+    }
+
     /// El cómic que sigue (entre los tuyos) en el arco o la serie desde donde abriste este.
     func next(after comic: LocalComic) -> (comic: LocalComic, label: String)? {
         let context = comic.lastContext

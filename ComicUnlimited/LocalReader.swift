@@ -655,7 +655,7 @@ struct LocalReaderView: View {
                 ScrollView {
                     VStack(spacing: 10) {
                         RateCard(comic: live)
-                        if let next = LocalLibrary.shared.next(after: live), onOpenNext != nil { nextButton(next) }
+                        upNextView
                     }
                     .padding(.horizontal, 14)
                 }
@@ -729,6 +729,26 @@ struct LocalReaderView: View {
         return minutes < 1 ? "Menos de 1 min" : "~\(minutes) min"
     }
 
+    /// El siguiente o, si los que siguen ya los leíste, el aviso para saltearlos o volver a leerlos.
+    @ViewBuilder
+    private var upNextView: some View {
+        if onOpenNext != nil, let up = LocalLibrary.shared.upNext(after: live) {
+            if !up.skipped.isEmpty {
+                SkipCard(skipped: up.notice, nextTitle: up.next?.displayTitle) {
+                    if let next = up.next { onOpenNext?(next) }
+                } onAgain: {
+                    RereadPlan.shared.add(up.again)
+                    onOpenNext?(up.skipped[0])
+                }
+            } else if let next = up.next {
+                nextButton((comic: next, label: up.label))
+                if !RereadPlan.shared.keys.isDisjoint(with: RereadPlan.keys(next)) {
+                    RereadingNote(color: .white.opacity(0.8))
+                }
+            }
+        }
+    }
+
     private func nextButton(_ next: (comic: LocalComic, label: String)) -> some View {
         Button {
             onOpenNext?(next.comic)
@@ -778,7 +798,7 @@ struct LocalReaderView: View {
                 .foregroundStyle(.white.opacity(0.7))
                 .padding(.bottom, 4)
             // Si es de una ruta de la guía "Por dónde empezar", suma puntos.
-            if let reward = GuideProgress.shared.reward(for: live) {
+            if !RouteTrip.shared.hadRead(live), let reward = GuideProgress.shared.reward(for: live) {
                 Label("+\(reward.points) puntos · Ruta \(reward.routes.joined(separator: " y "))",
                       systemImage: "star.circle.fill")
                     .font(.subheadline.weight(.heavy))
@@ -788,9 +808,7 @@ struct LocalReaderView: View {
                     .background(Color(hex: 0xFFD400), in: Capsule())
             }
             RateCard(comic: live)
-            if let next = LocalLibrary.shared.next(after: live), onOpenNext != nil {
-                nextButton(next)
-            }
+            upNextView
             Button {
                 withAnimation { page = 0 }
             } label: {

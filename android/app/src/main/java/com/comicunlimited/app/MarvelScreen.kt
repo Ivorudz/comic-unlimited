@@ -117,6 +117,9 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import kotlin.math.abs
 
+/** Tocaste "Ya lo terminé" y los que siguen ya los leíste (`Nav.skipAsk`). */
+data class SkipAsk(val entry: MarvelReading.Entry, val upcoming: MarvelNext.Upcoming)
+
 /** Lo que hace falta para abrir la pantalla de Marvel Comics (`Nav.marvel`). */
 data class MarvelOpen(val cvID: Int, val query: MarvelQuery, val context: ReadContext?)
 
@@ -466,6 +469,8 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     var strayID by remember { mutableStateOf<Int?>(null) }
     var nextNotice by remember { mutableStateOf<NextNotice?>(null) }
     var rateTarget by remember { mutableStateOf<RealEntry?>(null) }
+    /** Los que siguen ya los leíste y todavía no elegiste qué hacer (al pasar al siguiente). */
+    var skipAsk by remember { mutableStateOf<MarvelNext.Upcoming?>(null) }
     // Lo terminaste al llegar a la pantalla final y todavía no se avisó a Metron (se avisa al calificarlo o al cerrar).
     var endedCV by remember { mutableStateOf<Int?>(null) }
     // Cómics por los que ya se preguntó "¿Qué te pareció?" en esta pantalla.
@@ -614,14 +619,12 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         nextNotice = NextNotice(next.query.title, previousCV, previousQuery, previousContext, marvelID)
     }
 
-    /** El siguiente de la ruta, lista o arco desde donde abriste el cómic. Devuelve false si no hay orden que seguir. */
-    suspend fun goToNextInContext(): Boolean {
-        val ctx = readContext ?: return false
-        if (ctx.kind == ReadContext.Kind.SERIES) return false
+    /** Abre otro cómic en esta misma pantalla (el siguiente de la ruta, lista, arco o serie). */
+    suspend fun open(step: MarvelNext.Step, ctx: ReadContext?): Boolean {
         val previousCV = cvID
         val previousQuery = query
         resolvingNext = true
-        val target = MarvelNext.inContext(previousCV, ctx)
+        val target = MarvelNext.exact(step.cvID, step.query)
         resolvingNext = false
         if (target == null || cvID != previousCV) return false
         // Se tapa la página mientras se abre (o se busca) el siguiente.
@@ -631,6 +634,7 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         MarvelReading.moved(previousCV, target.cvID)
         cvID = target.cvID
         query = target.query
+        readContext = ctx
         strayID = null
         foundDismissed = true
         viewerReturns = 0
@@ -646,6 +650,27 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
             model.search(target.query)
         }
         return true
+    }
+
+    /** El siguiente de la ruta, lista o arco desde donde abriste el cómic. Devuelve false si no hay orden que seguir. */
+    suspend fun goToNextInContext(): Boolean {
+        val ctx = readContext ?: return false
+        if (ctx.kind == ReadContext.Kind.SERIES) return false
+        val previousCV = cvID
+        resolvingNext = true
+        val upcoming = MarvelNext.upcoming(previousCV, query, ctx)
+        resolvingNext = false
+        // Un arco sin orden de lectura: manda el siguiente de Marvel.
+        if (upcoming == null || upcoming.context != ctx || cvID != previousCV) return false
+        // Los que siguen ya los leíste: se pregunta si saltearlos o volver a leerlos.
+        if (upcoming.skipped.isNotEmpty()) { skipAsk = upcoming; return true }
+        return upcoming.next?.let { open(it, ctx) } ?: false
+    }
+
+    /** "Volver a leerlos": no se saltean más hasta que los termines, y se abre el primero. */
+    suspend fun rereadFrom(upcoming: MarvelNext.Upcoming) {
+        RereadPlan.add(upcoming.skipped)
+        upcoming.first?.let { open(it, upcoming.context) }
     }
 
     /** "No es este" en el aviso del siguiente: se olvida esa unión y vuelve el anterior a "Seguir leyendo". */
@@ -759,6 +784,8 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
         val found = model.foundID ?: return@LaunchedEffect
         MarvelLinks.set(found, cvID)
         foundDismissed = false
+        // Si ya se había rendido ("No lo encontré solo") y el resultado llegó tarde, ese aviso no va más.
+        copiedNotice = false
         model.load(MarvelLinks.viewerURL(found))
     }
     LaunchedEffect(model.auto) {
@@ -889,8 +916,32 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
     markEditing?.let { (markCV, n, template) -> MarvelMarkSheet(markCV, n, template) { markEditing = null } }
     if (showMarks) MarvelMarksListSheet(cvID, MarvelReading.template(cvID, query)) { showMarks = false }
 
+    skipAsk?.let { ask ->
+        SkipDialog(ask.skipped, ask.next?.query?.title,
+                   onSkip = {
+                       skipAsk = null
+                       scope.launch {
+                           val next = ask.next
+                           if (next != null) open(next, ask.context)
+                           // No queda ninguno sin leer: se sigue con el que abrió Marvel.
+                           else model.currentID?.let { if (it != MarvelLinks.id(cvID)) followNext(it) }
+                       }
+                   },
+                   onAgain = { skipAsk = null; scope.launch { rereadFrom(ask) } })
+    }
+
     rateTarget?.let { template ->
         val sheet = rememberModalBottomSheetState()
+        // Si todavía estás en ese cómic, acá mismo se avisa si los que siguen ya los leíste.
+        var ahead by remember(template.id) { mutableStateOf<MarvelNext.Upcoming?>(null) }
+        LaunchedEffect(template.id, RereadPlan.keys) {
+            ahead = if (template.id == cvID) MarvelNext.upcoming(cvID, query, readContext) else null
+        }
+        fun leave(then: suspend () -> Unit) {
+            rateTarget = null
+            AppFiles.scope.launch { MetronSync.markRead(template.id) }
+            scope.launch { then() }
+        }
         ModalBottomSheet(onDismissRequest = {
             rateTarget = null
             // Como con tus archivos: se marca como leído en tu colección de Metron, con tus estrellas.
@@ -907,6 +958,13 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
                     }
                 }
                 RateCard(template)
+                ahead?.takeIf { template.id == cvID }?.let { up ->
+                    if (up.skipped.isNotEmpty()) {
+                        SkipCard(up.skipped, up.next?.query?.title,
+                                 onSkip = { up.next?.let { next -> leave { open(next, up.context) } } },
+                                 onAgain = { leave { rereadFrom(up) } })
+                    } else if (up.next?.cvID in RereadPlan.issues) RereadingNote()
+                }
                 PrimaryButton("Listo") {
                     scope.launch { sheet.hide() }.invokeOnCompletion {
                         rateTarget = null
@@ -1148,7 +1206,12 @@ fun MarvelContinueCard(entry: MarvelReading.Entry) {
                 menu = false
                 MarvelReading.finished(entry.id, query)
                 hideLocalCopies()
-                AppFiles.scope.launch { MarvelReading.queueNext(entry.id, query, entry.context) }
+                AppFiles.scope.launch {
+                    val up = MarvelNext.upcoming(entry.id, query, entry.context)
+                    // Los que siguen ya los leíste: se pregunta (la ventana la muestra Inicio).
+                    if (up != null && up.skipped.isNotEmpty()) Nav.skipAsk = SkipAsk(entry, up)
+                    else MarvelReading.queueNext(entry.id, query, entry.context)
+                }
             })
             DropdownMenuItem(text = { Text("Quitar de Seguir leyendo") }, onClick = {
                 menu = false

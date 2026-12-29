@@ -182,7 +182,13 @@ object Library {
     fun opened(id: String) {
         RouteTrip.started()
         // Abrirlo ya cuenta como "Leyendo" (aparece en Seguir leyendo), como en el iPhone.
-        update(id) { it.copy(lastOpened = System.currentTimeMillis(), hiddenFromRecent = false, lastPage = it.lastPage ?: 0) }
+        val again = comic(id)?.finished == true
+        // Si ya lo habías terminado, empieza de nuevo; en las rutas sigue contando como leído.
+        if (again) comic(id)?.let { c -> GuideProgress.keepRead(listOfNotNull(c.cvIssueID) + c.contents.orEmpty().map { it.cvID }) }
+        update(id) {
+            it.copy(lastOpened = System.currentTimeMillis(), hiddenFromRecent = false, finished = false,
+                    lastPage = if (again) 0 else it.lastPage ?: 0)
+        }
         // Leer un cómic con ficha lo pasa a "Leyendo" en tus listas (Perfil).
         comic(id)?.let { RealLibrary.updateFromReading(it, finished = it.finished) }
     }
@@ -199,6 +205,7 @@ object Library {
     /** Terminado: pasa a "Leído" y, si también lo empezaste en Marvel Comics, sale de "Seguir leyendo" de allá. */
     private fun finishedHere(comic: LocalComic) {
         RealLibrary.updateFromReading(comic, finished = true)
+        RereadPlan.done(RereadPlan.keys(comic))
         MarvelReading.finishedElsewhere(listOfNotNull(comic.cvIssueID) + comic.contents.orEmpty().map { it.cvID })
         // Si lo habías desmarcado en una ruta, terminarlo de nuevo lo vuelve a contar.
         GuideProgress.finishedAgain(listOfNotNull(comic.cvIssueID) + comic.contents.orEmpty().map { it.cvID })

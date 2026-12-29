@@ -243,7 +243,7 @@ private fun Sheen(index: Int) {
 @Composable
 fun ModernRouteCard(info: RouteInfo, route: RouteData, score: GuideProgress.Score, read: Set<Int>, index: Int, onClick: () -> Unit) {
     val path = GuideProgress.path(info.id)
-    val next = GuideProgress.next(route, path, read)
+    val next = GuideProgress.next(route, path, read - RereadPlan.issues)
     val essential = route.essentialCount
     val essentialRead = androidx.compose.runtime.remember(route, read) { route.items.count { !it.isExtra && it.cvID in read } }
     val float = loop(5200, "flota-$index")

@@ -9,6 +9,8 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - **Los cómics de Marvel Comics quedan en Leído al llegar a la pantalla final** (la que ofrece el siguiente), aunque no toques el botón para seguir. Suman puntos y medallas, avanzan en tus rutas y salen de "Seguir leyendo". Abajo dice "Leído ✓".
 - **"¿Qué te pareció?" aparece en ese mismo momento**, para puntuar y comentar sin tener que pasar al siguiente. Sale una sola vez: al cerrarlo queda el botón del siguiente.
 - **Si cerrás ahí, en "Seguir leyendo" te espera el que sigue**, con la etiqueta "Sigue este": el siguiente de tu ruta, lista o arco, o el número siguiente de la serie, sin contar los que ya leíste. También al tocar "Ya lo terminé".
+- **Volver a leer**: al terminar un cómic, si los que siguen ya los leíste, la app te dice cuáles y cuándo, con dos botones: **Saltear** o **Volver a leerlos**. Vale para tus archivos y para Marvel. Releer no borra nada (estrellas, comentarios, puntos y medallas quedan) y no suma puntos de nuevo. Si los estás releyendo y te arrepentís: "Te quedan N para volver a leer · Saltear".
+- Marvel: el aviso "No lo encontré solo" ya no aparece cuando el cómic sí se abrió (pasaba si Marvel tardaba más de 40 segundos en contestar).
 
 ## 0.65 y Android 0.19 · Medallas por historia y todas las rutas ordenadas
 - **Todas las rutas siguen la historia** (Avengers, X-Men, Spider-Man, Batman, Liga de la Justicia y Todo Marvel): 154 historias y eventos con el papel de cada cómic (Prelude, Core, Tie-in, Red skies y Epilogue), por qué leerlo y cuándo, sin spoilers. Se armó comparando varias listas de lectura. No se pierde nada de lo que leíste y tu punto de partida sigue en el mismo cómic.

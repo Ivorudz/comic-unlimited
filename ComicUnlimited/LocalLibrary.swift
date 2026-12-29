@@ -321,6 +321,10 @@ final class LocalLibrary {
 
     private func openPage(_ comic: LocalComic) -> Int {
         var start = 0
+        // Volver a leer uno terminado: en las rutas sigue contando como leído mientras tanto.
+        if let old = item(comic.id), old.isFinished {
+            GuideProgress.shared.keepRead([old.cvIssueID].compactMap { $0 } + (old.contents ?? []).map(\.cvID))
+        }
         update(comic.id) { c in
             c.lastOpened = Date().timeIntervalSince1970
             c.hiddenFromContinue = nil
@@ -350,6 +354,7 @@ final class LocalLibrary {
         // Terminarlo lo pasa a "Leído" (en Perfil).
         if let comic = item(id) {
             RealLibrary.shared.updateFromReading(comic, finished: true)
+            RereadPlan.shared.done(RereadPlan.keys(comic))
             // Si también lo empezaste en Marvel Comics, sale de "Seguir leyendo" (ya lo terminaste acá).
             MarvelReading.shared.finishedElsewhere([comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID))
             // Si lo habías desmarcado en una ruta, terminarlo de nuevo lo vuelve a contar.

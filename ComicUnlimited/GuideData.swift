@@ -407,6 +407,14 @@ final class GuideProgress {
         save()
     }
 
+    /// Vas a leer de nuevo un archivo terminado: lo que ya contaba como leído sigue contando mientras tanto.
+    func keepRead(_ ids: [Int]) {
+        let keep = Set(ids).intersection(readSet()).subtracting(saved.marked)
+        guard !keep.isEmpty else { return }
+        saved.marked.formUnion(keep)
+        save()
+    }
+
     /// Terminaste otra vez estos números en el lector: vuelven a contar aunque los hubieras desmarcado.
     func finishedAgain(_ ids: [Int]) {
         guard var unmarked = saved.unmarked, !ids.isEmpty, !unmarked.isDisjoint(with: ids) else { return }

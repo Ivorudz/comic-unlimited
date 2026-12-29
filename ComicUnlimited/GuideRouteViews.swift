@@ -147,7 +147,9 @@ private struct GuideRouteScreen: View {
         let medals = GuideLayout.medals(route, blocks)
         let sections = GuideLayout.sections(route, blocks)
         let eras = GuideLayout.eraCounts(route, read)
-        let next = progress.next(route, path: path, read: read)
+        // "Seguí por acá" también lleva a los que elegiste volver a leer.
+        let toRead = read.subtracting(RereadPlan.shared.issues)
+        let next = progress.next(route, path: path, read: toRead)
         let showsWay = progress.showsWay(route.id)
         // Tus cómics (sueltos o dentro de un TPB): solo esos se ven a color.
         let owned = LocalLibrary.shared.comicsByIssue
@@ -162,7 +164,7 @@ private struct GuideRouteScreen: View {
                         header(read: read, eras: eras, path: path, start: start)
                     }
                     if let next {
-                        NextUpCard(route: route, info: info, block: next, path: path, read: read, owned: owned,
+                        NextUpCard(route: route, info: info, block: next, path: path, read: toRead, owned: owned,
                                    modern: modern)
                             .padding(.top, 18)
                     } else if !blocks.isEmpty {

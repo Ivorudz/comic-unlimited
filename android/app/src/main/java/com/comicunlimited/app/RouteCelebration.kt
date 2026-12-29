@@ -74,6 +74,9 @@ object RouteTrip {
         if (before == null) before = GuideProgress.readSet()
     }
 
+    /** Ya los tenías leídos cuando empezaste: releerlos no suma puntos. */
+    fun hadRead(ids: List<Int>) = ids.isNotEmpty() && before?.containsAll(ids) == true
+
     /** Los números de esta ruta que terminaste y todavía no se festejaron. */
     fun news(route: RouteData, read: Set<Int>): Set<Int> {
         val seen = shown[route.id].orEmpty()

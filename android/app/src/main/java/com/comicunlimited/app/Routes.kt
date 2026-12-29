@@ -246,8 +246,9 @@ private fun firstUnread(route: RouteData, block: RouteBlock, read: Set<Int>) =
 private fun RouteCard(info: RouteInfo, route: RouteData, score: GuideProgress.Score, read: Set<Int>, owned: Map<Int, LocalComic>,
                       onClick: () -> Unit) {
     val path = GuideProgress.path(info.id)
-    val next = GuideProgress.next(route, path, read)
-    val nextID = next?.let { route.items[firstUnread(route, it, read)].cvID }
+    val toRead = read - RereadPlan.issues
+    val next = GuideProgress.next(route, path, toRead)
+    val nextID = next?.let { route.items[firstUnread(route, it, toRead)].cvID }
     val essential = route.essentialCount
     val essentialRead = remember(route, read) { route.items.count { !it.isExtra && it.cvID in read } }
     LaunchedEffect(nextID) { nextID?.let(GuideCovers::want) }
@@ -438,7 +439,7 @@ fun GuideRouteScreen(routeID: String) {
     val medals = remember(route, blocks) { GuideLayout.medals(route, blocks) }
     val sections = remember(route, blocks) { GuideLayout.sections(route, blocks) }
     val eras = remember(route, read) { GuideLayout.eraCounts(route, read) }
-    val next = GuideProgress.next(route, path, read)
+    val next = GuideProgress.next(route, path, read - RereadPlan.issues)
     val owned = Library.comicsByIssue
 
     val rows = remember(sections, next?.id, showsWay, blocks.isEmpty()) {
@@ -530,7 +531,7 @@ fun GuideRouteScreen(routeID: String) {
                         WayRow.Header -> if (Appearance.modern) ModernRouteHeader(route, info, eras, GuideProgress.score(route, read),
                                                                                    "${path.label} · ${GuideLayout.startName(route, start)}")
                                          else RouteHeader(route, info, read, eras, path, start)
-                        is WayRow.Next -> NextUpCard(route, info, row.block, read, owned)
+                        is WayRow.Next -> NextUpCard(route, info, row.block, read - RereadPlan.issues, owned)
                         WayRow.Done -> DoneCard()
                         WayRow.Friends -> Column {
                             FriendsRouteRanking(route.id, info.color)
@@ -1022,7 +1023,7 @@ fun GuideEraScreen(routeID: String, eraIndex: Int) {
     val parts = GuideProgress.parts(route.id)
     val blocks = remember(route, path, parts, era.i) { GuideRoutesStore.blocks(route, path, parts, era.i).filter { it.id < end } }
     val count = remember(route, read) { GuideLayout.eraCounts(route, read) }.getOrElse(eraIndex) { EraCount() }
-    val next = GuideProgress.next(route, path, read)
+    val next = GuideProgress.next(route, path, read - RereadPlan.issues)
     val owned = Library.comicsByIssue
     val starts = GuideProgress.start(routeID) == era.i
     Page(era.t) {

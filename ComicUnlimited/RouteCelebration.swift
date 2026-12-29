@@ -28,6 +28,13 @@ final class RouteTrip {
     func readerOpened() { openReaders += 1 }
     func readerClosed() { openReaders = max(0, openReaders - 1) }
 
+    /// Ya los tenías leídos cuando empezaste: releerlos no suma puntos.
+    func hadRead(_ comic: LocalComic) -> Bool {
+        let ids = [comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID)
+        guard let before, !ids.isEmpty else { return false }
+        return before.isSuperset(of: ids)
+    }
+
     /// Los números de esta ruta que terminaste y todavía no se festejaron.
     func news(_ route: RouteData, read: Set<Int>) -> Set<Int> {
         guard let before else { return [] }

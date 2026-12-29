@@ -223,6 +223,7 @@ object MarvelReading {
         RealLibrary.startedOrFinished(template(cvID, query), finished = true)
         // Cuenta como leído en las rutas (avanza "Seguí por acá", medallas y puntos).
         GuideProgress.markRead(cvID)
+        RereadPlan.done(listOf("cv:$cvID"))
         remove(cvID)
     }
 
@@ -233,7 +234,9 @@ object MarvelReading {
     suspend fun queueNext(after: Int, query: MarvelQuery, context: ReadContext?) {
         load()
         passed.remove(after)
-        val (next, ctx) = MarvelNext.upNext(after, query, context) ?: return
+        val upcoming = MarvelNext.upcoming(after, query, context) ?: return
+        val ctx = upcoming.context
+        val next = upcoming.next?.let { MarvelNext.exact(it.cvID, it.query) } ?: return
         if (after in passed) return
         // Si ya lo habías empezado, solo pasa adelante (con su página).
         val entry = entries[next.cvID] ?: Entry(next.cvID, next.query.series, next.query.number, next.query.year, next.query.cover,
@@ -344,19 +347,49 @@ object MarvelNext {
         return nextInSeries(after, query)
     }
 
+    /** Lo que viene: los que ya leíste (se pueden saltear) y el primero sin leer, con sus datos por si no hay internet. */
+    data class Upcoming(val skipped: List<SkippedIssue>, val next: Step?, val first: Step?, val context: ReadContext?)
+    data class Step(val cvID: Int, val query: MarvelQuery)
+
     /**
-     * El que sigue para "Seguir leyendo", sin contar los que ya leíste. En una ruta, lista o arco con orden,
-     * manda ese orden; si no, el número siguiente de la serie.
+     * Lo que sigue después de un cómic. En una ruta, lista o arco con orden, manda ese orden; si no, los números
+     * siguientes de la serie. Los que elegiste volver a leer no cuentan como leídos.
      */
-    suspend fun upNext(after: Int, query: MarvelQuery, context: ReadContext?): Pair<Found, ReadContext?>? {
-        val read = GuideProgress.readSet()
+    suspend fun upcoming(after: Int, query: MarvelQuery, context: ReadContext?): Upcoming? {
+        val read = GuideProgress.readSet() - RereadPlan.issues
         if (context != null && context.kind != ReadContext.Kind.SERIES) {
-            inContext(after, context, read)?.let { return it to context }
-            // Se terminó la ruta, la lista o el arco: no hay siguiente.
+            val steps = following(after, context)
+            if (steps != null) {
+                val skipped = ArrayList<Step>()
+                val next = steps.firstOrNull { s -> if (s.cvID in read) { skipped += s; false } else true }
+                return if (next == null && skipped.isEmpty()) null else upcoming(skipped, next, context)
+            }
+            // Un arco sin orden de lectura: sigue la serie.
             if (context.kind != ReadContext.Kind.ARC || ReadingOrderStore.order(context.id) != null) return null
         }
-        val next = nextInSeries(after, query)?.takeIf { it.cvID !in read } ?: return null
-        return next to context?.takeIf { it.kind == ReadContext.Kind.SERIES }
+        return inSeries(after, query, read, context?.takeIf { it.kind == ReadContext.Kind.SERIES })
+    }
+
+    private fun upcoming(skipped: List<Step>, next: Step?, context: ReadContext?) =
+        Upcoming(skipped.map { SkippedIssue("cv:${it.cvID}", it.query.title, RereadPlan.readDate(it.cvID)) }, next, skipped.firstOrNull(), context)
+
+    /** Los números siguientes de la serie. Los que están en tus listas como Leído no hace falta preguntarlos. */
+    private suspend fun inSeries(after: Int, query: MarvelQuery, read: Set<Int>, context: ReadContext?): Upcoming? {
+        val mine = RealLibrary.entries.values.filter { it.isIssue && it.id in read && it.series?.id == query.volumeID && query.volumeID != null }
+            .associateBy { it.title.substringAfterLast(" #", "") }
+        val skipped = ArrayList<Step>()
+        var last = Step(after, query)
+        var asked = 0
+        while (asked < 5) {
+            val number = following(last.query.number) ?: break
+            val known = mine[number]
+            val step = if (known != null) Step(known.id, query.copy(number = number, year = null, cover = known.coverURL, arcIDs = null))
+                       else { asked += 1; nextInSeries(last.cvID, last.query)?.let { Step(it.cvID, it.query) } } ?: break
+            if (step.cvID !in read) return upcoming(skipped, step, context)
+            skipped += step
+            last = step
+        }
+        return if (skipped.isEmpty()) null else upcoming(skipped, null, context)
     }
 
     /** Lo más común: el número que sigue de la misma serie (#9 → #10), según Comic Vine. */
@@ -372,43 +405,35 @@ object MarvelNext {
     }
 
     /**
-     * El que sigue en la ruta, la lista o el arco (con orden de lectura guardado) desde donde lo abriste.
-     * Para una serie no hay: ahí lo que sigue es el número siguiente (lo que ofrece Marvel).
+     * Los que siguen en la ruta, la lista o el arco (con orden de lectura guardado) desde donde lo abriste.
+     * null si no hay un orden que seguir o el cómic no es parte.
      */
-    suspend fun inContext(after: Int, context: ReadContext, read: Set<Int> = emptySet()): Found? {
-        var nextID: Int? = null
-        var fallback: MarvelQuery? = null
-        when (context.kind) {
-            ReadContext.Kind.SERIES -> return null
-            ReadContext.Kind.ROUTE -> {
-                val route = RouteInfo.all.getOrNull(context.id)?.let { GuideRoutesStore.route(it.id) } ?: return null
-                val position = route.items.indexOfLast { it.cvID == after }
-                if (position < 0) return null
-                // Como "Seguí por acá": se saltea lo que no es del camino elegido.
-                val path = GuideProgress.path(route.id)
-                val parts = GuideProgress.parts(route.id)
-                val item = route.items.drop(position + 1).firstOrNull { it.cvID !in read && GuideRoutesStore.follows(it, path, parts) } ?: return null
-                nextID = item.cvID
-                fallback = MarvelQuery(route.series.getOrNull(item.series)?.name ?: "", item.number, null, GuideCovers.url(item.cvID))
-            }
-            ReadContext.Kind.LIST -> {
-                val items = CustomListStore.list(context.id)?.items ?: return null
-                val position = items.indexOfLast { it.cvID == after }
-                if (position < 0) return null
-                val item = items.drop(position + 1).firstOrNull { it.cvID != null && it.cvID !in read } ?: return null
-                nextID = item.cvID
-                fallback = MarvelQuery(item.series ?: item.title, item.number ?: "", null, item.cover)
-            }
-            ReadContext.Kind.ARC -> {
-                val items = ReadingOrderStore.order(context.id)?.items ?: return null
-                val position = items.indexOfLast { it.cvID == after }
-                if (position < 0) return null
-                val item = items.drop(position + 1).firstOrNull { it.cvID != null && it.cvID !in read } ?: return null
-                nextID = item.cvID
-                fallback = MarvelQuery(item.series, item.number ?: "", MarvelQuery.year(item.coverDate))
+    private fun following(after: Int, context: ReadContext): Sequence<Step>? = when (context.kind) {
+        ReadContext.Kind.SERIES -> null
+        ReadContext.Kind.ROUTE -> RouteInfo.all.getOrNull(context.id)?.let { GuideRoutesStore.route(it.id) }?.let { route ->
+            // Como "Seguí por acá": se saltea lo que no es del camino elegido.
+            val path = GuideProgress.path(route.id)
+            val parts = GuideProgress.parts(route.id)
+            rest(route.items) { it.cvID == after }?.filter { GuideRoutesStore.follows(it, path, parts) }?.map { item ->
+                Step(item.cvID, MarvelQuery(route.series.getOrNull(item.series)?.name ?: "", item.number, null, GuideCovers.url(item.cvID)))
             }
         }
-        return nextID?.let { exact(it, fallback) }
+        ReadContext.Kind.LIST -> CustomListStore.list(context.id)?.items?.let { items ->
+            rest(items) { it.cvID == after }?.mapNotNull { item ->
+                item.cvID?.let { Step(it, MarvelQuery(item.series ?: item.title, item.number ?: "", null, item.cover)) }
+            }
+        }
+        ReadContext.Kind.ARC -> ReadingOrderStore.order(context.id)?.items?.let { items ->
+            rest(items) { it.cvID == after }?.mapNotNull { item ->
+                item.cvID?.let { Step(it, MarvelQuery(item.series, item.number ?: "", MarvelQuery.year(item.coverDate))) }
+            }
+        }
+    }
+
+    /** Lo que viene después del último que cumple. */
+    private fun <T> rest(items: List<T>, isThis: (T) -> Boolean): Sequence<T>? {
+        val position = items.indexOfLast(isThis)
+        return if (position < 0) null else items.asSequence().drop(position + 1)
     }
 
     /**

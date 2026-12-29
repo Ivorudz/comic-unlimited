@@ -326,6 +326,15 @@ object GuideProgress {
         return set
     }
 
+    /** Vas a leer de nuevo un archivo terminado: lo que ya contaba como leído sigue contando mientras tanto. */
+    fun keepRead(ids: List<Int>) {
+        val read = readSet()
+        val keep = ids.filter { it in read && it !in marked }
+        if (keep.isEmpty()) return
+        marked.addAll(keep)
+        save()
+    }
+
     fun markRead(cvID: Int) {
         load()
         val changed = marked.add(cvID) or unmarked.remove(cvID)

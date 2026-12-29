@@ -123,6 +123,21 @@ class RouteDataTest {
     }
 
     /** Lo guardado de la comunidad vuelve igual. */
+    /** Las frases del aviso "los que siguen ya los leíste". */
+    @Test fun avisoDeLosYaLeidos() {
+        val utc = java.time.ZoneOffset.UTC
+        fun at(day: String) = java.time.LocalDate.parse(day).atTime(12, 0).toInstant(utc).toEpochMilli()
+        assertEquals("Thor #80", SkipText.names(listOf("Thor #80")))
+        assertEquals("Fallen Son #1 y #2", SkipText.names(listOf("Fallen Son #1", "Fallen Son #2")))
+        assertEquals("Thor #80, Iron Man #84 y #85", SkipText.names(listOf("Thor #80", "Iron Man #84", "Iron Man #85")))
+        assertEquals("Thor #1, #2, #3, #4 y 6 más", SkipText.names((1..10).map { "Thor #$it" }))
+        assertEquals("Watchmen y Maus", SkipText.names(listOf("Watchmen", "Maus")))
+        assertEquals("", SkipText.dates(listOf(null, null), utc))
+        assertEquals("el 12 de marzo de 2025", SkipText.dates(listOf(at("2025-03-12"), at("2025-03-12")), utc))
+        assertEquals("entre el 3 de marzo de 2025 y el 1 de abril de 2025", SkipText.dates(listOf(at("2025-04-01"), at("2025-03-03")), utc))
+        assertEquals("el último, el 3 de marzo de 2025", SkipText.dates(listOf(null, at("2025-03-03")), utc))
+    }
+
     @Test fun cacheDeLaComunidad() {
         val review = RemoteReview("u1", "issue-5", 5, null, "issue", "Thor #80", null, 4, null, "¡Muy bueno!", null, "2026-12-01T00:00:00Z",
                                   "ana", "🦸", true, listOf(PageRef(3, 20, "mirá", true, "u1/x.jpg")))

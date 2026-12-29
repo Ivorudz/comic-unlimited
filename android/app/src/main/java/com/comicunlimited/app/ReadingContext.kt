@@ -55,6 +55,43 @@ object NextIssue {
         }
     }
 
+    /** Lo que viene después de un cómic tuyo: los que ya leíste (se pueden saltear) y el primero sin leer. */
+    data class UpNext(val skipped: List<LocalComic>, val next: LocalComic?, val label: String) {
+        val notice get() = skipped.map { c -> SkippedIssue(RereadPlan.keys(c).first(), c.displayTitle, dateOf(c)) }
+        /** Todo lo que hay que marcar para volver a leerlos (un TPB trae varios números). */
+        val again get() = skipped.flatMap { c -> RereadPlan.keys(c).map { SkippedIssue(it, c.displayTitle, null) } }
+        private fun dateOf(c: LocalComic) =
+            RereadPlan.keys(c).mapNotNull { k -> k.removePrefix("cv:").toIntOrNull()?.let(RereadPlan::readDate) }.maxOrNull()
+                ?: c.lastOpened
+    }
+
+    fun upNext(comic: LocalComic): UpNext? {
+        val read = GuideProgress.readSet()
+        val again = RereadPlan.keys
+        val skipped = ArrayList<LocalComic>()
+        var from = comic
+        var label = ""
+        val seen = hashSetOf(comic.id)
+        while (true) {
+            val (next, text) = after(from.copy(lastContext = comic.lastContext)) ?: return if (skipped.isEmpty()) null else UpNext(skipped, null, label)
+            label = text
+            // Un TPB puede volver a aparecer más adelante: no se da vueltas.
+            if (!seen.add(next.id)) return if (skipped.isEmpty()) UpNext(skipped, next, label) else UpNext(skipped, null, label)
+            if (!alreadyRead(next, read, again)) return UpNext(skipped, next, label)
+            skipped += next
+            from = next
+        }
+    }
+
+    /** ¿Ya lo leíste entero? Si lo estás leyendo ahora o elegiste volver a leerlo, no cuenta. */
+    private fun alreadyRead(c: LocalComic, read: Set<Int>, again: Set<String>): Boolean {
+        if (RereadPlan.keys(c).any { it in again }) return false
+        if (c.finished) return true
+        if (c.reading) return false
+        val ids = listOfNotNull(c.cvIssueID).ifEmpty { c.contents.orEmpty().map { it.cvID } }
+        return ids.isNotEmpty() && ids.all { it in read }
+    }
+
     /** El siguiente cómic tuyo y el texto del botón ("Siguiente en …"). */
     fun after(comic: LocalComic): Pair<LocalComic, String>? {
         val context = comic.lastContext

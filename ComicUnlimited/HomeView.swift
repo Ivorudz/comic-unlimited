@@ -14,6 +14,12 @@ struct HomeView: View {
     @State private var genres = GenreModel()
     /// Un cómic de "Seguir leyendo" que se lee en Marvel Comics.
     @State private var marvelOpen: MarvelReading.Entry?
+    /// Tocaste "Ya lo terminé" y los que siguen ya los leíste: saltearlos o volver a leerlos.
+    @State private var skipAsk: SkipAsk?
+    private struct SkipAsk {
+        let entry: MarvelReading.Entry
+        let upcoming: MarvelNext.Upcoming
+    }
     /// Hoja de la versión nueva (AppUpdates.swift).
     @State private var updateOpen: AppUpdates.Release?
     @AppStorage(MarvelFeature.key) private var marvelOn = false
@@ -66,6 +72,14 @@ struct HomeView: View {
             .navigationTitle("Inicio")
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $updateOpen) { UpdateSheet(release: $0) }
+            .alert(SkipText.title(skipAsk?.upcoming.skipped.count ?? 1),
+                   isPresented: Binding(get: { skipAsk != nil }, set: { if !$0 { skipAsk = nil } }),
+                   presenting: skipAsk) { ask in
+                Button("Saltear") { queueNext(ask, again: false) }
+                Button(SkipText.again(ask.upcoming.skipped.count)) { queueNext(ask, again: true) }
+            } message: { ask in
+                Text(SkipText.message(ask.upcoming))
+            }
             .onAppear {
                 BrowsingContext.current = nil
                 if appearance.isVisible(.genres) { genres.start() }
@@ -228,7 +242,7 @@ struct HomeView: View {
                                 Button {
                                     MarvelReading.shared.finished(entry)
                                     hideLocalCopies(of: entry.id)
-                                    Task { await MarvelReading.shared.queueNext(after: entry.id, query: entry.query, context: entry.context) }
+                                    Task { await queueNext(after: entry) }
                                 } label: {
                                     Label("Ya lo terminé", systemImage: "checkmark.circle")
                                 }
@@ -251,6 +265,23 @@ struct HomeView: View {
                 MarvelWebScreen(cvID: entry.id, query: entry.query, context: entry.context)
             }
         }
+    }
+
+    /// Terminaste un cómic de Marvel desde Inicio: el que sigue queda esperando (si ya lo leíste, se pregunta).
+    private func queueNext(after entry: MarvelReading.Entry) async {
+        if let upcoming = await MarvelNext.upcoming(after: entry.id, query: entry.query, context: entry.context),
+           !upcoming.skipped.isEmpty {
+            skipAsk = SkipAsk(entry: entry, upcoming: upcoming)
+        } else {
+            await MarvelReading.shared.queueNext(after: entry.id, query: entry.query, context: entry.context)
+        }
+    }
+
+    /// Elegiste saltear los que ya leíste o volver a leerlos.
+    private func queueNext(_ ask: SkipAsk, again: Bool) {
+        if again { RereadPlan.shared.add(ask.upcoming.skipped) }
+        let entry = ask.entry
+        Task { await MarvelReading.shared.queueNext(after: entry.id, query: entry.query, context: entry.context) }
     }
 
     /// El mismo cómic en tus archivos sale de "Seguir leyendo" (si no, aparecería en lugar del de Marvel).

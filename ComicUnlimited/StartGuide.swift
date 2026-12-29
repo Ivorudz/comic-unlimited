@@ -69,7 +69,8 @@ struct StartGuideView: View {
                         NavigationLink(value: CommunityRoute.guideRoute(pair.info.id)) {
                             RouteCard(info: pair.info, route: pair.route, score: progress.score(pair.route, read),
                                       fraction: essentialFraction(pair.route, read),
-                                      next: progress.next(pair.route, path: progress.path(pair.info.id), read: read),
+                                      next: progress.next(pair.route, path: progress.path(pair.info.id),
+                                                           read: read.subtracting(RereadPlan.shared.issues)),
                                       read: read, owned: owned)
                         }
                         .buttonStyle(.plain)

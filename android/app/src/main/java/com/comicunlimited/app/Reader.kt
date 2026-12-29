@@ -824,8 +824,11 @@ private fun BottomControls(loader: PageLoader, count: Int, page: Int, rtl: Boole
 /** Final del cómic. */
 @Composable
 private fun EndPage(comic: LocalComic, onAgain: () -> Unit, onClose: () -> Unit, onOpenNext: (LocalComic, LocalComic) -> Unit) {
-    val next = remember(comic.id, comic.lastContext) { NextIssue.after(comic) }
-    val reward = remember(comic.id) { GuideProgress.reward(comic) }
+    val again = RereadPlan.keys
+    val up = remember(comic.id, comic.lastContext, comic.finished, again) { NextIssue.upNext(comic) }
+    val reward = remember(comic.id) {
+        if (RouteTrip.hadRead(listOfNotNull(comic.cvIssueID) + comic.contents.orEmpty().map { it.cvID })) null else GuideProgress.reward(comic)
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp), verticalArrangement = Arrangement.Center,
            horizontalAlignment = Alignment.CenterHorizontally) {
         LocalCover(comic, Modifier.width(150.dp), showProgress = false)
@@ -840,7 +843,15 @@ private fun EndPage(comic: LocalComic, onAgain: () -> Unit, onClose: () -> Unit,
         }
         // "¿Qué te pareció?": estrellas, manitos y comentario.
         RateCard(RealEntry.of(comic), Modifier.widthIn(max = 420.dp).padding(bottom = 16.dp))
-        if (next != null) {
+        val next = up?.next?.takeIf { up.skipped.isEmpty() }?.let { it to up.label }
+        if (up != null && up.skipped.isNotEmpty()) {
+            // Los que siguen ya los leíste: se saltean o se vuelven a leer.
+            SkipCard(up.notice, up.next?.displayTitle, Modifier.widthIn(max = 420.dp),
+                     onSkip = { up.next?.let { onOpenNext(comic, it) } },
+                     onAgain = { RereadPlan.add(up.again); onOpenNext(comic, up.skipped.first()) })
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton("Cerrar", onClick = onClose)
+        } else if (next != null) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().widthIn(max = 360.dp)
                 .clip(RoundedCornerShape(16.dp)).background(AppColors.accent).clickable { onOpenNext(comic, next.first) }.padding(12.dp)) {
                 LocalCover(next.first, Modifier.width(46.dp), showProgress = false)
@@ -851,13 +862,14 @@ private fun EndPage(comic: LocalComic, onAgain: () -> Unit, onClose: () -> Unit,
                          maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
+            if (RereadPlan.keys(next.first).any { it in again }) RereadingNote(Color.White.copy(alpha = 0.8f))
             Spacer(Modifier.height(10.dp))
             SecondaryButton("Cerrar", onClick = onClose)
         } else {
             PrimaryButton("Cerrar", onClick = onClose)
         }
         Spacer(Modifier.height(10.dp))
-        Text("Volver a leer", color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.Bold,
+        Text("Volver a empezar", color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.Bold,
              modifier = Modifier.clickable(onClick = onAgain).padding(12.dp))
     }
 }

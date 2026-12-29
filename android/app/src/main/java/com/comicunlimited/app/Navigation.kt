@@ -136,6 +136,9 @@ object Nav {
         push(if (cv != null) Route.Issue(cv, comic.displayTitle) else Route.LocalDetail(comic.id))
     }
 
+    /** Los que siguen ya los leíste: saltearlos o volver a leerlos (al tocar "Ya lo terminé"). */
+    var skipAsk by mutableStateOf<SkipAsk?>(null)
+
     /** Importar (desde el botón ＋ o desde "Abrir con" de otra app). */
     var importing by mutableStateOf(false)
     var importMessage by mutableStateOf<String?>(null)

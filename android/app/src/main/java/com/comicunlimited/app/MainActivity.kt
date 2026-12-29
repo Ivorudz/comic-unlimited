@@ -158,6 +158,14 @@ fun Root() {
     // Va antes del lector: así, al volver de leer, cada pantalla sigue donde la dejaste.
     val holder = rememberSaveableStateHolder()
 
+    Nav.skipAsk?.let { ask ->
+        fun choose(again: Boolean) {
+            Nav.skipAsk = null
+            if (again) RereadPlan.add(ask.upcoming.skipped)
+            AppFiles.scope.launch { MarvelReading.queueNext(ask.entry.id, ask.entry.query, ask.entry.context) }
+        }
+        SkipDialog(ask.upcoming.skipped, ask.upcoming.next?.query?.title, onSkip = { choose(false) }, onAgain = { choose(true) })
+    }
     Nav.marvel?.let { open ->
         key(open) { MarvelWebScreen(open, onClose = { Nav.marvel = null }) }
         return
