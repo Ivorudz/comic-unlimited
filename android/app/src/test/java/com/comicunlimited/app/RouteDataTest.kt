@@ -64,6 +64,19 @@ class RouteDataTest {
         }
     }
 
+    /** Avengers #72–76 son un Prelude que ninguna lista pone en Disassembled: la medalla no los pide. */
+    @Test fun preludeSinListasNoCuenta() {
+        routes
+        val story = RouteStories.story("disassembled")!!
+        val own = setOf(114422, 114477, 114478, 114479, 114480)
+        val all = story.groups.flatMap { it.ids }
+        assertTrue(all.containsAll(own))
+        val progress = StoryProgress(story, all.toSet() - own)
+        assertEquals(listOf(5, 19, 34), progress.needs.map { it.size })
+        assertEquals(3, progress.level)
+        assertEquals(null, progress.nextText)
+    }
+
     @Test fun nivelesDeLaMedalla() {
         routes
         val story = RouteStories.story("civilwar")!!

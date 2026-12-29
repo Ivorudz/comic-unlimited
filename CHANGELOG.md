@@ -5,6 +5,9 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.65.3 y Android 0.19.3 · Medalla de Avengers Disassembled
+- **La medalla de Avengers Disassembled ya no pide Avengers #72–76**: ninguna de las listas de lectura comparadas los pone en esa historia. En la ruta siguen marcados como Prelude, para quien quiera leerlos. Si ya leíste el resto, la medalla sube sola al nivel que corresponde, con sus puntos.
+
 ## 0.65.2 y Android 0.19.2 · Pantalla final propia en Marvel
 - **Al terminar un cómic en Marvel Comics aparece una pantalla final de la app**, en lugar de la de Marvel (en el último número de una serie decía "You're all caught up!" y no dejaba seguir). Muestra el cómic que terminaste, los puntos que sumaste en tus rutas y "¿Qué te pareció?" para puntuar y comentar.
 - **Leer el siguiente**: un botón grande con la tapa y el nombre del que sigue en tu ruta, lista, arco o serie, aunque sea de otra serie. Si los que siguen ya los leíste, ahí mismo elegís **Saltear** o **Volver a leerlos**.

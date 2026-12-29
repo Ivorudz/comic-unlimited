@@ -56,7 +56,9 @@ class StoryProgress(story: RouteStory, done: Set<Int>) {
     val total: Int get() = needs[2].size
 
     init {
-        fun ids(roles: Set<StoryRole>) = story.groups.filter { it.role in roles }.flatMap { it.ids }
+        // Los Prelude que ninguna lista comparada pone en la historia se sugieren en la ruta, pero la medalla no los pide.
+        val counted = story.groups.filterNot { it.role == StoryRole.PRELUDE && it.found.maxOrNull() == 0 }
+        fun ids(roles: Set<StoryRole>) = counted.filter { it.role in roles }.flatMap { it.ids }
         needs = listOf(ids(MAIN), ids(MAIN + StoryRole.PRELUDE + StoryRole.COMPLEMENTARY), ids(StoryRole.entries.toSet()))
         read = needs.map { list -> list.count { it in done } }
         var n = 0

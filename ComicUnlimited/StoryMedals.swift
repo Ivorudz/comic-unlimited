@@ -16,7 +16,9 @@ struct StoryProgress {
     let total: Int
 
     init(_ story: RouteStory, _ done: Set<Int>) {
-        func ids(_ roles: Set<StoryRole>) -> [Int] { story.groups.filter { roles.contains($0.role) }.flatMap(\.ids) }
+        // Los Prelude que ninguna lista comparada pone en la historia se sugieren en la ruta, pero la medalla no los pide.
+        let counted = story.groups.filter { !($0.role == .prelude && $0.found?.max() == 0) }
+        func ids(_ roles: Set<StoryRole>) -> [Int] { counted.filter { roles.contains($0.role) }.flatMap(\.ids) }
         let main: Set<StoryRole> = [.core, .essential, .epilogue]
         let needs = [ids(main), ids(main.union([.prelude, .complementary])), ids(Set(StoryRole.all))]
         let read = needs.map { list in list.filter { done.contains($0) }.count }
