@@ -129,6 +129,8 @@ final class RealLibrary {
     /// `template` tiene los datos del cómic por si todavía no estaba guardado.
     func toggleStatus(_ status: Status, for template: Entry) {
         var entry = entries[template.key] ?? template
+        // Si lo sacás de "Leído", tampoco cuenta más en las rutas por haberlo leído en Marvel Comics.
+        if entry.status == .read && entry.isIssue { GuideProgress.shared.forget(entry.id) }
         entry.status = entry.status == status ? nil : status
         save(entry)
         shareWithFriends(entry.key)
@@ -169,6 +171,7 @@ final class RealLibrary {
             entry.status = .reading
         }
         if entry.coverURL == nil { entry.coverURL = template.coverURL }
+        if entry.series == nil { entry.series = template.series }
         save(entry)
         shareWithFriends(entry.key)
         // "Ana empezó / terminó …" en la actividad de tus amigos (solo números).
@@ -359,6 +362,44 @@ final class RealLibrary {
         entry.characters = template.characters
         if entry.series == nil { entry.series = template.series }
         entries[entry.key] = entry
+        if let data = try? JSONEncoder().encode(Array(entries.values)) {
+            UserDefaults.standard.set(data, forKey: Self.storageKey)
+        }
+    }
+
+    /// Completa lo que falta de los números que leíste (lo de Marvel Comics se guardaba sin serie, y lo de tus archivos
+    /// sin guionistas): la serie de todos con una consulta cada 100, y guionistas y personajes de hasta 15 por vez.
+    private var completing = false
+    func completeMissing() async {
+        guard !completing, !ComicVineKey.current.isEmpty else { return }
+        completing = true
+        defer { completing = false }
+        let read = entries.values.filter { $0.isIssue && $0.status == .read && $0.id > 0 }
+        let noSeries = read.filter { $0.series == nil }.map(\.id)
+        if !noSeries.isEmpty, let found = try? await ComicVineKey.client.issues(ids: Array(noSeries.prefix(300))) {
+            for issue in found {
+                guard var entry = entries["issue-\(issue.id)"], entry.series == nil,
+                      let volume = issue.volume, let name = volume.name else { continue }
+                entry.series = Ref(id: volume.id, name: name)
+                entries[entry.key] = entry
+            }
+            persist()
+        }
+        // Se pregunta una sola vez por número: hay cómics sin autores cargados en Comic Vine.
+        let key = "stats.creditsAsked"
+        var asked = Set(UserDefaults.standard.array(forKey: key) as? [Int] ?? [])
+        let pending = read.filter { $0.writers.isEmpty && $0.characters.isEmpty && !asked.contains($0.id) }
+            .sorted { $0.finishedAt > $1.finishedAt }.prefix(15)
+        for entry in pending {
+            guard !Task.isCancelled, let detail = try? await ComicVineKey.client.issue(id: entry.id) else { return }
+            completeCredits(Self.makeEntry(detail))
+            asked.insert(entry.id)
+            UserDefaults.standard.set(Array(asked), forKey: key)
+            try? await Task.sleep(for: .milliseconds(1200))
+        }
+    }
+
+    private func persist() {
         if let data = try? JSONEncoder().encode(Array(entries.values)) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
         }

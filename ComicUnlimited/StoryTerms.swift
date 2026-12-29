@@ -32,7 +32,7 @@ struct StoryTermsSheet: View {
                         .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
                     if page == 2 {
                         Picker("Camino", selection: $path) {
-                            ForEach(RoutePath.allCases) { Text($0.label).tag($0) }
+                            ForEach(RoutePath.ready) { Text($0.label).tag($0) }
                         }
                         .pickerStyle(.segmented)
                     }
@@ -88,7 +88,7 @@ struct StoryTermsSheet: View {
         switch page {
         case 0: return "La ruta sigue la historia, no la fecha en que salió cada cómic. Cada rectángulo del dibujo es un número y la línea es la historia."
         case 1: return "Un tie-in es un número de otra serie que se conecta con la historia. Algunos importan más que otros."
-        default: return "Tocá cada camino para ver qué incluye. El tuyo se elige con la ruedita de la ruta."
+        default: return "Tocá cada camino para ver qué incluye. El tuyo se elige con la ruedita de la ruta, y ahí también podés armar uno Personalizado."
         }
     }
 
@@ -101,7 +101,7 @@ struct StoryTermsSheet: View {
         switch path {
         case .essential: return [.core, .essential, .epilogue]
         case .withExtras: return [.prelude, .core, .essential, .complementary, .epilogue]
-        case .everything: return [.prelude, .core, .essential, .complementary, .redskies, .epilogue]
+        case .everything, .custom: return [.prelude, .core, .essential, .complementary, .redskies, .epilogue]
         }
     }
 }

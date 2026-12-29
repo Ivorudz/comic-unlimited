@@ -66,7 +66,7 @@ enum StoryKind: String, Decodable {
     }
 }
 
-struct RouteStory: Decodable {
+struct RouteStory: Decodable, Identifiable {
     let id: String
     let title: String
     let kind: StoryKind
@@ -116,8 +116,20 @@ enum RouteStories {
         let steps: [[[Int]]]
     }
 
+    private struct Medal: Decodable {
+        let cvID: Int
+        let story: String
+        init(from decoder: Decoder) throws {
+            var c = try decoder.unkeyedContainer()
+            cvID = try c.decode(Int.self)
+            story = try c.decode(String.self)
+        }
+    }
+
     private struct File: Decodable {
         let stories: [RouteStory]
+        /// En cada ruta, detrás de qué número va la medalla de cada historia.
+        let medals: [String: [Medal]]
         let moves: [String: Move]
     }
 
@@ -135,6 +147,25 @@ enum RouteStories {
             }
         }
         return map
+    }()
+
+    /// Todas las historias, de la más vieja a la más nueva.
+    static var all: [RouteStory] { file?.stories ?? [] }
+
+    private static let byID: [String: RouteStory] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    static func story(_ id: String) -> RouteStory? { byID[id] }
+
+    private static let stops: [String: [(cvID: Int, story: RouteStory)]] = (file?.medals ?? [:]).mapValues { list in
+        list.compactMap { stop in byID[stop.story].map { (cvID: stop.cvID, story: $0) } }
+    }
+
+    /// Las medallas de una ruta, en orden: la historia y el número donde termina.
+    static func medalStops(_ routeID: String) -> [(cvID: Int, story: RouteStory)] { stops[routeID] ?? [] }
+
+    /// Las historias que tienen medalla en alguna ruta.
+    static let withMedal: [RouteStory] = {
+        let ids = Set(stops.values.flatMap { list in list.map { $0.story.id } })
+        return all.filter { ids.contains($0.id) }
     }()
 
     static func place(_ cvID: Int) -> StoryPlace? { places[cvID] }

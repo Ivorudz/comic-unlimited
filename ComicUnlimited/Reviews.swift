@@ -420,8 +420,11 @@ struct CommunityView: View {
                 let sameSpace = loadedFor?.hasPrefix("\(community.activeID)|") == true
                 let wasSignedOut = loadedFor?.hasSuffix("|") == true
                 if loadedFor != key && !(sameSpace && wasSignedOut) {
-                    feed = []
+                    // Lo último que se vio (guardado en el iPhone) aparece enseguida; lo nuevo llega por detrás.
+                    feed = community.cachedFeed
                     feedError = nil
+                    loadedFor = key
+                    loadedAt = .distantPast
                 } else if Date().timeIntervalSince(loadedAt) < 180 {
                     return
                 }
@@ -481,7 +484,10 @@ struct CommunityView: View {
             }
         }
         loadingFeed = false
+        let space = community.activeID
         await SocialStore.shared.loadHome(feed: feed)
+        // Se guarda para la próxima vez (si mientras tanto no cambiaste de comunidad).
+        if space == community.activeID && feedError == nil && !Task.isCancelled { community.saveCache(feed: feed) }
     }
 }
 

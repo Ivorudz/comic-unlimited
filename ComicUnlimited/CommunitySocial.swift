@@ -12,13 +12,13 @@ import Observation
 // La actividad y el avance en las rutas se comparten solo si "Compartir mis listas con mis amigos" está prendido.
 // Las pantallas están en CommunitySocialViews.swift.
 
-struct SocialAuthor: Decodable, Hashable {
+struct SocialAuthor: Codable, Hashable {
     let username: String?
     let avatar: String?
 }
 
 /// Una respuesta a un comentario.
-struct ReplyItem: Decodable, Identifiable, Hashable {
+struct ReplyItem: Codable, Identifiable, Hashable {
     let id: String
     let reviewUser: String
     let comicKey: String
@@ -32,7 +32,7 @@ struct ReplyItem: Decodable, Identifiable, Hashable {
     var date: Date? { Community.date(createdAt) }
 }
 
-struct ReactionItem: Decodable, Hashable {
+struct ReactionItem: Codable, Hashable {
     let reviewUser: String
     let comicKey: String
     let userId: String
@@ -40,7 +40,7 @@ struct ReactionItem: Decodable, Hashable {
 }
 
 /// Un cómic que te recomendó un amigo.
-struct Recommendation: Decodable, Identifiable, Hashable {
+struct Recommendation: Codable, Identifiable, Hashable {
     let id: String
     let fromUser: String
     let toUser: String
@@ -64,7 +64,7 @@ enum ActivityVerb: String {
 }
 
 /// "Ana terminó X #1", "Ana ganó una medalla en Avengers"…
-struct ActivityItem: Decodable, Identifiable, Hashable {
+struct ActivityItem: Codable, Identifiable, Hashable {
     let id: String
     let userId: String
     let verb: String
@@ -97,7 +97,7 @@ struct ClubItem: Codable, Hashable {
     var c: String?
 }
 
-struct Club: Decodable, Identifiable, Hashable {
+struct Club: Codable, Identifiable, Hashable {
     let id: String
     let owner: String
     let name: String
@@ -129,7 +129,7 @@ struct ClubMember: Decodable, Identifiable, Hashable {
     var username: String { who?.username ?? "alguien" }
 }
 
-struct RouteProgressRow: Decodable, Identifiable, Hashable {
+struct RouteProgressRow: Codable, Identifiable, Hashable {
     let userId: String
     let route: String
     let points: Int
@@ -247,6 +247,26 @@ final class SocialStore {
         routeRows = []
     }
 
+    // MARK: Lo último que se vio, guardado en el iPhone (CommunityCache.swift)
+
+    /// (Se llama mientras se arma `Community.shared`: por eso recibe los silenciados y no lo usa.)
+    func restore(_ saved: CommunityCache, muted: Set<String>) {
+        reactions = saved.reactions
+        replyCounts = saved.replyCounts
+        recommendations = saved.recommendations.filter { !muted.contains($0.fromUser) }
+        repliesToMe = saved.replies.filter { !muted.contains($0.author) }
+        activity = saved.activity.filter { !muted.contains($0.userId) }
+        clubs = saved.clubs
+        routeRows = saved.routeRows
+    }
+
+    func cache(account: String, feed: [RemoteReview], friends: [CommunityProfile], requests: [CommunityProfile],
+               pending: [CommunityProfile]) -> CommunityCache {
+        CommunityCache(account: account, savedAt: Date(), feed: feed, friends: friends, requests: requests, pending: pending,
+                       recommendations: recommendations, replies: repliesToMe, activity: activity, clubs: clubs,
+                       routeRows: routeRows, reactions: reactions, replyCounts: replyCounts)
+    }
+
     static func key(_ user: String, _ comicKey: String) -> String { user + "|" + comicKey }
 
     static func encode(_ text: String) -> String {
@@ -284,8 +304,9 @@ final class SocialStore {
         guard !keys.isEmpty else { return }
         let filter = "comic_key=in.(\(keys.joined(separator: ",")))"
         struct ReplyRef: Decodable { let reviewUser: String; let comicKey: String }
-        let found: [ReactionItem] = (try? await community.rest("GET", "reactions?select=review_user,comic_key,user_id,emoji&\(filter)&limit=2000")) ?? []
-        let refs: [ReplyRef] = (try? await community.rest("GET", "replies?select=review_user,comic_key&\(filter)&limit=2000")) ?? []
+        // Sin internet quedan las que ya se veían.
+        guard let found: [ReactionItem] = try? await community.rest("GET", "reactions?select=review_user,comic_key,user_id,emoji&\(filter)&limit=2000"),
+              let refs: [ReplyRef] = try? await community.rest("GET", "replies?select=review_user,comic_key&\(filter)&limit=2000") else { return }
         let wanted = Set(pairs.map { Self.key($0.0, $0.1) })
         for key in wanted {
             reactions[key] = []
@@ -351,7 +372,7 @@ final class SocialStore {
     /// Lo que te respondieron a tus comentarios.
     func loadRepliesToMe() async {
         guard community.social, let me = myID else { return }
-        let list: [ReplyItem] = (try? await community.rest("GET", "replies?select=\(Self.replyColumns)&review_user=eq.\(me)&author=neq.\(me)&order=created_at.desc&limit=20")) ?? []
+        guard let list: [ReplyItem] = try? await community.rest("GET", "replies?select=\(Self.replyColumns)&review_user=eq.\(me)&author=neq.\(me)&order=created_at.desc&limit=20") else { return }
         repliesToMe = list.filter { !community.isMuted($0.author) }
     }
 
@@ -363,7 +384,7 @@ final class SocialStore {
 
     func loadRecommendations() async {
         guard community.social, let me = myID else { return }
-        let list: [Recommendation] = (try? await community.rest("GET", "recommendations?select=\(Self.recommendationColumns)&to_user=eq.\(me)&order=created_at.desc&limit=30")) ?? []
+        guard let list: [Recommendation] = try? await community.rest("GET", "recommendations?select=\(Self.recommendationColumns)&to_user=eq.\(me)&order=created_at.desc&limit=30") else { return }
         recommendations = list.filter { !community.isMuted($0.fromUser) }
     }
 
@@ -403,7 +424,7 @@ final class SocialStore {
 
     func loadActivity() async {
         guard community.social, let me = myID else { return }
-        let list: [ActivityItem] = (try? await community.rest("GET", "activity?select=\(Self.activityColumns)&user_id=neq.\(me)&order=created_at.desc&limit=40")) ?? []
+        guard let list: [ActivityItem] = try? await community.rest("GET", "activity?select=\(Self.activityColumns)&user_id=neq.\(me)&order=created_at.desc&limit=40") else { return }
         activity = list.filter { !community.isMuted($0.userId) }
     }
 
@@ -488,7 +509,8 @@ final class SocialStore {
     /// Puntos de vos y tus amigos en todas las rutas.
     func loadRouteRows() async {
         guard community.social else { return }
-        routeRows = (try? await community.rest("GET", "route_progress?select=\(Self.routeColumns)&order=points.desc&limit=500")) ?? []
+        guard let rows: [RouteProgressRow] = try? await community.rest("GET", "route_progress?select=\(Self.routeColumns)&order=points.desc&limit=500") else { return }
+        routeRows = rows
     }
 
     /// Puntos de vos y tus amigos en una ruta.
@@ -506,7 +528,8 @@ final class SocialStore {
 
     func loadClubs() async {
         guard community.social else { return }
-        clubs = (try? await community.rest("GET", "clubs?select=\(Self.clubColumns)&order=created_at.desc&limit=50")) ?? []
+        guard let list: [Club] = try? await community.rest("GET", "clubs?select=\(Self.clubColumns)&order=created_at.desc&limit=50") else { return }
+        clubs = list
     }
 
     func club(_ id: String) async throws -> Club? {

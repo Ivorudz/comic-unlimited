@@ -1,10 +1,11 @@
 import SwiftUI
 
 // Pantallas de cada ruta de la guía "Por dónde empezar":
-// - Tres caminos: La historia, Completa (suma Prelude y tie-ins, sin los Red skies) y Todo.
+// - Cuatro caminos: La historia, Completa (suma Prelude y tie-ins, sin los Red skies), Todo y Personalizado.
 // - Dos formas de verlo: Bloques (lista por eras) o Camino (paradas con tapas en zigzag, tipo juego).
 // - Punto de partida a elección ("Empezá por acá" recomendados, comienzo de cada era o cualquier parada).
-// - "Seguí por acá", medallas por era, cartel de puntos y detalle de cada parada.
+// - "Seguí por acá", medallas por era y por historia (StoryMedals.swift), puntos y detalle de cada parada.
+// - Al volver de leer: baja hasta donde llegaste y festeja (RouteCelebration.swift).
 // Los datos y los puntos están en GuideData.swift.
 
 /// Las paradas de una era.
@@ -60,8 +61,30 @@ enum GuideLayout {
         block.indices.filter { read.contains(route.items[$0].cvID) }.count
     }
 
-    static func points(_ block: RouteBlock) -> Int {
-        block.count * (block.isExtra ? GuideProgress.pointsPerExtra : GuideProgress.pointsPerIssue)
+    static func points(_ item: RouteItem) -> Int {
+        item.isExtra ? GuideProgress.pointsPerExtra : GuideProgress.pointsPerIssue
+    }
+
+    /// Los puntos que sumarías leyendo lo que te falta de esa parada.
+    static func pointsLeft(_ route: RouteData, _ block: RouteBlock, _ read: Set<Int>) -> Int {
+        block.indices.reduce(0) { total, index in
+            let item = route.items[index]
+            return read.contains(item.cvID) ? total : total + points(item)
+        }
+    }
+
+    /// Las medallas de historias que van después de cada parada (por el id de la parada).
+    static func medals(_ route: RouteData, _ blocks: [RouteBlock]) -> [Int: [RouteStory]] {
+        var result: [Int: [RouteStory]] = [:]
+        guard let first = blocks.first?.id else { return result }
+        let positions = GuideRoutesStore.positions(route)
+        var index = 0
+        for stop in RouteStories.medalStops(route.id) {
+            guard let position = positions[stop.cvID], position >= first else { continue }
+            while index + 1 < blocks.count && blocks[index + 1].id <= position { index += 1 }
+            result[blocks[index].id, default: []].append(stop.story)
+        }
+        return result
     }
 
     /// Cómo se llama un punto de partida.
@@ -84,13 +107,6 @@ extension LocalLibrary {
     }
 }
 
-/// El cartel de "+N puntos".
-struct GuideCheer: Identifiable, Equatable {
-    let id = UUID()
-    let title: String
-    let text: String
-}
-
 // MARK: - Pantalla de una ruta
 
 struct GuideRouteView: View {
@@ -111,17 +127,24 @@ private struct GuideRouteScreen: View {
     @State private var showSettings = false
     @State private var showTerms = false
     @AppStorage(StoryTerms.seenKey) private var termsSeen = false
-    @State private var cheer: GuideCheer?
-    @State private var cheers = 0
+    @State private var openMedal: RouteStory?
+    /// El festejo al volver de leer (RouteCelebration.swift).
+    @State private var visible = false
+    @State private var revealed: Set<Int> = []
+    @State private var gain: RouteGain?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var progress: GuideProgress { GuideProgress.shared }
 
     var body: some View {
         let modern = AppearanceSettings.shared.modernRoutes
-        let read = progress.readSet()
+        // Lo recién leído aparece sin marcar hasta que la animación pasa por ahí.
+        let trip = RouteTrip.shared
+        let allRead = progress.readSet()
+        let read = allRead.subtracting(trip.news(route, read: allRead).subtracting(revealed))
         let path = progress.path(route.id)
         let start = progress.start(route.id)
-        let blocks = GuideRoutesStore.blocks(route, path: path, from: start)
+        let blocks = GuideRoutesStore.blocks(route, path: path, parts: progress.parts(route.id), from: start)
+        let medals = GuideLayout.medals(route, blocks)
         let sections = GuideLayout.sections(route, blocks)
         let eras = GuideLayout.eraCounts(route, read)
         let next = progress.next(route, path: path, read: read)
@@ -151,9 +174,9 @@ private struct GuideRouteScreen: View {
                         .padding(.top, 6)
 
                     if showsWay {
-                        wayContent(sections: sections, eras: eras, next: next, path: path, read: read, owned: owned)
+                        wayContent(sections: sections, eras: eras, next: next, path: path, read: read, owned: owned, medals: medals)
                     } else {
-                        blocksContent(sections: sections, eras: eras, next: next, path: path, read: read, owned: owned)
+                        blocksContent(sections: sections, eras: eras, next: next, path: path, read: read, owned: owned, medals: medals)
                     }
 
                     Text("Orden: \(route.source). Tapas: Comic Vine; pertenecen a sus editoriales.")
@@ -163,6 +186,11 @@ private struct GuideRouteScreen: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 90)
+            }
+            // Volviste de leer: se festeja lo nuevo.
+            .task(id: "\(visible)|\(trip.openReaders)") {
+                guard visible, trip.openReaders == 0 else { return }
+                await celebrate(proxy)
             }
             // "Ir a donde estoy": lleva a la parada que te toca.
             .overlay(alignment: .bottomTrailing) {
@@ -220,31 +248,67 @@ private struct GuideRouteScreen: View {
         .navigationTitle(route.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .overlay(alignment: .top) {
-            if let cheer {
-                CheerBanner(cheer: cheer, color: info.color)
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .onTapGesture { withAnimation { self.cheer = nil } }
+        .overlay {
+            if let gain {
+                RouteGainOverlay(gain: gain, color: info.color) { withAnimation { self.gain = nil } }
+                    .id(gain.id)
+                    .transition(.opacity)
             }
         }
-        .task(id: cheer?.id) {
-            guard cheer != nil else { return }
-            try? await Task.sleep(for: .seconds(2.8))
-            withAnimation { cheer = nil }
-        }
-        .sensoryFeedback(.success, trigger: cheers)
         // Lo que abras desde acá recuerda que venís de esta ruta ("Siguiente número" la sigue).
-        .onAppear { BrowsingContext.current = ReadContext.route(route.id, title: route.title) }
+        .onAppear {
+            BrowsingContext.current = ReadContext.route(route.id, title: route.title)
+            visible = true
+        }
+        .onDisappear { visible = false }
+        .sheet(item: $openMedal) { StoryMedalSheet(story: $0, route: route) }
         .sheet(isPresented: $showTerms) { StoryTermsSheet() }
         .sheet(isPresented: $showSettings) {
             RouteSettingsSheet(route: route) {
                 let current = progress.path(route.id)
-                return saveList(blocks: GuideRoutesStore.blocks(route, path: current, from: progress.start(route.id)),
+                return saveList(blocks: GuideRoutesStore.blocks(route, path: current, parts: progress.parts(route.id), from: progress.start(route.id)),
                                 path: current)
             }
             .presentationDetents([.medium, .large])
         }
+    }
+
+    /// Al volver de leer: la pantalla baja desde donde empezaste hasta donde terminaste, los números se marcan
+    /// al pasar y al final aparecen el confeti, los puntos y las medallas.
+    private func celebrate(_ proxy: ScrollViewProxy) async {
+        let read = progress.readSet()
+        let trip = RouteTrip.shared
+        let news = trip.news(route, read: read)
+        guard !news.isEmpty else { return }
+        defer {
+            trip.celebrated(news, in: route.id)
+            revealed = []
+        }
+        try? await Task.sleep(for: .milliseconds(350))
+        guard !Task.isCancelled else { return }
+        if !reduceMotion {
+            let blocks = GuideRoutesStore.blocks(route, path: progress.path(route.id), parts: progress.parts(route.id),
+                                                 from: progress.start(route.id))
+            let touched = blocks.indices.filter { i in blocks[i].indices.contains { news.contains(route.items[$0].cvID) } }
+            if let last = touched.last, let first = touched.first {
+                // Si leíste cosas muy separadas, se recorre solo el último tramo.
+                let from = max(first, last - 30)
+                proxy.scrollTo(blocks[from].id, anchor: .center)
+                try? await Task.sleep(for: .milliseconds(500))
+                let step = min(4.5, max(1.2, Double(last - from + 1) * 0.5)) / Double(last - from + 1)
+                for i in from...last {
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.linear(duration: step)) {
+                        proxy.scrollTo(blocks[i].id, anchor: .center)
+                        revealed.formUnion(blocks[i].indices.map { route.items[$0].cvID })
+                    }
+                    try? await Task.sleep(for: .seconds(step))
+                }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        revealed.formUnion(news)
+        withAnimation { gain = RouteGain(route: route, read: read, news: news) }
     }
 
     /// La primera vez que aparece un Prelude, Core, tie-in… se explica con dibujos.
@@ -269,7 +333,7 @@ private struct GuideRouteScreen: View {
                     .font(.subheadline)
                     .foregroundStyle(Theme.ink2)
                 Spacer(minLength: 4)
-                Label("\(score.medals)/\(score.eras)", systemImage: "medal.fill")
+                Label("\(score.medals + score.stories)/\(score.eras + score.storyTotal)", systemImage: "medal.fill")
                     .font(.subheadline.weight(.bold).monospacedDigit())
                     .foregroundStyle(Theme.ink2)
                 Text("\(score.points) pts")
@@ -296,7 +360,7 @@ private struct GuideRouteScreen: View {
         let essential = eras.reduce(EraCount()) { EraCount(total: $0.total + $1.total, read: $0.read + $1.read) }
         return ModernRouteHeader(info: info, title: route.title,
                                  essentialRead: essential.read, essentialTotal: essential.total,
-                                 medals: score.medals, eras: score.eras, points: score.points,
+                                 medals: score.medals + score.stories, eras: score.eras + score.storyTotal, points: score.points,
                                  line: "\(path.label) · \(GuideLayout.startName(route, start))")
     }
 
@@ -319,7 +383,7 @@ private struct GuideRouteScreen: View {
 
     @ViewBuilder
     private func blocksContent(sections: [EraSection], eras: [EraCount], next: RouteBlock?,
-                               path: RoutePath, read: Set<Int>, owned: [Int: LocalComic]) -> some View {
+                               path: RoutePath, read: Set<Int>, owned: [Int: LocalComic], medals: [Int: [RouteStory]]) -> some View {
         ForEach(sections) { section in
             EraHeader(era: section.era, count: section.id < eras.count ? eras[section.id] : EraCount())
                 .padding(.top, 22)
@@ -329,10 +393,14 @@ private struct GuideRouteScreen: View {
                 BlockRow(route: route, info: info, block: block, path: path,
                          readCount: GuideLayout.readCount(route, block, read),
                          ownedCount: block.indices.filter { owned[route.items[$0].cvID] != nil }.count,
-                         isNext: block.id == next?.id)
+                         isNext: block.id == next?.id,
+                         points: GuideLayout.pointsLeft(route, block, read))
                     .id(block.id)
                     .onAppear { explainOnce(block) }
                     .padding(.bottom, 6)
+                ForEach(medals[block.id] ?? []) { story in
+                    StoryMedalStop(story: story, read: read, color: info.color, way: false) { openMedal = story }
+                }
             }
         }
     }
@@ -341,7 +409,7 @@ private struct GuideRouteScreen: View {
 
     @ViewBuilder
     private func wayContent(sections: [EraSection], eras: [EraCount], next: RouteBlock?,
-                            path: RoutePath, read: Set<Int>, owned: [Int: LocalComic]) -> some View {
+                            path: RoutePath, read: Set<Int>, owned: [Int: LocalComic], medals: [Int: [RouteStory]]) -> some View {
         let order = Dictionary(uniqueKeysWithValues: sections.flatMap(\.blocks).enumerated().map { ($0.element.id, $0.offset) })
         Color.clear.frame(height: 18)
         ForEach(sections) { section in
@@ -352,9 +420,13 @@ private struct GuideRouteScreen: View {
                         left: (order[block.id] ?? 0) % 2 == 0,
                         readCount: GuideLayout.readCount(route, block, read),
                         owned: owned,
-                        isNext: block.id == next?.id)
+                        isNext: block.id == next?.id,
+                        points: GuideLayout.pointsLeft(route, block, read))
                     .id(block.id)
                     .onAppear { explainOnce(block) }
+                ForEach(medals[block.id] ?? []) { story in
+                    StoryMedalStop(story: story, read: read, color: info.color, way: true) { openMedal = story }
+                }
             }
         }
         WayEnd(color: info.color)
@@ -382,26 +454,6 @@ private struct GuideRouteScreen: View {
 }
 
 // MARK: - Piezas
-
-private struct CheerBanner: View {
-    let cheer: GuideCheer
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "star.circle.fill").font(.title2).foregroundStyle(Theme.yellow)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(cheer.title).font(.subheadline.weight(.black)).foregroundStyle(.white)
-                Text(cheer.text).font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.9))
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(color, in: Capsule())
-        .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
-        .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
-    }
-}
 
 private struct EraHeader: View {
     let era: RouteEra
@@ -438,7 +490,7 @@ private struct BlockBadges: View {
             if isStart { badge("★ Empezá por acá", Theme.magenta) }
             if block.isEvent { badge("⚡ Evento", Color(hex: 0xE65C00)) }
             if let place = block.place { StoryRoleBadge(role: place.role) }
-            if block.isExtra { badge("Extra ×2", Theme.cyan) }
+            if block.isExtra { badge("Vale ×2", Theme.cyan) }
         }
     }
 
@@ -483,6 +535,8 @@ private struct BlockRow: View {
     let readCount: Int
     let ownedCount: Int
     let isNext: Bool
+    /// Los puntos que sumarías leyendo lo que falta.
+    let points: Int
 
     var body: some View {
         HStack(spacing: 10) {
@@ -515,6 +569,7 @@ private struct BlockRow: View {
                             .foregroundStyle(Theme.magenta)
                             .labelStyle(.titleAndIcon)
                     }
+                    if points > 0 { PointsChip(points: points) }
                     Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Theme.ink2.opacity(0.6))
                 }
                 .contentShape(Rectangle())
@@ -590,12 +645,13 @@ private struct WayStop: View {
     let readCount: Int
     let owned: [Int: LocalComic]
     let isNext: Bool
+    let points: Int
     private var covers: GuideCovers { GuideCovers.shared }
 
     var body: some View {
         let done = readCount >= block.count
         let coverWidth: CGFloat = block.isExtra ? 62 : 86
-        let height: CGFloat = block.isExtra ? (block.place == nil ? 128 : 146) : 172
+        let height: CGFloat = block.isExtra ? (block.place == nil ? 128 : 150) : 176
         let firstID = route.items[block.indices[0]].cvID
         GeometryReader { geo in
             let width = geo.size.width
@@ -679,10 +735,14 @@ private struct WayStop: View {
             }
             .font(.caption.monospacedDigit())
             if let place = block.place { StoryRoleBadge(role: place.role) }
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .font(.title3)
-                .foregroundStyle(done ? info.color : Theme.ink2.opacity(0.6))
-                .accessibilityLabel(done ? "Leído" : "Sin leer")
+            HStack(spacing: 6) {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(done ? info.color : Theme.ink2.opacity(0.6))
+                    .accessibilityLabel(done ? "Leído" : "Sin leer")
+                // Lo que sumarías leyendo lo que te falta de esta parada.
+                if points > 0 { PointsChip(points: points) }
+            }
         }
     }
 }
@@ -881,11 +941,37 @@ private struct RouteSettingsSheet: View {
                             Text(option.label).tag(option)
                         }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.inline)
+                    .labelsHidden()
                 } header: {
                     Text("Camino")
                 } footer: {
                     Text(path.explanation)
+                }
+
+                if path == .custom {
+                    let parts = progress.parts(route.id)
+                    Section {
+                        ForEach(RoutePart.allCases) { part in
+                            Toggle(isOn: Binding(get: { progress.parts(route.id).contains(part) },
+                                                 set: { progress.setPart(part, on: $0, for: route.id) })) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    if let role = part.role {
+                                        StoryRoleBadge(role: role)
+                                    } else {
+                                        Text(part.label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                                    }
+                                    Text(part.meaning).font(.caption).foregroundStyle(Theme.ink2)
+                                }
+                            }
+                            // Siempre queda al menos una prendida.
+                            .disabled(parts == [part])
+                        }
+                    } header: {
+                        Text("Qué aparece")
+                    } footer: {
+                        Text("Lo que prendas aparece en la ruta y cuenta para \"Seguí por acá\" y \"Siguiente número\". Solo cambia esta ruta.")
+                    }
                 }
 
                 Section("Cómo verlo") {
@@ -1003,7 +1089,8 @@ struct GuideBlockView: View {
 
     var body: some View {
         if let route = GuideRoutesStore.route(routeID),
-           let block = GuideRoutesStore.blocks(route, path: RoutePath(rawValue: pathRaw) ?? .essential, from: blockID).first {
+           let block = GuideRoutesStore.blocks(route, path: RoutePath(rawValue: pathRaw) ?? .essential,
+                                                parts: progress.parts(routeID), from: blockID).first {
             content(route, block)
         } else {
             ContentUnavailableView("No se encontró esta parada", systemImage: "exclamationmark.triangle")
@@ -1096,6 +1183,7 @@ struct GuideBlockView: View {
                         Text(mine == nil ? "No lo tenés" : "En tu Biblioteca")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(mine == nil ? Theme.ink2 : Theme.magenta)
+                        if !done { PointsChip(points: GuideLayout.points(item)) }
                     }
                 }
             }

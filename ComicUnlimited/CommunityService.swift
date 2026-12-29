@@ -37,8 +37,8 @@ struct CommunityProfile: Codable, Identifiable, Hashable {
 }
 
 /// Un comentario o puntaje (tuyo o de un amigo) guardado en la base de datos.
-struct RemoteReview: Decodable, Identifiable, Hashable {
-    struct Author: Decodable, Hashable { let username: String?; let avatar: String? }
+struct RemoteReview: Codable, Identifiable, Hashable {
+    struct Author: Codable, Hashable { let username: String?; let avatar: String? }
     let userId: String
     let comicKey: String
     let cvId: Int?
@@ -179,6 +179,27 @@ final class Community {
     private(set) var requests: [CommunityProfile] = []
     private(set) var pending: [CommunityProfile] = []
 
+    /// Lo último que se vio de esta comunidad, guardado en el iPhone (CommunityCache.swift).
+    private(set) var cachedFeed: [RemoteReview] = []
+
+    private func restoreCache() {
+        cachedFeed = []
+        guard let session, let saved = CommunityCache.load(space: activeID, account: session.userID) else { return }
+        cachedFeed = saved.feed.filter { !isMuted($0.userId) }
+        friends = saved.friends
+        requests = saved.requests.filter { !isMuted($0.id) }
+        pending = saved.pending
+        SocialStore.shared.restore(saved, muted: Set(muted.keys))
+    }
+
+    /// Guarda lo que se está viendo para la próxima vez que abras la app.
+    func saveCache(feed: [RemoteReview]) {
+        guard let session else { return }
+        cachedFeed = feed
+        SocialStore.shared.cache(account: session.userID, feed: feed, friends: friends, requests: requests, pending: pending)
+            .save(space: activeID)
+    }
+
     var isConfigured: Bool { base != nil && !apiKey.isEmpty }
     var isLoggedIn: Bool { session != nil }
 
@@ -225,6 +246,7 @@ final class Community {
         requests = []
         pending = []
         SocialStore.shared.reset()
+        restoreCache()
     }
 
     private func saveSpaces() {
@@ -372,6 +394,8 @@ final class Community {
         friends = []
         requests = []
         pending = []
+        cachedFeed = []
+        CommunityCache.remove(space: activeID)
         SocialStore.shared.reset()
         SecretBox.set(nil, service: Self.secretService, account: Self.sessionAccount(activeID))
         UserDefaults.standard.removeObject(forKey: scoped(Self.profileKey))
@@ -798,7 +822,8 @@ final class Community {
             friends = []; requests = []; pending = []
             return
         }
-        let list: [CommunityProfile] = (try? await rest("GET", "profiles?select=\(profileColumns)&id=in.(\(ids.joined(separator: ",")))")) ?? []
+        // Sin internet se sigue viendo lo último.
+        guard let list: [CommunityProfile] = try? await rest("GET", "profiles?select=\(profileColumns)&id=in.(\(ids.joined(separator: ",")))") else { return }
         let sorted = list.sorted { $0.username < $1.username }
         friends = sorted.filter { iFollow.contains($0.id) && followMe.contains($0.id) }
         requests = sorted.filter { followMe.contains($0.id) && !iFollow.contains($0.id) && !isMuted($0.id) }

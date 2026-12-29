@@ -11,6 +11,8 @@ enum ProfileRoute: Hashable {
     case readerOptions
     case storage
     case stats
+    /// Estadísticas → "Ver todos" (nil = de siempre).
+    case statsTop(ReadingStats.TopKind, year: Int?)
     case medals
     case reviews
     case yearReview
@@ -29,6 +31,7 @@ struct ProfileDestination: View {
             case .readerOptions: ReaderSettingsSheet(embedded: true)
             case .storage: StorageScreen()
             case .stats: ProfileStatsScreen()
+            case .statsTop(let kind, let year): StatsTopScreen(kind: kind, year: year)
             case .medals: MedalsScreen()
             case .reviews: MyReviewsScreen()
             case .yearReview: YearReviewScreen()
@@ -53,6 +56,8 @@ struct ReadItem: Identifiable {
     let writers: [RealLibrary.Ref]
     let characters: [RealLibrary.Ref]
     let rating: Int?
+    /// Leído en una versión vieja que no guardaba el día: cuenta en el año, pero no en el calendario ni en las rachas.
+    var undated = false
 }
 
 struct ReadingStats {
@@ -90,13 +95,23 @@ struct ReadingStats {
             return publisherBySeries[series] ?? asked[String(series)]
         }
 
+        // La serie de cada número, para los que se guardaron sin ella: de tus archivos o de las rutas.
+        let bySeriesOfFile = Dictionary(local.compactMap { comic -> (Int, RealLibrary.Ref)? in
+            guard let issue = comic.cvIssueID, let id = comic.cvSeriesID else { return nil }
+            return (issue, RealLibrary.Ref(id: id, name: comic.cvSeriesName ?? comic.displayTitle))
+        }, uniquingKeysWith: { a, _ in a })
+        func seriesOf(_ issue: Int, _ known: RealLibrary.Ref?) -> RealLibrary.Ref? {
+            known ?? bySeriesOfFile[issue] ?? routeIssue(issue).map { RealLibrary.Ref(id: 0, name: $0.series) }
+        }
+
         var items: [ReadItem] = []
         var seen = Set<Int>()
         for entry in RealLibrary.shared.entries.values where entry.isIssue && entry.status == .read {
             seen.insert(entry.id)
+            let series = seriesOf(entry.id, entry.series)
             items.append(ReadItem(id: entry.key, date: Date(timeIntervalSince1970: entry.finishedAt),
-                                  title: entry.title, cover: entry.coverURL, series: entry.series,
-                                  publisher: publisher(issue: entry.id, series: entry.series?.id),
+                                  title: entry.title, cover: entry.coverURL, series: series,
+                                  publisher: publisher(issue: entry.id, series: series?.id),
                                   writers: entry.writers, characters: entry.characters, rating: entry.rating))
         }
         for comic in local where comic.isFinished {
@@ -107,8 +122,27 @@ struct ReadingStats {
                                   series: comic.cvSeriesID.map { RealLibrary.Ref(id: $0, name: comic.cvSeriesName ?? comic.displayTitle) },
                                   publisher: comic.cvPublisher, writers: [], characters: [], rating: nil))
         }
+        // Lo que está marcado en las rutas desde versiones viejas (la app empezó en 2026 y no guardaba el día).
+        for id in GuideProgress.shared.markedIDs where !seen.contains(id) {
+            guard let found = routeIssue(id) else { continue }
+            seen.insert(id)
+            items.append(ReadItem(id: "ruta-\(id)", date: Date(timeIntervalSince1970: 1_796_083_200),
+                                  title: CVText.issueTitle(series: found.series, number: found.number), cover: nil,
+                                  series: seriesOf(id, nil), publisher: publisher(issue: id, series: bySeriesOfFile[id]?.id),
+                                  writers: [], characters: [], rating: nil, undated: true))
+        }
         items.sort { $0.date > $1.date }
         return ReadingStats(reads: items, sessions: ReadingHistory.shared.sessions)
+    }
+
+    /// Serie y número de un cómic que está en alguna ruta.
+    private static func routeIssue(_ cvID: Int) -> (series: String, number: String)? {
+        for info in RouteInfo.all {
+            guard let route = GuideRoutesStore.route(info.id), let index = GuideRoutesStore.positions(route)[cvID] else { continue }
+            let item = route.items[index]
+            return (route.series[item.series].name, item.number)
+        }
+        return nil
     }
 
     func year(of date: Date) -> Int { calendar.component(.year, from: date) }
@@ -144,7 +178,7 @@ struct ReadingStats {
 
     /// Días en los que leíste algo (historial o un cómic terminado).
     var activeDays: Set<Date> {
-        Set(sessions.map { day(Date(timeIntervalSince1970: $0.start)) } + reads.map { day($0.date) })
+        Set(sessions.map { day(Date(timeIntervalSince1970: $0.start)) } + reads.filter { !$0.undated }.map { day($0.date) })
     }
 
     /// Días seguidos hasta hoy (si hoy todavía no leíste, cuenta hasta ayer).
@@ -181,7 +215,7 @@ struct ReadingStats {
         let count: Int
     }
 
-    enum TopKind: CaseIterable {
+    enum TopKind: String, CaseIterable, Hashable {
         case series, writers, characters, publishers
         var title: String {
             switch self {
@@ -195,12 +229,23 @@ struct ReadingStats {
 
     func top(_ kind: TopKind, year: Int?, limit: Int = 5) -> [Count] {
         var counts: [String: (id: Int?, name: String, count: Int)] = [:]
+        // Sin código (0), la serie se junta con la del mismo nombre si hay una sola que ya lo tenga.
+        var idsByName: [String: Set<Int>] = [:]
+        if kind == .series {
+            for item in reads { if let s = item.series, s.id != 0 { idsByName[s.name.lowercased(), default: []].insert(s.id) } }
+        }
         func add(_ key: String, _ id: Int?, _ name: String) {
             counts[key] = (id, name, (counts[key]?.count ?? 0) + 1)
         }
         for item in reads(year: year) {
             switch kind {
-            case .series: if let s = item.series { add("s\(s.id)", s.id, s.name) }
+            case .series:
+                if let s = item.series {
+                    let same = idsByName[s.name.lowercased()] ?? []
+                    if s.id != 0 { add("s\(s.id)", s.id, s.name) }
+                    else if same.count == 1, let id = same.first { add("s\(id)", id, s.name) }
+                    else { add("n" + s.name.lowercased(), nil, s.name) }
+                }
             case .writers: for w in item.writers { add("w\(w.id)", w.id, w.name) }
             case .characters: for c in item.characters { add("c\(c.id)", c.id, c.name) }
             case .publishers: if let p = item.publisher { add("p" + p.lowercased(), nil, p) }
@@ -254,6 +299,8 @@ struct Medal: Identifiable {
     let detail: String
     let earned: Bool
     var progress: String? = nil
+    /// Nivel de la medalla de una historia (0 a 3; nil en las demás). StoryMedals.swift.
+    var level: Int? = nil
 }
 
 @MainActor
@@ -315,6 +362,22 @@ enum Medals {
                               detail: "Leíste todo lo esencial de una ruta.", earned: route.routesDone >= 1))
         }
         return list
+    }
+
+    /// Las medallas de las historias que empezaste: primero las ganadas (de mayor a menor nivel).
+    static func stories() -> [Medal] {
+        let read = GuideProgress.shared.readSet()
+        guard !read.isEmpty else { return [] }
+        return RouteStories.withMedal.compactMap { story -> (Medal, StoryProgress)? in
+            let progress = StoryProgress(story, read)
+            guard progress.read[2] > 0 else { return nil }
+            return (Medal(story: story, level: progress.level, progress: progress.nextText), progress)
+        }
+        .sorted { a, b in
+            a.1.level != b.1.level ? a.1.level > b.1.level
+                : Double(a.1.read[2]) / Double(a.1.total) > Double(b.1.read[2]) / Double(b.1.total)
+        }
+        .map { $0.0 }
     }
 }
 
@@ -869,14 +932,24 @@ struct ProfileStatsScreen: View {
                 ReadingHeatmap(stats: stats)
 
                 ForEach(ReadingStats.TopKind.allCases, id: \.self) { kind in
-                    let top = stats.top(kind, year: year)
-                    if !top.isEmpty {
-                        SectionTitle(kind.title)
-                        TopList(kind: kind, items: top)
+                    let all = stats.top(kind, year: year, limit: .max)
+                    if !all.isEmpty {
+                        HStack(alignment: .firstTextBaseline) {
+                            SectionTitle(kind.title)
+                            Spacer()
+                            if all.count > 5 {
+                                NavigationLink(value: ProfileRoute.statsTop(kind, year: year)) {
+                                    Text("Ver todos (\(all.count))").font(.subheadline.weight(.semibold))
+                                }
+                                .tint(Theme.magenta)
+                                .accessibilityLabel("Ver todos: \(kind.title)")
+                            }
+                        }
+                        TopList(kind: kind, items: Array(all.prefix(5)))
                     }
                 }
 
-                Text("Cuentan los números que están en Leído en tus listas y tus archivos terminados. Las páginas y las horas salen del historial de lectura de tus archivos. Guionistas y personajes aparecen al abrir la ficha de cada número.")
+                Text("Cuentan los números que están en Leído en tus listas y tus archivos terminados. Las páginas y las horas salen del historial de lectura de tus archivos. La serie, los guionistas y los personajes que falten se completan solos con Comic Vine, de a poco, cada vez que abrís esta pantalla.")
                     .font(.footnote)
                     .foregroundStyle(Theme.ink2)
                     .padding(.top, 24)
@@ -888,6 +961,7 @@ struct ProfileStatsScreen: View {
         .navigationTitle("Estadísticas")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editingGoal) { GoalEditor(goal: $goal) }
+        .task { await RealLibrary.shared.completeMissing() }
     }
 
     private func goalCard(done: Int) -> some View {
@@ -918,6 +992,29 @@ struct ProfileStatsScreen: View {
         .padding(14)
         .modernCard(cornerRadius: 14)
         .padding(.top, 12)
+    }
+}
+
+/// "Ver todos": la lista completa de series, guionistas, personajes o editoriales.
+struct StatsTopScreen: View {
+    let kind: ReadingStats.TopKind
+    let year: Int?
+
+    var body: some View {
+        let items = ReadingStats.current().top(kind, year: year, limit: .max)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(year.map { "En \(String($0))" } ?? "Siempre")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink2)
+                TopList(kind: kind, items: items)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+        }
+        .background { ModernScreenBackground() }
+        .navigationTitle(kind.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -1029,13 +1126,15 @@ struct TopList: View {
 
     var body: some View {
         let most = CGFloat(max(items.first?.count ?? 1, 1))
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let row = HStack(spacing: 10) {
                     Text("\(index + 1)")
                         .font(.subheadline.weight(.heavy))
                         .foregroundStyle(Theme.ink2)
-                        .frame(width: 20)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(width: 24)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.name)
                             .font(.subheadline.weight(.semibold))
@@ -1089,6 +1188,7 @@ final class FeaturedMedal {
     /// La medalla elegida, solo si la seguís teniendo.
     func medal(in medals: [Medal]) -> Medal? {
         guard let id else { return nil }
+        if id.hasPrefix(Medal.storyPrefix) { return Medals.stories().first { $0.id == id && $0.earned } }
         return medals.first { $0.id == id && $0.earned }
     }
 }
@@ -1097,10 +1197,12 @@ struct MedalsScreen: View {
     private var score: ProfileRouteScore { ProfileRouteScore.shared }
     private var featured: FeaturedMedal { FeaturedMedal.shared }
     @State private var choosing: Medal?
+    @State private var openStory: RouteStory?
 
     var body: some View {
         let medals = Medals.all(ReadingStats.current(), route: score.score)
         let earned = medals.filter(\.earned).count
+        let stories = Medals.stories()
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(earned) de \(medals.count) medallas")
@@ -1127,6 +1229,21 @@ struct MedalsScreen: View {
                     }
                 }
                 .padding(.top, 14)
+                SectionTitle("Historias de las rutas")
+                Text("Cada historia tiene una medalla con tres niveles: La historia, Completa y Todo. Ganaste \(stories.filter(\.earned).count) de \(RouteStories.withMedal.count).")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink2)
+                if !stories.isEmpty {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        ForEach(stories) { medal in
+                            Button { openStory = RouteStories.story(String(medal.id.dropFirst(Medal.storyPrefix.count))) } label: {
+                                MedalCard(medal: medal, featured: medal.earned && featured.id == medal.id)
+                            }
+                            .buttonStyle(CardPressStyle())
+                        }
+                    }
+                    .padding(.top, 14)
+                }
                 Text("Las medallas salen de lo que leés en la app (tus listas, tus archivos y el historial) y de las Rutas. La que elegís para tu perfil (y las demás, si compartís tus estadísticas) la ven tus amigos de la comunidad.")
                     .font(.footnote)
                     .foregroundStyle(Theme.ink2)
@@ -1139,6 +1256,7 @@ struct MedalsScreen: View {
         .navigationTitle("Medallas")
         .navigationBarTitleDisplayMode(.inline)
         .task { await score.refresh() }
+        .sheet(item: $openStory) { StoryMedalSheet(story: $0, route: nil) }
         .confirmationDialog(choosing?.title ?? "", isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }),
                             titleVisibility: .visible) {
             if let medal = choosing {
@@ -1157,6 +1275,7 @@ struct MedalsScreen: View {
 /// Cada medalla con sus propios colores (claro → oscuro, para la gema) y su nivel de dificultad (1 a 6).
 extension Medal {
     var colors: [Color] {
+        if level != nil { return [Color(hex: storyColor.0), Color(hex: storyColor.1)] }
         let pair: (UInt32, UInt32)
         switch id {
         case "leidos-1": pair = (0x93C5FD, 0x3B82F6)
@@ -1185,7 +1304,9 @@ extension Medal {
 
     /// 1 = gema sola, 2 = marco de bronce, 3 = plata, 4 = oro con gema doble,
     /// 5 = gema estrella en oro con rayos, 6 = diamante arcoíris en platino con corona.
+    /// Las de historias: La historia = bronce, Completa = plata, Todo = oro.
     var tier: Int {
+        if let level { return level + 1 }
         switch id {
         case "leidos-1": return 1
         case "leidos-10", "racha-3", "noche", "manana": return 2
@@ -1493,7 +1614,7 @@ struct YearSummary {
         streak = stats.longestStreak(year: year)
         let calendar = ReadingStats.calendar
         var months: [Int: Int] = [:]
-        for item in reads { months[calendar.component(.month, from: item.date), default: 0] += 1 }
+        for item in reads where !item.undated { months[calendar.component(.month, from: item.date), default: 0] += 1 }
         if let top = months.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }) {
             let name = calendar.standaloneMonthSymbols[top.key - 1]
             busiestMonth = (name.prefix(1).uppercased() + name.dropFirst(), top.value)

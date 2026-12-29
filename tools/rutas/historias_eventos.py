@@ -379,7 +379,21 @@ for p in plan:
 allids = [i for s in hist["stories"] for g in s["groups"] for i in g["ids"]]
 assert len(allids) == len(set(allids)), [label(i) for i, c in Counter(allids).items() if c > 1][:20]
 hist["stories"].sort(key=lambda s: int(s["year"][:4]))   # estable: las del mismo año quedan como en la configuración
+# Dónde va la medalla de cada historia en el camino: detrás del número donde termina (solo en las rutas que
+# tienen todo lo principal). Los cruces que siguen pegados al final también quedan antes de la medalla.
+hist["medals"] = {}
+for r in routes:
+    seq = [x[0] for x in json.load(open(os.path.join(OUT, f"ruta-{r}.json")))["items"]]; pos = {i: k for k, i in enumerate(seq)}
+    out = []
+    for s in hist["stories"]:
+        main = [i for g in s["groups"] if g["r"] in ("core", "essential", "epilogue") for i in g["ids"]]
+        if not main or any(i not in pos for i in main): continue
+        end = max(pos[i] for i in main)
+        for k in sorted(pos[i] for g in s["groups"] for i in g["ids"] if i in pos):
+            if end < k <= end + 4: end = k
+        out.append([seq[end], s["id"]])
+    hist["medals"][r] = sorted(out, key=lambda x: pos[x[0]])
 one = lambda x: json.dumps(x, separators=(",", ":"), ensure_ascii=False)
 with open(os.path.join(OUT, "historias.json"), "w") as f:   # una historia por renglón
-    f.write('{"stories":[\n' + ",\n".join(map(one, hist["stories"])) + '\n],\n"moves":' + one(hist["moves"]) + "}\n")
+    f.write('{"stories":[\n' + ",\n".join(map(one, hist["stories"])) + '\n],\n"medals":' + one(hist["medals"]) + ',\n"moves":' + one(hist["moves"]) + "}\n")
 print("\n".join(warn + sorted(MISSING))); print(len(hist["stories"]), "historias,", len(allids), "números con papel"); print("\n".join(review))
