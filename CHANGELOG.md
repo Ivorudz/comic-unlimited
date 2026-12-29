@@ -10,7 +10,6 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - **Leer el siguiente**: un botón grande con la tapa y el nombre del que sigue en tu ruta, lista, arco o serie, aunque sea de otra serie. Si los que siguen ya los leíste, ahí mismo elegís **Saltear** o **Volver a leerlos**.
 - **Volver al cómic** te deja en la última página, y **Cerrar** sale del lector (el que sigue te espera en "Seguir leyendo").
 - Leyendo Marvel, **el número de página se ve solo con la barra de botones** (un toque en el medio). En pantalla completa quedan la hora y la batería.
-- **Smart Panel ya no corta los bordes**: cada viñeta de Marvel se ve un 5 % más chica, con un poco de aire alrededor (antes Marvel la agrandaba hasta el borde y a veces cortaba letras).
 - ⚙︎ del lector de Marvel → **Ya lo terminé** abre esa pantalla sin llegar al final.
 - Leyendo Marvel en vertical, el cómic queda en Leído recién cuando pasaste toda la última página.
 

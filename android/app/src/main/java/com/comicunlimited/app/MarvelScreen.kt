@@ -241,7 +241,6 @@ class MarvelWebModel {
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.login(), MarvelScripts.loginOrigins)
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.hideBars(showBars), MarvelScripts.marvelOrigins)
             // Zoom con los dedos sobre el dibujo (también viñeta por viñeta).
-            WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.panelAir, MarvelScripts.marvelOrigins)
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.zoom, MarvelScripts.marvelOrigins)
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.pages, MarvelScripts.marvelOrigins)
         }
@@ -270,7 +269,6 @@ class MarvelWebModel {
         if (MarvelScripts.isLoginHost(host)) view.evaluateJavascript(MarvelScripts.login(), null)
         if (host?.endsWith("marvelcomicsapp.com") == true) {
             view.evaluateJavascript(MarvelScripts.hideBars(showBars), null)
-            view.evaluateJavascript(MarvelScripts.panelAir, null)
             view.evaluateJavascript(MarvelScripts.zoom, null)
             view.evaluateJavascript(MarvelScripts.pages, null)
             fallbackSearch?.let { view.evaluateJavascript(MarvelScripts.search(it), null) }

@@ -595,9 +595,6 @@ object MarvelScripts {
 
     val diagnostics get() = asset("marvel-diagnostics.js")
 
-    /** Un poco de aire alrededor de cada viñeta en Smart Panel (el mismo texto que `MarvelScripts.panelAir` de iOS). */
-    val panelAir get() = asset("marvel-panel-air.js")
-
     /** Zoom con dos dedos en el lector de Marvel, también viñeta por viñeta (el mismo texto que `MarvelScripts.zoom` de iOS). */
     val zoom get() = asset("marvel-zoom.js")
 
