@@ -23,6 +23,8 @@ object ReaderPrefs {
     var warmth by mutableStateOf(0.5f); private set
     var darkness by mutableStateOf(0.3f); private set
     var clock by mutableStateOf(true); private set
+    /** "Página 5 de 22" en el lector de Marvel Comics. */
+    var marvelPages by mutableStateOf(true); private set
     var brightnessOn by mutableStateOf(false); private set
     var brightness by mutableStateOf(0.5f); private set
     var cropBorders by mutableStateOf(false); private set
@@ -45,6 +47,7 @@ object ReaderPrefs {
         warmth = prefs.getFloat("reader.warmth", 0.5f)
         darkness = prefs.getFloat("reader.darkness", 0.3f)
         clock = prefs.getBoolean("reader.clock", true)
+        marvelPages = prefs.getBoolean("marvel.showPages", true)
         brightnessOn = prefs.getBoolean("reader.brightnessOn", false)
         brightness = prefs.getFloat("reader.brightness", 0.5f)
         cropBorders = prefs.getBoolean("reader.cropBorders", false)
@@ -64,6 +67,7 @@ object ReaderPrefs {
     fun changeDarkness(v: Float) { darkness = v; prefs.edit().putFloat("reader.darkness", v).apply() }
     fun changeCropBorders(v: Boolean) { cropBorders = v; prefs.edit().putBoolean("reader.cropBorders", v).apply() }
     fun changeThumbnails(v: Boolean) { thumbnails = v; prefs.edit().putBoolean("reader.thumbnails", v).apply() }
+    fun changeMarvelPages(v: Boolean) { marvelPages = v; prefs.edit().putBoolean("marvel.showPages", v).apply() }
     fun changeClock(v: Boolean) { clock = v; prefs.edit().putBoolean("reader.clock", v).apply() }
     fun setBrightness(on: Boolean, value: Float = brightness) {
         brightnessOn = on

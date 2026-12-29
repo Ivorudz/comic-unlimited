@@ -151,13 +151,19 @@ object MarvelReading {
         /** Código de Comic Vine del número. */
         val id: Int, val series: String, val number: String, val year: Int?, val cover: String?,
         val lastOpened: Long, val volumeID: Int?, val context: ReadContext?,
+        /** En qué página ibas (la primera es 1) y cuántas tiene (desde la 0.19). */
+        val page: Int? = null, val total: Int? = null,
     ) {
+        /** "Quedan 17 páginas", como lo elegiste en Personalizar. */
+        val progressText get() = if (page != null && total != null) Settings.progressText.text(page, total) else null
+
         val query get() = MarvelQuery(series, number, year, cover, volumeID)
 
         fun toJson() = JSONObject().apply {
             put("id", id); put("series", series); put("number", number); year?.let { put("year", it) }
             cover?.let { put("cover", it) }; put("lastOpened", lastOpened); volumeID?.let { put("volumeID", it) }
             context?.let { put("context", it.toJson()) }
+            page?.let { put("page", it) }; total?.let { put("total", it) }
         }
 
         companion object {
@@ -166,6 +172,7 @@ object MarvelReading {
                 if (o.has("year")) o.getInt("year") else null, o.optString("cover").ifEmpty { null },
                 o.optLong("lastOpened"), if (o.has("volumeID")) o.getInt("volumeID") else null,
                 ReadContext.fromJson(o.optJSONObject("context")),
+                o.optInt("page").takeIf { it > 0 }, o.optInt("total").takeIf { it > 0 },
             )
         }
     }
@@ -192,11 +199,20 @@ object MarvelReading {
         RouteTrip.started()
         val ctx = context ?: entries[cvID]?.context
         entries[cvID] = Entry(cvID, query.series, query.number, query.year, query.cover, System.currentTimeMillis(),
-                              query.volumeID ?: entries[cvID]?.volumeID, ctx)
+                              query.volumeID ?: entries[cvID]?.volumeID, ctx, entries[cvID]?.page, entries[cvID]?.total)
         save()
         // Empezar a leer desde un arco pasa el arco a "Leyendo" (como con tus archivos).
         if (ctx != null && ctx.kind == ReadContext.Kind.ARC) RealLibrary.startedArc(ctx.id, ctx.name)
         RealLibrary.startedOrFinished(template(cvID, query), finished = false)
+    }
+
+    /** Pasaste de página en el lector de Marvel. */
+    fun setPage(cvID: Int, page: Int, total: Int) {
+        load()
+        val entry = entries[cvID] ?: return
+        if (entry.page == page && entry.total == total) return
+        entries[cvID] = entry.copy(page = page, total = total)
+        save()
     }
 
     /** Terminaste el cómic ("Ya lo terminé" o al pasar al siguiente en el lector de Marvel). */
@@ -246,6 +262,15 @@ object MarvelReading {
         val a = JSONArray()
         entries.values.forEach { a.put(it.toJson()) }
         runCatching { file.writeText(a.toString()) }
+    }
+}
+
+/** Página del lector de Marvel: número de Marvel Comics, página (la primera es 1) y total. */
+data class MarvelPage(val issue: Int, val page: Int, val total: Int) {
+    /** "Página 5 de 22 · quedan 17". */
+    val text: String get() {
+        val left = total - page
+        return "Página $page de $total" + if (left <= 0) "" else if (left == 1) " · queda 1" else " · quedan $left"
     }
 }
 
@@ -498,6 +523,9 @@ object MarvelScripts {
 
     /** Zoom con dos dedos en el lector de Marvel, también viñeta por viñeta (el mismo texto que `MarvelScripts.zoom` de iOS). */
     val zoom get() = asset("marvel-zoom.js")
+
+    /** En qué página vas y cuántas tiene el cómic (nada más que esos dos números; el mismo texto que `MarvelScripts.pages` de iOS). */
+    val pages get() = asset("marvel-pages.js")
 
     /** Esconde las barras de arriba y de abajo del lector de Marvel (con estilos; la página no cambia). */
     fun hideBars(show: Boolean) = """

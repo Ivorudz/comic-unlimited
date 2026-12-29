@@ -132,6 +132,16 @@ final class MarvelReading {
         var volumeID: Int?
         /// Desde qué arco, serie, lista o ruta lo abriste (para "Seguir leyendo"; desde la 0.52).
         var context: ReadContext?
+        /// En qué página ibas (la primera es 1) y cuántas tiene (desde la 0.65).
+        var page: Int?
+        var total: Int?
+
+        /// "Quedan 17 páginas", como lo elegiste en Personalizar.
+        @MainActor
+        var progressText: String? {
+            guard let page, let total else { return nil }
+            return AppearanceSettings.shared.progressText.text(page: page, of: total)
+        }
 
         var query: MarvelQuery {
             MarvelQuery(series: series, number: number, year: year, cover: cover.flatMap { URL(string: $0) },
@@ -164,11 +174,21 @@ final class MarvelReading {
         let context = context ?? entries[cvID]?.context
         entries[cvID] = Entry(id: cvID, series: query.series, number: query.number, year: query.year,
                               cover: query.cover?.absoluteString, lastOpened: Date().timeIntervalSince1970,
-                              volumeID: query.volumeID ?? entries[cvID]?.volumeID, context: context)
+                              volumeID: query.volumeID ?? entries[cvID]?.volumeID, context: context,
+                              page: entries[cvID]?.page, total: entries[cvID]?.total)
         save()
         // Empezar a leer desde un arco pasa el arco a "Leyendo" (como con tus archivos).
         if let context, context.kind == .arc { RealLibrary.shared.startedArc(id: context.id, name: context.name) }
         RealLibrary.shared.startedOrFinished(template(cvID: cvID, query: query), finished: false)
+    }
+
+    /// Pasaste de página en el lector de Marvel.
+    func setPage(cvID: Int, page: Int, total: Int) {
+        guard var entry = entries[cvID], entry.page != page || entry.total != total else { return }
+        entry.page = page
+        entry.total = total
+        entries[cvID] = entry
+        save()
     }
 
     /// "Ya lo terminé": sale de "Seguir leyendo" y pasa a "Leído".
@@ -230,6 +250,44 @@ final class MarvelReading {
         if let data = try? JSONEncoder().encode(Array(entries.values)) {
             try? data.write(to: Self.file, options: .atomic)
         }
+    }
+}
+
+/// Página del lector de Marvel: número de Marvel Comics, página (la primera es 1) y total.
+struct MarvelPage: Equatable {
+    let issue: Int
+    let page: Int
+    let total: Int
+
+    /// "Página 5 de 22 · quedan 17".
+    var text: String {
+        let left = total - page
+        guard left > 0 else { return "Página \(page) de \(total)" }
+        return "Página \(page) de \(total) · " + (left == 1 ? "queda 1" : "quedan \(left)")
+    }
+}
+
+/// Abajo de todo en el lector de Marvel: la página en la que vas y, si está prendida, la hora y la batería.
+private struct MarvelReaderFooter: View {
+    let page: MarvelPage?
+    let clock: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let page {
+                Text(page.text)
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.75))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.black.opacity(0.35), in: Capsule())
+            }
+            if clock { ReaderClock() }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .padding(.bottom, 2)
+        .allowsHitTesting(false)
     }
 }
 
@@ -547,6 +605,7 @@ struct MarvelWebScreen: View {
     @AppStorage(ReaderSettings.warmth) private var warmth = 0.5
     @AppStorage(ReaderSettings.dim) private var dim = 0.25
     @AppStorage(ReaderSettings.clock) private var showClock = true
+    @AppStorage("marvel.showPages") private var showPages = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var adjustingBrightness = false
     @State private var brightnessStart: Double = 0
@@ -565,6 +624,14 @@ struct MarvelWebScreen: View {
     private var searchText: String { query.text }
     /// Estás leyendo (lector de Marvel): la pantalla se comporta como nuestro lector.
     private var reading: Bool { model.inViewer }
+    /// La página del número que está abierto (no la del anterior, mientras cambia).
+    private var currentPage: MarvelPage? { model.page.flatMap { $0.issue == model.currentID ? $0 : nil } }
+
+    /// "Seguir leyendo" muestra cuánto te falta también en los de Marvel.
+    private func savePage() {
+        guard let page = model.page, page.issue == links.id(forCV: cvID) else { return }
+        MarvelReading.shared.setPage(cvID: cvID, page: page.page, total: page.total)
+    }
 
     /// La página, nuestros controles y la pantalla de espera (separado para que el compilador no tarde de más).
     private var screen: some View {
@@ -576,12 +643,7 @@ struct MarvelWebScreen: View {
 
             if reading {
                 if night { nightFilter }
-                if showClock && !model.showChrome {
-                    ReaderClock()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, 2)
-                        .allowsHitTesting(false)
-                }
+                MarvelReaderFooter(page: showPages && revealed ? currentPage : nil, clock: showClock && !model.showChrome)
                 if adjustingBrightness {
                     BrightnessIndicator(value: brightness)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -635,6 +697,8 @@ struct MarvelWebScreen: View {
             }
         }
         .statusBarHidden(revealed && reading && !model.showChrome)
+        .onChange(of: model.page) { savePage() }
+        .onChange(of: cvID) { savePage() }
     }
 
     /// Cuándo se saca (o se vuelve a poner) la pantalla de espera.
@@ -995,6 +1059,7 @@ struct MarvelWebScreen: View {
         if reading {
             Button { model.toggleZoom() } label: { Label("Zoom", systemImage: "plus.magnifyingglass") }
             Toggle(isOn: $night) { Label("Modo nocturno", systemImage: "moon") }
+            Toggle(isOn: $showPages) { Label("Número de página", systemImage: "number") }
             Toggle(isOn: $showClock) { Label("Hora y batería", systemImage: "clock") }
             if brightnessOn {
                 Button { brightnessOn = false } label: { Label("Volver al brillo del iPhone", systemImage: "sun.max") }
@@ -1360,6 +1425,8 @@ final class MarvelWebModel {
     var currentID: Int?
     /// Estás en el lector (…/viewer/N), no en la página del cómic.
     var inViewer = false
+    /// En qué página vas (lo dice el lector de Marvel).
+    var page: MarvelPage?
     weak var webView: WKWebView?
 
     /// Dirección actual de la página (para el reloj de la búsqueda).
@@ -1610,6 +1677,8 @@ private struct MarvelWebView: UIViewRepresentable {
                          injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient),
             // Zoom con los dedos sobre el dibujo (también viñeta por viñeta).
             WKUserScript(source: MarvelScripts.zoom, injectionTime: .atDocumentStart, forMainFrameOnly: true),
+            // "Página 5 de 22".
+            WKUserScript(source: MarvelScripts.pages, injectionTime: .atDocumentEnd, forMainFrameOnly: true),
         ]
         if let autoQuery {
             list.append(WKUserScript(source: MarvelScripts.search(autoQuery), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -1740,7 +1809,7 @@ private struct MarvelWebView: UIViewRepresentable {
             }
         }
 
-        /// Lo que manda la página: "found" (con el número y el título), "notFound" o "zoom" (agrandado o no).
+        /// Lo que manda la página: "found" (con el número y el título), "notFound", "page" (página y total) o "zoom" (agrandado o no).
         func received(_ body: Any) {
             guard let info = body as? [String: Any], let type = info["type"] as? String else { return }
             switch type {
@@ -1750,6 +1819,10 @@ private struct MarvelWebView: UIViewRepresentable {
                       let id = (info["id"] as? NSNumber)?.intValue, !model.rejected.contains(id) else { return }
                 model.auto = .found((info["title"] as? String) ?? "")
                 model.foundID = id
+            case "page":
+                guard let issue = (info["issue"] as? NSNumber)?.intValue, let page = (info["page"] as? NSNumber)?.intValue,
+                      let total = (info["total"] as? NSNumber)?.intValue, page > 0, total > 0 else { return }
+                model.page = MarvelPage(issue: issue, page: min(page, total), total: total)
             case "zoom":
                 // Con el dibujo agrandado, mover el dedo desde el borde no tiene que volver a la página anterior.
                 web?.allowsBackForwardNavigationGestures = (info["on"] as? Bool) != true
@@ -1853,6 +1926,46 @@ enum MarvelScripts {
         })();
         """
     }
+
+    /// En qué página vas y cuántas tiene el cómic (nada más que esos dos números).
+    /// Es el mismo texto que `marvel-pages.js` de Android.
+    static let pages = """
+    (function () {
+      if (window.top !== window || window.__cuPages) return;
+      window.__cuPages = true;
+      var last = '';
+      // Los dos números que el lector dice en voz alta para quien no ve la pantalla: "Page 5 of 22".
+      function read() {
+        var spoken = document.querySelectorAll('[aria-live="polite"]');
+        for (var i = 0; i < spoken.length; i++) {
+          var m = /Page ([0-9]+) of ([0-9]+)/.exec(spoken[i].textContent || '');
+          if (m) return [Number(m[1]), Number(m[2])];
+        }
+        // Lector vertical: la página que está a la mitad de la pantalla.
+        var rows = document.querySelectorAll('[data-page-index]'), page = 1;
+        if (!rows.length) return null;
+        for (var j = 0; j < rows.length; j++) {
+          if (rows[j].getBoundingClientRect().top <= window.innerHeight / 2) page = j + 1;
+        }
+        return [page, rows.length];
+      }
+      function send(m) {
+        try {
+          if (window.webkit && window.webkit.messageHandlers) window.webkit.messageHandlers.cuMarvel.postMessage(m);
+          else window.cuMarvel.postMessage(JSON.stringify(m));
+        } catch (e) {}
+      }
+      setInterval(function () {
+        var issue = /[/]viewer[/]([0-9]+)/.exec(location.pathname);
+        var p = issue ? read() : null;
+        if (!p || !p[1]) return;
+        var key = issue[1] + ':' + p[0] + ':' + p[1];
+        if (key === last) return;
+        last = key;
+        send({ type: 'page', issue: Number(issue[1]), page: Math.min(p[0], p[1]), total: p[1] });
+      }, 400);
+    })();
+    """
 
     /// Zoom con dos dedos en el lector de Marvel, también viñeta por viñeta (ahí la página apaga su propio zoom).
     /// Agranda solo el dibujo; con el zoom puesto, un dedo lo mueve. Es el mismo texto que `marvel-zoom.js` de Android.

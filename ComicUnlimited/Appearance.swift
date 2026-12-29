@@ -113,6 +113,24 @@ final class AppearanceSettings {
             case .percent: return "23 % leído"
             }
         }
+
+        /// El avance escrito así (`current`: la primera página es 1).
+        func text(page current: Int, of count: Int) -> String {
+            let total = max(count, 1)
+            switch self {
+            case .left:
+                let left = max(total - current, 0)
+                switch left {
+                case 0: return "Última página"
+                case 1: return "Queda 1 página"
+                default: return "Quedan \(left) páginas"
+                }
+            case .page:
+                return "Página \(min(current, total)) de \(total)"
+            case .percent:
+                return "\(min(100, current * 100 / total)) % leído"
+            }
+        }
     }
 
     /// Las partes de Inicio que se pueden prender, apagar y ordenar.
@@ -248,21 +266,7 @@ extension LocalComic {
     @MainActor
     var progressText: String {
         if isFinished { return "Leído ✓" }
-        let current = (lastPage ?? 0) + 1
-        let total = max(pageCount, 1)
-        switch AppearanceSettings.shared.progressText {
-        case .left:
-            let left = max(total - current, 0)
-            switch left {
-            case 0: return "Última página"
-            case 1: return "Queda 1 página"
-            default: return "Quedan \(left) páginas"
-            }
-        case .page:
-            return "Página \(min(current, total)) de \(total)"
-        case .percent:
-            return "\(min(100, current * 100 / total)) % leído"
-        }
+        return AppearanceSettings.shared.progressText.text(page: (lastPage ?? 0) + 1, of: pageCount)
     }
 
     /// Avance de 0 a 1 (para la barrita).

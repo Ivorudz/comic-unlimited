@@ -31,7 +31,15 @@ enum class CoverSize(val label: String, val cardWidth: Int, val columns: Int) {
 }
 
 /** Cómo se muestra el avance en "Seguir leyendo". */
-enum class ProgressText(val label: String) { LEFT("Quedan N páginas"), PAGE("Página X de Y"), PERCENT("N % leído") }
+enum class ProgressText(val label: String) { LEFT("Quedan N páginas"), PAGE("Página X de Y"), PERCENT("N % leído");
+
+    /** El avance escrito así (`page`: la primera es 1). */
+    fun text(page: Int, total: Int): String = when (this) {
+        LEFT -> (total - page).let { if (it <= 0) "Última página" else if (it == 1) "Queda 1 página" else "Quedan $it páginas" }
+        PAGE -> "Página $page de $total"
+        PERCENT -> "${page * 100 / maxOf(total, 1)} % leído"
+    }
+}
 
 /** Modo claro, oscuro o el del teléfono. */
 enum class ColorMode(val label: String) { AUTO("Automático"), LIGHT("Claro"), DARK("Oscuro") }

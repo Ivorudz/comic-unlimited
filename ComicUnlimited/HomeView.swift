@@ -463,6 +463,12 @@ private struct MarvelContinueCard: View {
                 if let context = entry.context {
                     ContinueContextLabel(context: context, modern: modern)
                 }
+                if let progress = entry.progressText {
+                    Text(progress)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(modern ? Color.white : Theme.ink)
+                        .lineLimit(1)
+                }
                 Label("En Marvel Comics", systemImage: "book.pages")
                     .font(.footnote)
                     .foregroundStyle(modern ? Color.white.opacity(0.8) : Theme.ink2)

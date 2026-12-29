@@ -1,5 +1,6 @@
 package com.comicunlimited.app
 
+import androidx.compose.ui.unit.sp
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -186,6 +187,8 @@ class MarvelWebModel {
     var currentID by mutableStateOf<Int?>(null)
     /** Estás en el lector (…/viewer/N), no en la página del cómic. */
     var inViewer by mutableStateOf(false)
+    /** En qué página vas (lo dice el lector de Marvel). */
+    var page by mutableStateOf<MarvelPage?>(null)
     var pageURL by mutableStateOf("")
     var auto by mutableStateOf<AutoSearch>(AutoSearch.Off)
     var query: MarvelQuery? = null
@@ -231,6 +234,7 @@ class MarvelWebModel {
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.hideBars(showBars), MarvelScripts.marvelOrigins)
             // Zoom con los dedos sobre el dibujo (también viñeta por viñeta).
             WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.zoom, MarvelScripts.marvelOrigins)
+            WebViewCompat.addDocumentStartJavaScript(web, MarvelScripts.pages, MarvelScripts.marvelOrigins)
         }
         setSearch(autoQuery)
     }
@@ -258,6 +262,7 @@ class MarvelWebModel {
         if (host?.endsWith("marvelcomicsapp.com") == true) {
             view.evaluateJavascript(MarvelScripts.hideBars(showBars), null)
             view.evaluateJavascript(MarvelScripts.zoom, null)
+            view.evaluateJavascript(MarvelScripts.pages, null)
             fallbackSearch?.let { view.evaluateJavascript(MarvelScripts.search(it), null) }
         }
     }
@@ -272,7 +277,7 @@ class MarvelWebModel {
         load(query.searchURL)
     }
 
-    /** Lo que manda la página: "found" (con el número y el título) o "notFound". */
+    /** Lo que manda la página: "found" (con el número y el título), "notFound" o "page" (página y total). */
     fun received(message: String?) {
         val o = runCatching { JSONObject(message ?: return) }.getOrNull() ?: return
         when (o.optString("type")) {
@@ -283,6 +288,10 @@ class MarvelWebModel {
                 if (id < 0 || id in rejected) return
                 auto = AutoSearch.Found(o.optString("title"))
                 foundID = id
+            }
+            "page" -> {
+                val (n, total) = o.optInt("page") to o.optInt("total")
+                if (n > 0 && total > 0) page = MarvelPage(o.optInt("issue"), minOf(n, total), total)
             }
             else -> if (auto == AutoSearch.Searching) auto = AutoSearch.NotFound
         }
@@ -662,6 +671,11 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
             scope.launch { if (!goToNextInContext()) followNext(current) }
         }
     }
+    // "Seguir leyendo" muestra cuánto te falta también en los de Marvel.
+    LaunchedEffect(model.page, cvID) {
+        val page = model.page ?: return@LaunchedEffect
+        if (page.issue == MarvelLinks.id(cvID)) MarvelReading.setPage(cvID, page.page, page.total)
+    }
     LaunchedEffect(reading) {
         val current = model.currentID
         if (reading && current != null && current == MarvelLinks.id(cvID)) {
@@ -752,8 +766,14 @@ fun MarvelWebScreen(open: MarvelOpen, onClose: () -> Unit) {
                 Box(Modifier.fillMaxSize().background(Color(0xFFFF8A1E).copy(alpha = ReaderPrefs.warmth * 0.32f)))
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = ReaderPrefs.darkness * 0.65f)))
             }
-            if (ReaderPrefs.clock && !model.showChrome) {
-                ReaderClock(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(10.dp))
+            Row(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // La página del número que está abierto (no la del anterior, mientras cambia).
+                model.page?.takeIf { ReaderPrefs.marvelPages && revealed && it.issue == model.currentID }?.let {
+                    Text(it.text, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1,
+                         modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 3.dp))
+                }
+                if (ReaderPrefs.clock && !model.showChrome) ReaderClock(Modifier)
             }
             if (adjustingBrightness) {
                 BrightnessIndicator(ReaderPrefs.brightness, Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 40.dp))
@@ -926,6 +946,7 @@ private fun MarvelTopBar(
                     item("Páginas guardadas ($marksCount)", action = onMarks)
                     item("Zoom") { model.toggleZoom() }
                     item("Modo nocturno", ReaderPrefs.night) { ReaderPrefs.changeNight(!ReaderPrefs.night) }
+                    item("Número de página", ReaderPrefs.marvelPages) { ReaderPrefs.changeMarvelPages(!ReaderPrefs.marvelPages) }
                     item("Hora y batería", ReaderPrefs.clock) { ReaderPrefs.changeClock(!ReaderPrefs.clock) }
                     if (ReaderPrefs.brightnessOn) item("Volver al brillo del teléfono") { ReaderPrefs.setBrightness(false) }
                     item("Barras de Marvel", showTheirBars) { onTheirBars(!showTheirBars) }
@@ -1088,6 +1109,9 @@ fun MarvelContinueCard(entry: MarvelReading.Entry) {
             Text(query.title, color = AppColors.ink, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                  maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             entry.context?.let { ContinueContextLabel(it) }
+            entry.progressText?.let {
+                Text(it, color = AppColors.ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
             Text("En Marvel Comics", color = AppColors.ink2, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

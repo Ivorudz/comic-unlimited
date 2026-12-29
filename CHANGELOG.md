@@ -11,6 +11,7 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 - **Medallas por historia, con tres niveles**: "La historia" (bronce), "Completa" (plata) y "Todo" (oro). Aparecen en el camino, justo donde termina cada historia; tocá una para ver qué te falta. También están en Perfil → Medallas, y podés mostrar una en tu perfil.
 - **Al volver de leer desde una ruta**, la pantalla baja desde donde empezaste hasta donde terminaste, y al final hay confeti con los puntos y las medallas que ganaste.
 - **Los puntos de cada cómic** se ven al costado, antes de leerlo.
+- **En qué página vas en Marvel Comics**: abajo del lector se ve "Página 5 de 22 · quedan 17", también viñeta por viñeta. Y en "Seguir leyendo" los cómics de Marvel dicen cuánto te falta, como los tuyos. Se apaga en ⚙︎ → Número de página.
 - **La comunidad aparece enseguida**: al abrir la app se ve lo último que habías visto y lo nuevo se carga por detrás.
 - **Arreglo en Estadísticas**: los cómics leídos en Marvel Comics (y los marcados en las rutas en versiones viejas) no aparecían en "Series que más leés". Ahora cuentan, y lo que falte se completa solo de a poco.
 - **"Ver todos" en Estadísticas**: la lista completa de series, guionistas, personajes y editoriales. Tocar un personaje abre su ficha.
