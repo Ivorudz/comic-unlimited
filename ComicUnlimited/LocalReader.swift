@@ -362,6 +362,7 @@ struct LocalReaderView: View {
         }
         .onAppear {
             AppOrientation.readerOpened(keepAwake: keepAwake)
+            RouteTrip.shared.readerOpened()
             openedAt = Date()
             seenPages = [page]
             secondsPerPage = ReadingHistory.shared.secondsPerPage
@@ -389,6 +390,7 @@ struct LocalReaderView: View {
                 ReaderBrightness.restore()
             }
             AppOrientation.readerClosed()
+            RouteTrip.shared.readerClosed()
             recordHistory()
             if finishedHere, let cv = live.cvIssueID {
                 Task { await MetronSync.markRead(cvID: cv) }

@@ -88,15 +88,18 @@ struct RouteInfo: Identifiable {
     ]
 }
 
-/// Los tres caminos de cada ruta.
+/// Los caminos de cada ruta: tres ya armados y uno a tu gusto.
 enum RoutePath: String, CaseIterable, Identifiable {
-    case essential, withExtras, everything
+    case essential, withExtras, everything, custom
+    /// Los tres que ya vienen armados.
+    static let ready: [RoutePath] = [.essential, .withExtras, .everything]
     var id: String { rawValue }
     var label: String {
         switch self {
         case .essential: return "La historia"
         case .withExtras: return "Completa"
         case .everything: return "Todo"
+        case .custom: return "Personalizado"
         }
     }
     var explanation: String {
@@ -104,7 +107,42 @@ enum RoutePath: String, CaseIterable, Identifiable {
         case .essential: return "Lo que hace falta para seguir la historia: las series principales, el centro de cada evento y los cierres."
         case .withExtras: return "Suma lo que la completa (Prelude y tie-ins) y saltea los Red skies. En lo que todavía no está clasificado, los demás cruces aparecen como extras opcionales."
         case .everything: return "Todos los números, también los Red skies, cada uno en su lugar (los extras valen el doble)."
+        case .custom: return "Elegís vos qué aparece."
         }
+    }
+}
+
+/// Lo que se prende o se apaga en el camino Personalizado.
+enum RoutePart: String, CaseIterable, Identifiable {
+    case main, prelude, core, essential, complementary, redskies, epilogue, others
+    var id: String { rawValue }
+
+    /// Con lo que arranca: lo mismo que Completa, sin los extras sin clasificar.
+    static let initial: Set<RoutePart> = [.main, .prelude, .core, .essential, .complementary, .epilogue]
+
+    /// Su papel en las historias (nil = lo que está fuera de ellas).
+    var role: StoryRole? { StoryRole(rawValue: rawValue) }
+
+    var label: String {
+        switch self {
+        case .main: return "Series principales"
+        case .others: return "Otros extras"
+        default: return role?.label ?? ""
+        }
+    }
+
+    var meaning: String {
+        switch self {
+        case .main: return "Los números de las series de la ruta que van entre una historia y otra."
+        case .others: return "Cruces y series secundarias que todavía no están clasificados."
+        default: return role?.meaning ?? ""
+        }
+    }
+
+    /// Qué parte es un número.
+    static func of(_ item: RouteItem) -> RoutePart {
+        if let role = RouteStories.place(item.cvID)?.role { return RoutePart(rawValue: role.rawValue) ?? .main }
+        return item.isExtra ? .others : .main
     }
 }
 
@@ -149,8 +187,18 @@ enum GuideRoutesStore {
         return route
     }
 
-    /// Los tramos del camino elegido, desde `start`.
-    static func blocks(_ route: RouteData, path: RoutePath, from start: Int = 0) -> [RouteBlock] {
+    private static var positionCache: [String: (count: Int, map: [Int: Int])] = [:]
+
+    /// En qué posición de la ruta está cada número (por código de Comic Vine).
+    static func positions(_ route: RouteData) -> [Int: Int] {
+        if let found = positionCache[route.id], found.count == route.items.count { return found.map }
+        let map = Dictionary(route.items.enumerated().map { ($0.element.cvID, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        positionCache[route.id] = (route.items.count, map)
+        return map
+    }
+
+    /// Los tramos del camino elegido, desde `start`. `parts`: lo prendido en Personalizado (`GuideProgress.parts`).
+    static func blocks(_ route: RouteData, path: RoutePath, parts: Set<RoutePart>, from start: Int = 0) -> [RouteBlock] {
         var result: [RouteBlock] = []
         var current: (series: Int, extra: Bool, event: Bool, place: StoryPlace?, indices: [Int])?
         func close() {
@@ -169,6 +217,7 @@ enum GuideRoutesStore {
                 current = nil
             }
             if path == .essential && item.isExtra { continue }
+            if path == .custom && !parts.contains(RoutePart.of(item)) { continue }
             let place = RouteStories.place(item.cvID)
             // "Completa" saltea lo que casi no se conecta con la historia.
             if path == .withExtras && item.isExtra && place?.role == .redskies { continue }
@@ -186,7 +235,9 @@ enum GuideRoutesStore {
 
     /// Si el camino pasa por este número al seguir la ruta ("Seguí por acá" y "Siguiente número").
     /// En "Completa", los extras sin clasificar son opcionales: se ven, pero no frenan.
-    static func follows(_ item: RouteItem, path: RoutePath) -> Bool {
+    /// En Personalizado, todo lo que prendiste es parte del camino.
+    static func follows(_ item: RouteItem, path: RoutePath, parts: Set<RoutePart>) -> Bool {
+        if path == .custom { return parts.contains(RoutePart.of(item)) }
         if !item.isExtra || path == .everything { return true }
         guard path == .withExtras, let place = RouteStories.place(item.cvID) else { return false }
         return place.role != .redskies
@@ -209,6 +260,8 @@ final class GuideProgress {
     static let pointsPerExtra = 20
     static let pointsPerEra = 50
     static let pointsPerRoute = 300
+    /// Lo que suma la medalla de una historia según su nivel (sin medalla, La historia, Completa, Todo).
+    static let pointsPerStory = [0, 30, 60, 100]
 
     static let levels: [(points: Int, name: String)] = [
         (0, "Lector curioso"),
@@ -233,6 +286,8 @@ final class GuideProgress {
         /// Camino y forma de ver elegidos en cada ruta.
         var paths: [String: String] = [:]
         var formats: [String: String] = [:]
+        /// Lo prendido en el camino Personalizado de cada ruta (0.65).
+        var customs: [String: [String]]?
     }
 
     private var saved = Saved()
@@ -277,6 +332,21 @@ final class GuideProgress {
     func path(_ routeID: String) -> RoutePath { saved.paths[routeID].flatMap { RoutePath(rawValue: $0) } ?? .essential }
     func setPath(_ path: RoutePath, for routeID: String) { saved.paths[routeID] = path.rawValue; save() }
 
+    /// Lo que aparece en el camino Personalizado de esta ruta.
+    func parts(_ routeID: String) -> Set<RoutePart> {
+        guard let saved = saved.customs?[routeID] else { return RoutePart.initial }
+        return Set(saved.compactMap { RoutePart(rawValue: $0) })
+    }
+    func setPart(_ part: RoutePart, on: Bool, for routeID: String) {
+        var parts = self.parts(routeID)
+        if on { parts.insert(part) } else { parts.remove(part) }
+        guard !parts.isEmpty else { return }
+        var customs = saved.customs ?? [:]
+        customs[routeID] = parts.map(\.rawValue).sorted()
+        saved.customs = customs
+        save()
+    }
+
     func showsWay(_ routeID: String) -> Bool { saved.formats[routeID] != "bloques" }
     func setShowsWay(_ way: Bool, for routeID: String) { saved.formats[routeID] = way ? "camino" : "bloques"; save() }
 
@@ -315,6 +385,15 @@ final class GuideProgress {
         if saved.unmarked?.isEmpty == true { saved.unmarked = nil }
         // Si se había marcado a mano o en Marvel Comics, vuelve a contar así.
         saved.marked.insert(cvID)
+        save()
+    }
+
+    /// Marcados fuera de tus archivos y tus listas (versiones viejas o Marvel Comics), sin los desmarcados.
+    var markedIDs: Set<Int> { saved.marked.subtracting(saved.unmarked ?? []) }
+
+    /// Lo sacaste de "Leído" en su ficha: tampoco cuenta más en las rutas.
+    func forget(_ cvID: Int) {
+        guard saved.marked.remove(cvID) != nil else { return }
         save()
     }
 
@@ -364,14 +443,18 @@ final class GuideProgress {
         var medals = 0
         var eras = 0
         var routesDone = 0
+        /// Medallas de historias ganadas (de cualquier nivel) y cuántas hay en la ruta.
+        var stories = 0
+        var storyTotal = 0
         static func + (a: Score, b: Score) -> Score {
             Score(points: a.points + b.points, issues: a.issues + b.issues, medals: a.medals + b.medals,
-                  eras: a.eras + b.eras, routesDone: a.routesDone + b.routesDone)
+                  eras: a.eras + b.eras, routesDone: a.routesDone + b.routesDone,
+                  stories: a.stories + b.stories, storyTotal: a.storyTotal + b.storyTotal)
         }
     }
 
     /// Puntos de una ruta: 10 por número esencial leído, 20 por extra, +50 por era completa (lo esencial)
-    /// y +300 si leíste todo lo esencial.
+    /// +300 si leíste todo lo esencial y lo de cada medalla de historia (`pointsPerStory`).
     func score(_ route: RouteData, _ read: Set<Int>) -> Score {
         var score = Score()
         var eraTotal = Array(repeating: 0, count: route.stages.count)
@@ -397,6 +480,12 @@ final class GuideProgress {
             score.routesDone = 1
             score.points += Self.pointsPerRoute
         }
+        for stop in RouteStories.medalStops(route.id) {
+            let level = StoryProgress(stop.story, read).level
+            score.storyTotal += 1
+            if level > 0 { score.stories += 1 }
+            score.points += Self.pointsPerStory[level]
+        }
         return score
     }
 
@@ -412,9 +501,11 @@ final class GuideProgress {
 
     /// El próximo tramo para leer en el camino elegido (desde tu punto de partida).
     func next(_ route: RouteData, path: RoutePath, read: Set<Int>) -> RouteBlock? {
-        let blocks = GuideRoutesStore.blocks(route, path: path, from: start(route.id))
+        let parts = self.parts(route.id)
+        let blocks = GuideRoutesStore.blocks(route, path: path, parts: parts, from: start(route.id))
         return blocks.first { block in
-            guard let first = block.indices.first, GuideRoutesStore.follows(route.items[first], path: path) else { return false }
+            guard let first = block.indices.first,
+                  GuideRoutesStore.follows(route.items[first], path: path, parts: parts) else { return false }
             return block.indices.contains { !read.contains(route.items[$0].cvID) }
         }
     }

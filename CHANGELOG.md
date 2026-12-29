@@ -5,6 +5,16 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.65 y Android 0.19 · Medallas por historia y todas las rutas ordenadas
+- **Todas las rutas siguen la historia** (Avengers, X-Men, Spider-Man, Batman, Liga de la Justicia y Todo Marvel): 154 historias y eventos con el papel de cada cómic (Prelude, Core, Tie-in, Red skies y Epilogue), por qué leerlo y cuándo, sin spoilers. Se armó comparando varias listas de lectura. No se pierde nada de lo que leíste y tu punto de partida sigue en el mismo cómic.
+- **Camino "Personalizado"**: en la ruta → ⚙︎ → Camino → Personalizado, prendé o apagá qué aparece (series principales, Prelude, Core, tie-ins esenciales, tie-ins complementarios, Red skies, Epilogue y los demás). Cada ruta guarda lo suyo.
+- **Medallas por historia, con tres niveles**: "La historia" (bronce), "Completa" (plata) y "Todo" (oro). Aparecen en el camino, justo donde termina cada historia; tocá una para ver qué te falta. También están en Perfil → Medallas, y podés mostrar una en tu perfil.
+- **Al volver de leer desde una ruta**, la pantalla baja desde donde empezaste hasta donde terminaste, y al final hay confeti con los puntos y las medallas que ganaste.
+- **Los puntos de cada cómic** se ven al costado, antes de leerlo.
+- **La comunidad aparece enseguida**: al abrir la app se ve lo último que habías visto y lo nuevo se carga por detrás.
+- **Arreglo en Estadísticas**: los cómics leídos en Marvel Comics (y los marcados en las rutas en versiones viejas) no aparecían en "Series que más leés". Ahora cuentan, y lo que falte se completa solo de a poco.
+- **"Ver todos" en Estadísticas**: la lista completa de series, guionistas, personajes y editoriales.
+
 ## 0.64 y Android 0.18 · World War Hulk en la ruta de Avengers
 - **La ruta de Avengers suma World War Hulk, que faltaba entero**: 65 números, desde Planet Hulk (dónde estuvo Hulk todo este tiempo) hasta lo que pasa después, con el papel de cada cómic (Prelude, Core, Tie-in, Red skies y Epilogue), por qué leerlo y cuándo, sin spoilers.
 - **En "La historia" son 13 números**: los 5 de World War Hulk, los de Incredible Hulk que cuentan la otra mitad, el prólogo y el cierre. Con "Completa" sumás Planet Hulk y los demás cruces.

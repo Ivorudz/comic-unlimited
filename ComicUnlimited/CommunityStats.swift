@@ -41,7 +41,11 @@ enum SharedStatsStore {
         let stats = ReadingStats.current()
         let year = ReadingStats.thisYear
         await ProfileRouteScore.shared.refresh()
-        let medals = Medals.all(stats, route: ProfileRouteScore.shared.score).filter(\.earned).map(\.id)
+        let general = Medals.all(stats, route: ProfileRouteScore.shared.score).filter(\.earned)
+        // Las de historias van con su nivel; como mucho 120, para no pasar el tope de la base de datos.
+        let mine = general + Medals.stories().filter(\.earned).prefix(120)
+        let medals = mine.map(\.sharedID)
+        let featured = FeaturedMedal.shared.medal(in: general)?.sharedID
         return SharedStats(
             year: year,
             yearReads: stats.reads(year: year).count,
@@ -55,7 +59,7 @@ enum SharedStatsStore {
                 SharedStats.Favorite(kind: $0.kind.rawValue, id: $0.cvID, name: String($0.name.prefix(80)), image: $0.image)
             },
             topSeries: stats.top(.series, year: year, limit: 3).map { SharedStats.Top(name: String($0.name.prefix(80)), count: $0.count) },
-            featuredMedal: FeaturedMedal.shared.id.flatMap { medals.contains($0) ? $0 : nil })
+            featuredMedal: featured)
     }
 
     /// Sube tus números si cambiaron (o los borra si dejaste de compartirlos).
@@ -102,7 +106,9 @@ enum SharedStatsStore {
 extension SharedStats {
     /// La medalla que eligió mostrar (con su dibujo), si la tiene.
     @MainActor var featured: Medal? {
-        guard let featuredMedal, medals.contains(featuredMedal) else { return nil }
+        guard let featuredMedal else { return nil }
+        if let story = Medal(sharedID: featuredMedal) { return story }
+        guard medals.contains(featuredMedal) else { return nil }
         return Medals.all(ReadingStats(reads: [], sessions: []), route: GuideProgress.Score())
             .first { $0.id == featuredMedal }
             .map { Medal(id: $0.id, icon: $0.icon, title: $0.title, detail: $0.detail, earned: true) }
@@ -122,6 +128,7 @@ struct FriendStatsSection: View {
         let ids = Set(stats.medals)
         return catalog.filter { ids.contains($0.id) }
             .map { Medal(id: $0.id, icon: $0.icon, title: $0.title, detail: $0.detail, earned: true) }
+            .appending(stats.medals.compactMap { Medal(sharedID: $0) })
             .sorted { $0.tier != $1.tier ? $0.tier > $1.tier : $0.title < $1.title }
     }
 
@@ -163,7 +170,7 @@ struct FriendStatsSection: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Medallas").font(.headline).foregroundStyle(Theme.ink)
                 Spacer()
-                Text("\(medals.count) de \(catalog.count)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink2)
+                Text("\(medals.count) ganadas").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink2)
             }
             .padding(.top, 22)
             if medals.isEmpty {
@@ -272,4 +279,8 @@ struct FriendStatsSection: View {
             .buttonStyle(CardPressStyle())
             .frame(maxWidth: .infinity)
     }
+}
+
+private extension Array {
+    func appending(_ more: [Element]) -> [Element] { self + more }
 }

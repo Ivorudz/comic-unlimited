@@ -160,6 +160,7 @@ final class MarvelReading {
     /// Abriste el cómic en el lector de Marvel: va a "Seguir leyendo" y a tu lista "Leyendo".
     /// `context`: desde qué arco, serie, lista o ruta lo abriste (si no viene, queda el que ya tenía).
     func opened(cvID: Int, query: MarvelQuery, context: ReadContext? = nil) {
+        RouteTrip.shared.started()
         let context = context ?? entries[cvID]?.context
         entries[cvID] = Entry(id: cvID, series: query.series, number: query.number, year: query.year,
                               cover: query.cover?.absoluteString, lastOpened: Date().timeIntervalSince1970,
@@ -220,7 +221,8 @@ final class MarvelReading {
 
     func template(cvID: Int, query: MarvelQuery) -> RealLibrary.Entry {
         RealLibrary.Entry(id: cvID, kind: .issue, title: query.title, coverURL: query.cover?.absoluteString,
-                          series: nil, writers: [], characters: [], status: nil, rating: nil,
+                          series: (query.volumeID ?? entries[cvID]?.volumeID).map { RealLibrary.Ref(id: $0, name: query.series) },
+                          writers: [], characters: [], status: nil, rating: nil,
                           updated: Date().timeIntervalSince1970)
     }
 
@@ -305,7 +307,8 @@ enum MarvelNext {
                   let position = route.items.lastIndex(where: { $0.cvID == cvID }) else { return nil }
             // Como "Seguí por acá": se saltea lo que no es del camino elegido.
             let path = GuideProgress.shared.path(route.id)
-            if let item = route.items[(position + 1)...].first(where: { GuideRoutesStore.follows($0, path: path) }) {
+            let parts = GuideProgress.shared.parts(route.id)
+            if let item = route.items[(position + 1)...].first(where: { GuideRoutesStore.follows($0, path: path, parts: parts) }) {
                 nextID = item.cvID
                 let name = item.series >= 0 && item.series < route.series.count ? route.series[item.series].name : ""
                 fallback = MarvelQuery(series: name, number: item.number, year: nil, cover: GuideCovers.shared.url(item.cvID))
@@ -717,6 +720,7 @@ struct MarvelWebScreen: View {
         .preferredColorScheme(.dark)
         .onAppear {
             AppOrientation.readerOpened(keepAwake: true)
+            RouteTrip.shared.readerOpened()
             ReaderBrightness.apply(brightnessOn, brightness)
             if links.id(forCV: cvID) == nil {
                 // Todavía no sabemos su número: la app lo busca sola en Marvel Comics.
@@ -750,6 +754,7 @@ struct MarvelWebScreen: View {
         .onDisappear {
             ReaderBrightness.restore()
             AppOrientation.readerClosed()
+            RouteTrip.shared.readerClosed()
         }
         .alert("Diagnóstico copiado", isPresented: $diagnosticsCopied) {
             Button("OK", role: .cancel) {}

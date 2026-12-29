@@ -309,6 +309,7 @@ final class LocalLibrary {
     /// Se llama al abrir el lector. Devuelve la página donde arrancar.
     /// Si lo abriste desde un arco o una serie a la que pertenece, se guarda (para "Siguiente número").
     func open(_ comic: LocalComic, context fromPrevious: ReadContext? = nil) -> Int {
+        RouteTrip.shared.started()
         // El que viene de "Siguiente número" sigue en el mismo arco o serie.
         if let context = fromPrevious ?? BrowsingContext.current, belongs(comic, to: context) {
             update(comic.id) { c in c.lastContext = context }

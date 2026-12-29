@@ -194,7 +194,7 @@ struct LevelCard: View {
                 .foregroundStyle(.white.opacity(0.9))
             HStack(spacing: 14) {
                 stat("\(score.issues)", "números leídos", "book.fill")
-                stat("\(score.medals)", "medallas", "medal.fill")
+                stat("\(score.medals + score.stories)", "medallas", "medal.fill")
                 stat("\(score.routesDone)", "rutas completas", "trophy.fill")
             }
             .padding(.top, 2)

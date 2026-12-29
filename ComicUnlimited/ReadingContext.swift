@@ -85,12 +85,13 @@ extension LocalLibrary {
     private func nextInRoute(after comic: LocalComic, context: ReadContext) -> LocalComic? {
         guard let route = routeData(context) else { return nil }
         let path = GuideProgress.shared.path(route.id)
+        let parts = GuideProgress.shared.parts(route.id)
         let direct = Dictionary(items.compactMap { c in c.cvIssueID.map { ($0, c) } }, uniquingKeysWith: { a, _ in a })
         let collected = collectedIssues
         let mine = Set([comic.cvIssueID].compactMap { $0 } + (comic.contents ?? []).map(\.cvID))
         guard let position = route.items.lastIndex(where: { mine.contains($0.cvID) }) else { return nil }
         for item in route.items[(position + 1)...] {
-            if !GuideRoutesStore.follows(item, path: path) { continue }
+            if !GuideRoutesStore.follows(item, path: path, parts: parts) { continue }
             if let next = direct[item.cvID] ?? collected[item.cvID], next.id != comic.id { return next }
         }
         return nil
