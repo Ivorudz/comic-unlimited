@@ -82,7 +82,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -632,7 +631,7 @@ private fun NextUpCard(route: RouteData, info: RouteInfo, block: RouteBlock, rea
     Surface(color = AppColors.card, shape = RoundedCornerShape(14.dp), border = BorderStroke(2.dp, Yellow), modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(14.dp)) {
             RemoteCover(GuideCovers.url(item.cvID), Modifier.width(78.dp).clickable {
-                Nav.push(Route.GuideBlock(route.id, block.id, GuideProgress.path(route.id).raw))
+                Nav.push(Route.GuideBlock(route.id, route.items[block.id].cvID, GuideProgress.path(route.id).raw))
             }, gray = mine == null)
             Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("SEGUÍ POR ACÁ", color = info.color, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelMedium)
@@ -748,7 +747,7 @@ private fun BlockRow(route: RouteData, info: RouteInfo, block: RouteBlock, path:
         .background(if (isNext) Yellow.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(10.dp))) {
         ReadCircle(readCount, block.count, info.color)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)
-            .clickable { Nav.push(Route.GuideBlock(route.id, block.id, path.raw)) }.padding(vertical = 10.dp)) {
+            .clickable { Nav.push(Route.GuideBlock(route.id, route.items[block.id].cvID, path.raw)) }.padding(vertical = 10.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(block.series.label, color = if (block.isExtra) AppColors.ink2 else AppColors.ink, fontWeight = FontWeight.SemiBold,
                      maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -759,7 +758,7 @@ private fun BlockRow(route: RouteData, info: RouteInfo, block: RouteBlock, path:
                 }
                 block.place?.let { StoryRoleBadge(it.role, Modifier.padding(top = 3.dp)) }
                 if (block.isAdded) AddedBadge(Modifier.padding(top = 3.dp))
-                if (before != null) GapChip(before, Modifier.padding(top = 3.dp)) { Nav.push(Route.GuideBlock(route.id, block.id, path.raw)) }
+                if (before != null) GapChip(before, Modifier.padding(top = 3.dp)) { Nav.push(Route.GuideBlock(route.id, route.items[block.id].cvID, path.raw)) }
             }
             if (ownedCount > 0) {
                 Icon(Icons.Filled.LibraryBooks, null, tint = AppColors.accent, modifier = Modifier.size(14.dp))
@@ -826,7 +825,7 @@ private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: 
         Box(Modifier.offset(x = nodeX - coverWidth / 2, y = (height - coverWidth * 1.5f) / 2).width(coverWidth)) {
             RemoteCover(GuideCovers.url(firstID), Modifier.fillMaxWidth()
                 .border(if (isNext) 3.dp else 0.dp, if (isNext) Yellow else Color.Transparent, RoundedCornerShape(6.dp))
-                .clickable { Nav.push(Route.GuideBlock(route.id, block.id, path.raw)) }, gray = owned[firstID] == null)
+                .clickable { Nav.push(Route.GuideBlock(route.id, route.items[block.id].cvID, path.raw)) }, gray = owned[firstID] == null)
             if (done) {
                 Box(Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 8.dp).size(26.dp).clip(CircleShape).background(info.color),
                     contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
@@ -860,7 +859,7 @@ private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: 
             }
             block.place?.let { StoryRoleBadge(it.role) }
             if (block.isAdded) AddedBadge()
-            if (before != null) GapChip(before) { Nav.push(Route.GuideBlock(route.id, block.id, path.raw)) }
+            if (before != null) GapChip(before) { Nav.push(Route.GuideBlock(route.id, route.items[block.id].cvID, path.raw)) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Sin leer",
                      tint = if (done) info.color else AppColors.ink2, modifier = Modifier.size(30.dp).padding(2.dp))
@@ -1082,12 +1081,11 @@ fun GuideEraScreen(routeID: String, eraIndex: Int) {
 // MARK: - Detalle de una parada
 
 @Composable
-fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
+fun GuideBlockScreen(routeID: String, issueID: Int, pathRaw: String) {
     val route = GuideRoutesStore.route(routeID)
-    // El primer número de la parada: si sumás o sacás números, la posición cambia y esto no.
-    val anchor = rememberSaveable { route?.items?.getOrNull(blockID)?.cvID ?: 0 }
-    val position = route?.let { GuideRoutesStore.positions(it)[anchor] } ?: blockID
-    val block = route?.let { GuideRoutesStore.blocks(it, RoutePath.of(pathRaw), GuideProgress.parts(routeID), position).firstOrNull() }
+    val block = route?.let { r ->
+        GuideRoutesStore.positions(r)[issueID]?.let { GuideRoutesStore.blocks(r, RoutePath.of(pathRaw), GuideProgress.parts(routeID), it).firstOrNull() }
+    }
     if (route == null || block == null) { Page("Parada") { item { Notice("No se encontró esta parada.") } }; return }
     BrowsingAs(ReadContext.route(route.id, route.title))
     val info = RouteInfo.of(routeID)
