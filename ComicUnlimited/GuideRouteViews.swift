@@ -1140,6 +1140,7 @@ struct GuideBlockView: View {
     @State private var showTerms = false
     /// El primer número de la parada: si sumás o sacás números, la posición cambia y esto no.
     @State private var anchor: Int?
+    private static let addedRow = "recien-sumados"
     /// Lo que acabás de sumar desde acá (para deshacer).
     @State private var justAdded: [SeriesIssue] = []
     @State private var searching = false
@@ -1169,52 +1170,27 @@ struct GuideBlockView: View {
         let gap = RouteGaps.gaps(route, path: RoutePath(rawValue: pathRaw) ?? .essential,
                                  parts: progress.parts(routeID))[route.items[block.id].cvID]
         let info = RouteInfo.all.first { $0.id == routeID } ?? RouteInfo.all[0]
-        let readCount = GuideLayout.readCount(route, block, read)
-        let era = GuideRoutesStore.era(route, at: block.id)
-        return List {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("\(block.series.label) \(block.numbersText)")
-                        .font(.title3.weight(.black))
-                        .foregroundStyle(Theme.ink)
-                    if let era {
-                        Text("\(route.title) · \(era.t) (\(era.y))").font(.subheadline).foregroundStyle(Theme.ink2)
-                    }
-                    BlockBadges(route: route, block: block)
-                    Text(block.isExtra
-                         ? "Lectura extra (opcional): cada número vale \(GuideProgress.pointsPerExtra) puntos."
-                         : "Cada número vale \(GuideProgress.pointsPerIssue) puntos.")
-                        .font(.caption)
-                        .foregroundStyle(Theme.ink2)
-                    Text("Leíste \(readCount) de \(block.count)")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Theme.ink)
-                }
-                .padding(.vertical, 4)
-                Button {
-                    progress.setStart(block.id, for: routeID)
-                    cheers += 1
-                } label: {
-                    Label(progress.start(routeID) == block.id ? "Tu ruta empieza acá" : "Empezar la ruta desde acá",
-                          systemImage: "flag.checkered")
-                }
-                .tint(Theme.magenta)
-                .disabled(progress.start(routeID) == block.id)
-            } footer: {
-                Text("Los números se marcan solos al terminarlos en el lector o al ponerlos como Leído en su ficha. Para desmarcar uno: Perfil → ⚙︎ → Leídos en las rutas.")
-            }
-
+        return ScrollViewReader { proxy in List {
+            headSection(route, block, read: read)
             if block.isAdded { addedSection(route, block) }
-            if let place = block.place { StoryPlaceSection(place: place) { showTerms = true } }
             if !justAdded.isEmpty { justAddedSection(route) }
-            if let gap { gapSection(route, block, gap, read: read, color: info.color) }
+            if let gap, !gap.near.isEmpty { gapSection(route, block, gap, read: read, color: info.color) }
+            if let place = block.place { StoryPlaceSection(place: place) { showTerms = true } }
 
-            Section(gap == nil ? "Números" : "En la ruta") {
+            Section(gap?.near.isEmpty == false ? "En la ruta" : "Números") {
                 ForEach(block.indices, id: \.self) { index in
                     issueRow(route, index, read: read, color: info.color)
                 }
             }
+            // Si no se sabe cuáles son los anteriores, el botón para buscarlos va al final.
+            if let gap, gap.near.isEmpty { gapSection(route, block, gap, read: read, color: info.color) }
         }
+        // Al sumar, los números salteados se van de la lista: se muestra la confirmación, que queda más arriba.
+        .task(id: justAdded) {
+            guard !justAdded.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation { proxy.scrollTo(Self.addedRow, anchor: .center) }
+        } }
         .navigationTitle(block.series.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -1227,6 +1203,43 @@ struct GuideBlockView: View {
                 termsSeen = true
                 showTerms = true
             }
+        }
+    }
+
+    /// Qué parada es, cuánto leíste y "Empezar la ruta desde acá".
+    private func headSection(_ route: RouteData, _ block: RouteBlock, read: Set<Int>) -> some View {
+        let readCount = GuideLayout.readCount(route, block, read)
+        let era = GuideRoutesStore.era(route, at: block.id)
+        return Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(block.series.label) \(block.numbersText)")
+                    .font(.title3.weight(.black))
+                    .foregroundStyle(Theme.ink)
+                if let era {
+                    Text("\(route.title) · \(era.t) (\(era.y))").font(.subheadline).foregroundStyle(Theme.ink2)
+                }
+                BlockBadges(route: route, block: block)
+                Text(block.isExtra
+                     ? "Lectura extra (opcional): cada número vale \(GuideProgress.pointsPerExtra) puntos."
+                     : "Cada número vale \(GuideProgress.pointsPerIssue) puntos.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.ink2)
+                Text("Leíste \(readCount) de \(block.count)")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.ink)
+            }
+            .padding(.vertical, 4)
+            Button {
+                progress.setStart(block.id, for: routeID)
+                cheers += 1
+            } label: {
+                Label(progress.start(routeID) == block.id ? "Tu ruta empieza acá" : "Empezar la ruta desde acá",
+                      systemImage: "flag.checkered")
+            }
+            .tint(Theme.magenta)
+            .disabled(progress.start(routeID) == block.id)
+        } footer: {
+            Text("Los números se marcan solos al terminarlos en el lector o al ponerlos como Leído en su ficha. Para desmarcar uno: Perfil → ⚙︎ → Leídos en las rutas.")
         }
     }
 
@@ -1249,6 +1262,7 @@ struct GuideBlockView: View {
             Label("Sumaste \(RouteGaps.text(justAdded)) a tu ruta", systemImage: "checkmark.circle.fill")
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(Theme.ink)
+                .id(Self.addedRow)
             Button("Deshacer", systemImage: "arrow.uturn.backward") {
                 RouteAdditions.shared.remove(Set(justAdded.map(\.cvID)), from: routeID)
                 justAdded = []

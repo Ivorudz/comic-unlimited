@@ -1103,7 +1103,10 @@ fun GuideBlockScreen(routeID: String, issueID: Int, pathRaw: String) {
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    Page(block.series.name) {
+    val list = rememberLazyListState()
+    // Al sumar, los números salteados se van de la lista: se muestra la confirmación, que queda más arriba.
+    LaunchedEffect(justAdded) { if (justAdded.isNotEmpty()) list.animateScrollToItem(if (block.isAdded) 2 else 1) }
+    Page(block.series.name, list) {
         item {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("${block.series.label} ${block.numbersText}", color = AppColors.ink, fontWeight = FontWeight.Black,
@@ -1132,39 +1135,44 @@ fun GuideBlockScreen(routeID: String, issueID: Int, pathRaw: String) {
                 RouteAdditions.remove(ids, routeID)
             }
         }
-        block.place?.let { place ->
-            item { SectionTitle("En la historia") }
-            item { StoryPlaceCard(place) { terms = true } }
-        }
         if (justAdded.isNotEmpty()) item {
             JustAddedCard(RouteGaps.text(justAdded)) {
                 RouteAdditions.remove(justAdded.map { it.cvID }.toSet(), routeID)
                 justAdded = emptyList()
             }
         }
-        if (gap != null) gapSection(route, block, gap, read, SeriesNumbers.volumeID(block.series), searching, searchError,
-            row = { GuideIssueRow(route, it, read, info.color, inRoute = false) },
-            onAdd = { issues ->
-                val added = RouteGaps.place(issues, route.items[block.id], route, GuideProgress.start(routeID), RouteAdditions.of(routeID))
-                RouteAdditions.add(added, routeID)
-                GuideProgress.addedBefore(added.map { it.before }.toSet(), routeID)
-                justAdded = issues
-            },
-            onSearch = {
-                if (!Settings.hasComicVine) searchError = "Falta tu clave de Comic Vine: Perfil → Configuración → Cuentas."
-                else {
-                    searching = true
-                    searchError = null
-                    scope.launch {
-                        try { SeriesNumbers.search(block.series, route.items[block.id].cvID) }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { searchError = CVText.message(e) }
-                        finally { searching = false }
+        fun gaps() {
+            if (gap != null) gapSection(route, block, gap, read, SeriesNumbers.volumeID(block.series), searching, searchError,
+                row = { GuideIssueRow(route, it, read, info.color, inRoute = false) },
+                onAdd = { issues ->
+                    val added = RouteGaps.place(issues, route.items[block.id], route, GuideProgress.start(routeID), RouteAdditions.of(routeID))
+                    RouteAdditions.add(added, routeID)
+                    GuideProgress.addedBefore(added.map { it.before }.toSet(), routeID)
+                    justAdded = issues
+                },
+                onSearch = {
+                    if (!Settings.hasComicVine) searchError = "Falta tu clave de Comic Vine: Perfil → Configuración → Cuentas."
+                    else {
+                        searching = true
+                        searchError = null
+                        scope.launch {
+                            try { SeriesNumbers.search(block.series, route.items[block.id].cvID) }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { searchError = CVText.message(e) }
+                            finally { searching = false }
+                        }
                     }
-                }
-            })
-        item { SectionTitle(if (gap == null) "Números" else "En la ruta") }
+                })
+        }
+        if (gap?.near?.isNotEmpty() == true) gaps()
+        block.place?.let { place ->
+            item { SectionTitle("En la historia") }
+            item { StoryPlaceCard(place) { terms = true } }
+        }
+        item { SectionTitle(if (gap?.near?.isNotEmpty() == true) "En la ruta" else "Números") }
         items(block.indices, key = { route.items[it].cvID }) { index -> GuideIssueRow(route, route.items[index], read, info.color) }
+        // Si no se sabe cuáles son los anteriores, el botón para buscarlos va al final.
+        if (gap?.near?.isEmpty() == true) gaps()
     }
 }
 
