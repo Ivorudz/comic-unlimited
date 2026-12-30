@@ -30,7 +30,11 @@ data class RouteSeries(val name: String, val volume: Int) {
     val label get() = if (volume > 0) "$name ($volume)" else name
 }
 
-data class RouteItem(val cvID: Int, val series: Int, val number: String, val kind: Int) {
+data class RouteItem(
+    val cvID: Int, val series: Int, val number: String, val kind: Int,
+    /** La sumaste vos (RouteGaps.kt); `isInserted` = la ruta no la traía (si no, estaba y tu camino no la mostraba). */
+    val isAdded: Boolean = false, val isInserted: Boolean = false,
+) {
     val isExtra get() = kind == 0
     val isEvent get() = kind == 2
 }
@@ -41,6 +45,8 @@ data class RouteMark(val i: Int, val t: String, val k: String) { val isStart get
 class RouteData(
     val id: String, val title: String, val source: String, val series: List<RouteSeries>,
     val items: List<RouteItem>, val stages: List<RouteEra>, val marks: List<RouteMark>,
+    /** Cambia cada vez que sumás o sacás números ([RouteAdditions]). */
+    val version: Int = 0,
 ) {
     /** Cuántos números esenciales tiene (sin los extras). */
     val essentialCount by lazy { items.count { !it.isExtra } }
@@ -106,6 +112,8 @@ data class RouteBlock(
     val first: String, val last: String,
     /** Su papel en la historia, si ese tramo ya está clasificado. */
     val place: StoryPlace? = null,
+    /** Lo sumaste vos. */
+    val isAdded: Boolean = false,
 ) {
     val numbersText get() = if (first == last) "#$first" else "#$first–$last"
     val count get() = indices.size
@@ -123,7 +131,23 @@ object GuideRoutesStore {
         AppFiles.scope.launch(Dispatchers.IO) { RouteInfo.all.forEach { baseRoute(it.id) } }
     }
 
-    fun route(id: String): RouteData? {
+    private val added = java.util.concurrent.ConcurrentHashMap<String, Pair<String, RouteAdditions.Merged>>()
+
+    /** La ruta con lo de Metron y lo que sumaste vos, cada número en su lugar. */
+    fun route(id: String): RouteData? = withAdditions(id)?.route ?: plainRoute(id)
+
+    /** Lo mismo, con las posiciones de antes y después de sumar (null si no sumaste nada). */
+    fun withAdditions(id: String): RouteAdditions.Merged? {
+        val mine = RouteAdditions.of(id).ifEmpty { return null }
+        val plain = plainRoute(id) ?: return null
+        val version = RouteAdditions.version + 1
+        val stamp = "$version|${plain.items.size}|${plain.items.lastOrNull()?.cvID}"
+        added[id]?.let { if (it.first == stamp) return it.second }
+        return RouteAdditions.merge(plain, mine, version).also { added[id] = stamp to it }
+    }
+
+    /** La ruta con lo que sigue después de CBRO según Metron. */
+    fun plainRoute(id: String): RouteData? {
         val base = baseRoute(id) ?: return null
         val extra = RouteContinuation.saved[id]
         if (extra == null || extra.items.isEmpty()) return base
@@ -154,14 +178,15 @@ object GuideRoutesStore {
         return RouteData(o.getString("id"), o.getString("title"), o.getString("source"), series, items, stages, marks)
     }
 
-    private val positionCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Map<Int, Int>>>()
+    private val positionCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Pair<Int, Int>, Map<Int, Int>>>()
 
     /** En qué posición de la ruta está cada número (por código de Comic Vine). */
     fun positions(route: RouteData): Map<Int, Int> {
-        positionCache[route.id]?.let { if (it.first == route.items.size) return it.second }
+        val key = route.items.size to route.version
+        positionCache[route.id]?.let { if (it.first == key) return it.second }
         val map = HashMap<Int, Int>(route.items.size * 2)
         route.items.forEachIndexed { index, item -> map.putIfAbsent(item.cvID, index) }
-        positionCache[route.id] = route.items.size to map
+        positionCache[route.id] = key to map
         return map
     }
 
@@ -171,12 +196,13 @@ object GuideRoutesStore {
         var cSeries = -1
         var cExtra = false
         var cEvent = false
+        var cAdded = false
         var cPlace: StoryPlace? = null
         var cIndices = ArrayList<Int>()
         fun close() {
             if (cIndices.isEmpty()) return
             result += RouteBlock(cIndices.first(), route.series[cSeries], cIndices, cExtra, cEvent,
-                                 route.items[cIndices.first()].number, route.items[cIndices.last()].number, cPlace)
+                                 route.items[cIndices.first()].number, route.items[cIndices.last()].number, cPlace, cAdded)
         }
         // Una parada no cruza de una era a otra (en Esencial, sin los extras del medio, la misma serie
         // quedaba pegada a la de la era anterior y sus números aparecían antes del cartel de la era).
@@ -184,17 +210,18 @@ object GuideRoutesStore {
         for (index in maxOf(from, 0) until route.items.size) {
             val item = route.items[index]
             if (index in eraStarts) close().also { cIndices = ArrayList() }
-            if (path == RoutePath.ESSENTIAL && item.isExtra) continue
-            if (path == RoutePath.CUSTOM && RoutePart.of(item) !in parts) continue
+            // Lo que sumaste vos se ve en cualquier camino.
+            if (!item.isAdded && path == RoutePath.ESSENTIAL && item.isExtra) continue
+            if (!item.isAdded && path == RoutePath.CUSTOM && RoutePart.of(item) !in parts) continue
             val place = RouteStories.place(item.cvID)
             // "Completa" saltea lo que casi no se conecta con la historia.
-            if (path == RoutePath.WITH_EXTRAS && item.isExtra && place?.role == StoryRole.REDSKIES) continue
-            val extra = path != RoutePath.ESSENTIAL && item.isExtra
-            if (cIndices.isNotEmpty() && cSeries == item.series && cExtra == extra && cPlace?.key == place?.key) {
+            if (!item.isAdded && path == RoutePath.WITH_EXTRAS && item.isExtra && place?.role == StoryRole.REDSKIES) continue
+            val extra = item.isExtra
+            if (cIndices.isNotEmpty() && cSeries == item.series && cExtra == extra && cAdded == item.isAdded && cPlace?.key == place?.key) {
                 cIndices.add(index)
             } else {
                 close()
-                cSeries = item.series; cExtra = extra; cEvent = item.isEvent; cPlace = place
+                cSeries = item.series; cExtra = extra; cEvent = item.isEvent; cAdded = item.isAdded; cPlace = place
                 cIndices = arrayListOf(index)
             }
         }
@@ -205,9 +232,10 @@ object GuideRoutesStore {
     /**
      * Si el camino pasa por este número al seguir la ruta ("Seguí por acá" y "Siguiente número").
      * En "Completa", los extras sin clasificar son opcionales: se ven, pero no frenan.
-     * En Personalizado, todo lo que prendiste es parte del camino.
+     * En Personalizado, todo lo que prendiste es parte del camino. Lo que sumaste vos, siempre.
      */
     fun follows(item: RouteItem, path: RoutePath, parts: Set<RoutePart>): Boolean {
+        if (item.isAdded) return true
         if (path == RoutePath.CUSTOM) return RoutePart.of(item) in parts
         if (!item.isExtra || path == RoutePath.EVERYTHING) return true
         if (path != RoutePath.WITH_EXTRAS) return false
@@ -239,7 +267,10 @@ object GuideProgress {
     private val marked = HashSet<Int>()
     /** Desmarcados a mano aunque su archivo esté terminado. */
     private val unmarked = HashSet<Int>()
+    /** Punto de partida de cada ruta (posición en la ruta, sin contar lo que sumaste). */
     private val starts = HashMap<String, Int>()
+    /** El número exacto donde empezás (código de Comic Vine): puede ser uno que sumaste. */
+    private val startIssues = HashMap<String, Int>()
     /** Con qué revisión de la ruta se guardó el punto de partida (si se suman números, las posiciones cambian). */
     private val revisions = HashMap<String, Int>()
     private val paths = HashMap<String, String>()
@@ -266,6 +297,7 @@ object GuideProgress {
         o.optJSONArray("unmarked")?.let { a -> for (i in 0 until a.length()) unmarked += a.getInt(i) }
         fun map(key: String, into: HashMap<String, String>) = o.optJSONObject(key)?.let { m -> m.keys().forEach { k -> into[k] = m.getString(k) } }
         o.optJSONObject("starts")?.let { m -> m.keys().forEach { k -> starts[k] = m.getInt(k) } }
+        o.optJSONObject("startIssues")?.let { m -> m.keys().forEach { k -> startIssues[k] = m.getInt(k) } }
         o.optJSONObject("revisions")?.let { m -> m.keys().forEach { k -> revisions[k] = m.getInt(k) } }
         map("paths", paths)
         map("formats", formats)
@@ -283,6 +315,7 @@ object GuideProgress {
             put("marked", JSONArray(marked.toList()))
             if (unmarked.isNotEmpty()) put("unmarked", JSONArray(unmarked.toList()))
             put("starts", JSONObject(starts as Map<*, *>))
+            if (startIssues.isNotEmpty()) put("startIssues", JSONObject(startIssues as Map<*, *>))
             put("revisions", JSONObject(revisions as Map<*, *>))
             put("paths", JSONObject(paths as Map<*, *>))
             put("formats", JSONObject(formats as Map<*, *>))
@@ -292,8 +325,30 @@ object GuideProgress {
         })
     }
 
-    fun start(routeID: String): Int { load(); version; return starts[routeID] ?: 0 }
-    fun setStart(index: Int, routeID: String) { load(); starts[routeID] = index; save() }
+    fun start(routeID: String): Int {
+        load()
+        version
+        val base = starts[routeID] ?: 0
+        val merged = GuideRoutesStore.withAdditions(routeID) ?: return base
+        startIssues[routeID]?.let { issue -> GuideRoutesStore.positions(merged.route)[issue]?.let { return it } }
+        return if (base > 0) merged.toMerged.getOrElse(base) { base } else base
+    }
+
+    fun setStart(index: Int, routeID: String) {
+        load()
+        starts[routeID] = GuideRoutesStore.withAdditions(routeID)?.toBase?.getOrNull(index) ?: index
+        val item = if (index > 0) GuideRoutesStore.route(routeID)?.items?.getOrNull(index) else null
+        if (item == null) startIssues.remove(routeID) else startIssues[routeID] = item.cvID
+        save()
+    }
+
+    /** Sumaste números antes de estos: si tu ruta empezaba justo en uno, ahora empieza en lo que sumaste. */
+    fun addedBefore(ids: Set<Int>, routeID: String) {
+        load()
+        if (startIssues[routeID] !in ids) return
+        startIssues.remove(routeID)
+        save()
+    }
     fun path(routeID: String): RoutePath { load(); version; return RoutePath.of(paths[routeID]) }
     fun setPath(path: RoutePath, routeID: String) { load(); paths[routeID] = path.raw; save() }
     /** Lo que aparece en el camino Personalizado de esta ruta. */
@@ -531,6 +586,14 @@ object GuideCovers {
     }
 
     fun url(cvID: Int): String? { load(); return links[cvID] }
+
+    /** Guarda links de tapas que ya vinieron en otra consulta. */
+    fun keep(new: Map<Int, String>) {
+        load()
+        if (new.isEmpty()) return
+        links.putAll(new)
+        AppFiles.writeJson(file, JSONObject(links.mapKeys { it.key.toString() } as Map<*, *>))
+    }
 
     fun want(cvID: Int) {
         load()

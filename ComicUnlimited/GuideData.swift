@@ -28,6 +28,10 @@ struct RouteItem: Decodable {
     let series: Int
     let number: String
     let kind: Int
+    /// La sumaste vos a la ruta (RouteGaps.swift).
+    var isAdded = false
+    /// La ruta no la traía (si es falso y `isAdded`, estaba, pero tu camino no la mostraba).
+    var isInserted = false
     init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
         cvID = try c.decode(Int.self)
@@ -37,11 +41,13 @@ struct RouteItem: Decodable {
     }
     var isExtra: Bool { kind == 0 }
     var isEvent: Bool { kind == 2 }
-    init(cvID: Int, series: Int, number: String, kind: Int) {
+    init(cvID: Int, series: Int, number: String, kind: Int, isAdded: Bool = false, isInserted: Bool = false) {
         self.cvID = cvID
         self.series = series
         self.number = number
         self.kind = kind
+        self.isAdded = isAdded
+        self.isInserted = isInserted
     }
 }
 
@@ -68,6 +74,10 @@ struct RouteData: Decodable {
     let items: [RouteItem]
     let stages: [RouteEra]
     let marks: [RouteMark]
+    /// Cambia cada vez que sumás o sacás números (`RouteAdditions`).
+    var version = 0
+
+    enum CodingKeys: String, CodingKey { case id, title, source, series, items, stages, marks }
 }
 
 /// Cómo se ve cada ruta (ícono y color) y en qué orden aparecen.
@@ -153,6 +163,8 @@ struct RouteBlock: Identifiable {
     let indices: [Int]     // posiciones de sus números en la ruta
     let isExtra: Bool
     let isEvent: Bool
+    /// Lo sumaste vos.
+    let isAdded: Bool
     let first: String
     let last: String
     /// Su papel en la historia, si ese tramo ya está clasificado.
@@ -167,8 +179,24 @@ enum GuideRoutesStore {
 
     private static var merged: [String: (stamp: Date, data: RouteData)] = [:]
 
+    private static var added: [String: (stamp: String, data: RouteAdditions.Merged)] = [:]
+
+    /// La ruta con lo de Metron y lo que sumaste vos, cada número en su lugar.
+    static func route(_ id: String) -> RouteData? { withAdditions(id)?.route ?? plainRoute(id) }
+
+    /// Lo mismo, con las posiciones de antes y después de sumar (nil si no sumaste nada).
+    static func withAdditions(_ id: String) -> RouteAdditions.Merged? {
+        guard let mine = RouteAdditions.shared.saved[id], !mine.isEmpty, let plain = plainRoute(id) else { return nil }
+        let version = RouteAdditions.shared.version + 1
+        let stamp = "\(version)|\(plain.items.count)|\(plain.items.last?.cvID ?? 0)"
+        if let found = added[id], found.stamp == stamp { return found.data }
+        let data = RouteAdditions.merge(plain, mine, version: version)
+        added[id] = (stamp, data)
+        return data
+    }
+
     /// La ruta con lo que sigue después de CBRO según Metron (si ya se buscó; `RouteContinuation`).
-    static func route(_ id: String) -> RouteData? {
+    static func plainRoute(_ id: String) -> RouteData? {
         guard let base = baseRoute(id) else { return nil }
         guard let extra = RouteContinuation.shared.saved[id], !extra.items.isEmpty else { return base }
         if let found = merged[id], found.stamp == extra.checked { return found.data }
@@ -187,24 +215,24 @@ enum GuideRoutesStore {
         return route
     }
 
-    private static var positionCache: [String: (count: Int, map: [Int: Int])] = [:]
+    private static var positionCache: [String: (count: Int, version: Int, map: [Int: Int])] = [:]
 
     /// En qué posición de la ruta está cada número (por código de Comic Vine).
     static func positions(_ route: RouteData) -> [Int: Int] {
-        if let found = positionCache[route.id], found.count == route.items.count { return found.map }
+        if let found = positionCache[route.id], found.count == route.items.count, found.version == route.version { return found.map }
         let map = Dictionary(route.items.enumerated().map { ($0.element.cvID, $0.offset) }, uniquingKeysWith: { a, _ in a })
-        positionCache[route.id] = (route.items.count, map)
+        positionCache[route.id] = (route.items.count, route.version, map)
         return map
     }
 
     /// Los tramos del camino elegido, desde `start`. `parts`: lo prendido en Personalizado (`GuideProgress.parts`).
     static func blocks(_ route: RouteData, path: RoutePath, parts: Set<RoutePart>, from start: Int = 0) -> [RouteBlock] {
         var result: [RouteBlock] = []
-        var current: (series: Int, extra: Bool, event: Bool, place: StoryPlace?, indices: [Int])?
+        var current: (series: Int, extra: Bool, event: Bool, added: Bool, place: StoryPlace?, indices: [Int])?
         func close() {
             guard let c = current, let firstIndex = c.indices.first, let lastIndex = c.indices.last else { return }
             result.append(RouteBlock(id: firstIndex, series: route.series[c.series], indices: c.indices,
-                                     isExtra: c.extra, isEvent: c.event,
+                                     isExtra: c.extra, isEvent: c.event, isAdded: c.added,
                                      first: route.items[firstIndex].number, last: route.items[lastIndex].number, place: c.place))
         }
         // Una parada no cruza de una era a otra (en Esencial, sin los extras del medio, la misma serie
@@ -216,17 +244,18 @@ enum GuideRoutesStore {
                 close()
                 current = nil
             }
-            if path == .essential && item.isExtra { continue }
-            if path == .custom && !parts.contains(RoutePart.of(item)) { continue }
+            // Lo que sumaste vos se ve en cualquier camino.
+            if !item.isAdded && path == .essential && item.isExtra { continue }
+            if !item.isAdded && path == .custom && !parts.contains(RoutePart.of(item)) { continue }
             let place = RouteStories.place(item.cvID)
             // "Completa" saltea lo que casi no se conecta con la historia.
-            if path == .withExtras && item.isExtra && place?.role == .redskies { continue }
-            let extra = path != .essential && item.isExtra
-            if let c = current, c.series == item.series, c.extra == extra, c.place?.key == place?.key {
+            if !item.isAdded && path == .withExtras && item.isExtra && place?.role == .redskies { continue }
+            let extra = item.isExtra
+            if let c = current, c.series == item.series, c.extra == extra, c.added == item.isAdded, c.place?.key == place?.key {
                 current?.indices.append(index)
             } else {
                 close()
-                current = (item.series, extra, item.isEvent, place, [index])
+                current = (item.series, extra, item.isEvent, item.isAdded, place, [index])
             }
         }
         close()
@@ -235,8 +264,9 @@ enum GuideRoutesStore {
 
     /// Si el camino pasa por este número al seguir la ruta ("Seguí por acá" y "Siguiente número").
     /// En "Completa", los extras sin clasificar son opcionales: se ven, pero no frenan.
-    /// En Personalizado, todo lo que prendiste es parte del camino.
+    /// En Personalizado, todo lo que prendiste es parte del camino. Lo que sumaste vos, siempre.
     static func follows(_ item: RouteItem, path: RoutePath, parts: Set<RoutePart>) -> Bool {
+        if item.isAdded { return true }
         if path == .custom { return parts.contains(RoutePart.of(item)) }
         if !item.isExtra || path == .everything { return true }
         guard path == .withExtras, let place = RouteStories.place(item.cvID) else { return false }
@@ -279,8 +309,10 @@ final class GuideProgress {
         var marked: Set<Int> = []
         /// Números desmarcados a mano aunque su archivo esté terminado (0.58; opcional para leer lo guardado antes).
         var unmarked: Set<Int>?
-        /// Punto de partida de cada ruta (posición en la ruta).
+        /// Punto de partida de cada ruta (posición en la ruta, sin contar lo que sumaste).
         var starts: [String: Int] = [:]
+        /// El número exacto donde empezás (código de Comic Vine): puede ser uno que sumaste.
+        var startIssues: [String: Int]?
         /// Con qué revisión de la ruta se guardó ese punto de partida (si se suman números, las posiciones cambian).
         var revisions: [String: Int]?
         /// Camino y forma de ver elegidos en cada ruta.
@@ -326,8 +358,29 @@ final class GuideProgress {
 
     // MARK: Preferencias de cada ruta
 
-    func start(_ routeID: String) -> Int { saved.starts[routeID] ?? 0 }
-    func setStart(_ index: Int, for routeID: String) { saved.starts[routeID] = index; save() }
+    func start(_ routeID: String) -> Int {
+        let base = saved.starts[routeID] ?? 0
+        guard let merged = GuideRoutesStore.withAdditions(routeID) else { return base }
+        if let issue = saved.startIssues?[routeID], let position = GuideRoutesStore.positions(merged.route)[issue] { return position }
+        return base > 0 && base < merged.toMerged.count ? merged.toMerged[base] : base
+    }
+
+    func setStart(_ index: Int, for routeID: String) {
+        let merged = GuideRoutesStore.withAdditions(routeID)
+        saved.starts[routeID] = merged.flatMap { $0.toBase.indices.contains(index) ? $0.toBase[index] : nil } ?? index
+        var issues = saved.startIssues ?? [:]
+        let items = GuideRoutesStore.route(routeID)?.items ?? []
+        issues[routeID] = index > 0 && index < items.count ? items[index].cvID : nil
+        saved.startIssues = issues
+        save()
+    }
+
+    /// Sumaste números antes de estos: si tu ruta empezaba justo en uno, ahora empieza en lo que sumaste.
+    func added(before ids: Set<Int>, in routeID: String) {
+        guard let issue = saved.startIssues?[routeID], ids.contains(issue) else { return }
+        saved.startIssues?[routeID] = nil
+        save()
+    }
 
     func path(_ routeID: String) -> RoutePath { saved.paths[routeID].flatMap { RoutePath(rawValue: $0) } ?? .essential }
     func setPath(_ path: RoutePath, for routeID: String) { saved.paths[routeID] = path.rawValue; save() }
@@ -558,6 +611,13 @@ final class GuideCovers {
            let saved = try? JSONDecoder().decode([Int: String].self, from: data) {
             links = saved
         }
+    }
+
+    /// Guarda links de tapas que ya vinieron en otra consulta.
+    func keep(_ new: [Int: String]) {
+        guard !new.isEmpty else { return }
+        links.merge(new) { _, b in b }
+        if let data = try? JSONEncoder().encode(links) { try? data.write(to: Self.file, options: .atomic) }
     }
 
     func url(_ cvID: Int) -> URL? { links[cvID].flatMap { URL(string: $0) } }

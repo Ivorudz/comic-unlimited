@@ -5,6 +5,14 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.66 y Android 0.20 · Los números que la ruta se saltea
+- **"Antes: #9–12"**: cuando una ruta toma solo algunos números de otra serie, la parada avisa cuáles van justo antes (por ejemplo, Excalibur #13–14 en Avengers). Si no te interesan, seguís de largo.
+- **Al tocar la parada** ves esos números, cada uno con su ficha y su botón Leer. Si son muchos, aparecen los 12 más cercanos.
+- **Sumarlos a tu ruta**: un botón los pone en el camino, antes de la parada, con la etiqueta "Lo sumaste vos". "Seguí por acá" y "Siguiente número" también pasan por ellos, y suman puntos como extras. También podés sumar la serie desde el principio.
+- **Sacarlos**: tocá la parada que sumaste → "Sacar de mi ruta". Lo que leíste sigue como Leído.
+- Lo que sumás lo ves solo vos, y las medallas no lo piden.
+- En Batman, la Liga de la Justicia y las series que la app no conoce completas, un botón busca la serie en Comic Vine.
+
 ## 0.65.4 y Android 0.19.4 · Lo que leés en Marvel, en tu historial
 - **Historial de lectura**: ahora anota también lo que leés en Marvel Comics: cuándo, qué páginas, cuánto tiempo y si lo terminaste. Dice "En Marvel Comics" y al tocarlo se abre su ficha.
 - **Lo que ya habías terminado en Marvel** aparece con el día y la hora en que quedó en Leído (las páginas y el tiempo de esas lecturas no se habían guardado).

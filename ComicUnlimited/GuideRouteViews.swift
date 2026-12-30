@@ -145,6 +145,8 @@ private struct GuideRouteScreen: View {
         let start = progress.start(route.id)
         let blocks = GuideRoutesStore.blocks(route, path: path, parts: progress.parts(route.id), from: start)
         let medals = GuideLayout.medals(route, blocks)
+        // Lo que la ruta se saltea antes de cada parada (RouteGaps.swift).
+        let gaps = RouteGaps.gaps(route, path: path, parts: progress.parts(route.id))
         let sections = GuideLayout.sections(route, blocks)
         let eras = GuideLayout.eraCounts(route, read)
         // "Seguí por acá" también lleva a los que elegiste volver a leer.
@@ -176,9 +178,9 @@ private struct GuideRouteScreen: View {
                         .padding(.top, 6)
 
                     if showsWay {
-                        wayContent(sections: sections, eras: eras, next: next, path: path, read: read, owned: owned, medals: medals)
+                        wayContent(sections: sections, eras: eras, next: next, path: path, read: read, owned: owned, medals: medals, gaps: gaps)
                     } else {
-                        blocksContent(sections: sections, eras: eras, next: next, path: path, read: read, owned: owned, medals: medals)
+                        blocksContent(sections: sections, eras: eras, next: next, path: path, read: read, owned: owned, medals: medals, gaps: gaps)
                     }
 
                     Text("Orden: \(route.source). Tapas: Comic Vine; pertenecen a sus editoriales.")
@@ -383,7 +385,8 @@ private struct GuideRouteScreen: View {
 
     @ViewBuilder
     private func blocksContent(sections: [EraSection], eras: [EraCount], next: RouteBlock?,
-                               path: RoutePath, read: Set<Int>, owned: [Int: LocalComic], medals: [Int: [RouteStory]]) -> some View {
+                               path: RoutePath, read: Set<Int>, owned: [Int: LocalComic], medals: [Int: [RouteStory]],
+                               gaps: [Int: RouteGap]) -> some View {
         ForEach(sections) { section in
             EraHeader(era: section.era, count: section.id < eras.count ? eras[section.id] : EraCount())
                 .padding(.top, 22)
@@ -394,7 +397,8 @@ private struct GuideRouteScreen: View {
                          readCount: GuideLayout.readCount(route, block, read),
                          ownedCount: block.indices.filter { owned[route.items[$0].cvID] != nil }.count,
                          isNext: block.id == next?.id,
-                         points: GuideLayout.pointsLeft(route, block, read))
+                         points: GuideLayout.pointsLeft(route, block, read),
+                         before: gaps[route.items[block.id].cvID]?.notice(read))
                     .id(block.id)
                     .onAppear { explainOnce(block) }
                     .padding(.bottom, 6)
@@ -409,7 +413,8 @@ private struct GuideRouteScreen: View {
 
     @ViewBuilder
     private func wayContent(sections: [EraSection], eras: [EraCount], next: RouteBlock?,
-                            path: RoutePath, read: Set<Int>, owned: [Int: LocalComic], medals: [Int: [RouteStory]]) -> some View {
+                            path: RoutePath, read: Set<Int>, owned: [Int: LocalComic], medals: [Int: [RouteStory]],
+                               gaps: [Int: RouteGap]) -> some View {
         let order = Dictionary(uniqueKeysWithValues: sections.flatMap(\.blocks).enumerated().map { ($0.element.id, $0.offset) })
         Color.clear.frame(height: 18)
         ForEach(sections) { section in
@@ -421,7 +426,8 @@ private struct GuideRouteScreen: View {
                         readCount: GuideLayout.readCount(route, block, read),
                         owned: owned,
                         isNext: block.id == next?.id,
-                        points: GuideLayout.pointsLeft(route, block, read))
+                        points: GuideLayout.pointsLeft(route, block, read),
+                        before: gaps[route.items[block.id].cvID]?.notice(read))
                     .id(block.id)
                     .onAppear { explainOnce(block) }
                 ForEach(medals[block.id] ?? []) { story in
@@ -490,6 +496,7 @@ private struct BlockBadges: View {
             if isStart { badge("★ Empezá por acá", Theme.magenta) }
             if block.isEvent { badge("⚡ Evento", Color(hex: 0xE65C00)) }
             if let place = block.place { StoryRoleBadge(role: place.role) }
+            if block.isAdded { AddedBadge() }
             if block.isExtra { badge("Vale ×2", Theme.cyan) }
         }
     }
@@ -501,6 +508,39 @@ private struct BlockBadges: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(color, in: Capsule())
+    }
+}
+
+/// "Lo sumaste vos": números que agregaste a tu ruta.
+private struct AddedBadge: View {
+    var body: some View {
+        Text("Lo sumaste vos")
+            .font(.caption2.weight(.heavy))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color(hex: 0x7A3FD0), in: Capsule())
+    }
+}
+
+/// "Antes: #9–12": la ruta se saltea esos números de la serie.
+private struct GapChip: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Text(text).lineLimit(1).minimumScaleFactor(0.7)
+            Image(systemName: "chevron.right").imageScale(.small)
+        }
+        .font(.caption2.weight(.bold))
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Theme.chip.opacity(0.6), in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.ink2, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+        .accessibilityLabel("\(text). La ruta se saltea estos números")
     }
 }
 
@@ -537,6 +577,8 @@ private struct BlockRow: View {
     let isNext: Bool
     /// Los puntos que sumarías leyendo lo que falta.
     let points: Int
+    /// "Antes: #9–12", si la ruta se saltea números de la serie.
+    let before: String?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -553,6 +595,8 @@ private struct BlockRow: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         if let place = block.place { StoryRoleBadge(role: place.role) }
+                        if block.isAdded { AddedBadge() }
+                        if let before { GapChip(text: before) }
                     }
                     Text(block.numbersText)
                         .font((block.isExtra ? Font.caption : Font.footnote).monospacedDigit())
@@ -646,12 +690,16 @@ private struct WayStop: View {
     let owned: [Int: LocalComic]
     let isNext: Bool
     let points: Int
+    /// "Antes: #9–12", si la ruta se saltea números de la serie.
+    let before: String?
     private var covers: GuideCovers { GuideCovers.shared }
 
     var body: some View {
         let done = readCount >= block.count
         let coverWidth: CGFloat = block.isExtra ? 62 : 86
-        let height: CGFloat = block.isExtra ? (block.place == nil ? 128 : 150) : 176
+        // Cada etiqueta de más necesita su lugar.
+        let height: CGFloat = (block.isExtra ? (block.place == nil ? 128 : 150) : 176)
+            + (block.isAdded ? 22 : 0) + (before == nil ? 0 : (block.isExtra ? 26 : 14))
         let firstID = route.items[block.indices[0]].cvID
         GeometryReader { geo in
             let width = geo.size.width
@@ -730,11 +778,16 @@ private struct WayStop: View {
                 if block.isEvent {
                     Image(systemName: "bolt.fill").foregroundStyle(Color(hex: 0xE65C00))
                 }
-                Text(block.isExtra && block.place == nil ? "\(block.numbersText) · extra" : block.numbersText)
+                Text(block.isExtra && block.place == nil && !block.isAdded ? "\(block.numbersText) · extra" : block.numbersText)
                     .foregroundStyle(Theme.ink2)
             }
             .font(.caption.monospacedDigit())
             if let place = block.place { StoryRoleBadge(role: place.role) }
+            if block.isAdded { AddedBadge() }
+            if let before {
+                NavigationLink(value: CommunityRoute.guideBlock(route.id, block.id, path.rawValue)) { GapChip(text: before) }
+                    .buttonStyle(.plain)
+            }
             HStack(spacing: 6) {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
@@ -846,6 +899,8 @@ private struct RouteReadButton: View {
     /// Tu archivo (suelto o el TPB que lo trae), si lo tenés.
     let mine: LocalComic?
     let color: Color
+    /// Falso si el número no es parte de la ruta (los que se saltea): al terminarlo, sigue su serie.
+    var inRoute = true
     /// Grande en "Seguí por acá" (con "Descargar" si no lo tenés); chico en la lista de números.
     var big = false
     @AppStorage(AppSettings.routeReaderKey) private var reader = AppSettings.routeReaderLibrary
@@ -914,7 +969,7 @@ private struct RouteReadButton: View {
             var query = known
             if query == nil { query = await MarvelNext.exact(cvID: item.cvID, fallback: fallback)?.query }
             actions.marvel = LibraryActions.MarvelOpening(cvID: item.cvID, query: query ?? fallback,
-                                                          context: ReadContext.route(route.id, title: route.title))
+                                                          context: inRoute ? ReadContext.route(route.id, title: route.title) : nil)
         }
     }
 }
@@ -1083,6 +1138,13 @@ struct GuideBlockView: View {
     let pathRaw: String
     @State private var cheers = 0
     @State private var showTerms = false
+    /// El primer número de la parada: si sumás o sacás números, la posición cambia y esto no.
+    @State private var anchor: Int?
+    /// Lo que acabás de sumar desde acá (para deshacer).
+    @State private var justAdded: [SeriesIssue] = []
+    @State private var searching = false
+    @State private var searchError: String?
+    @Environment(\.dismiss) private var dismiss
     @AppStorage(StoryTerms.seenKey) private var termsSeen = false
     private var progress: GuideProgress { GuideProgress.shared }
     private var covers: GuideCovers { GuideCovers.shared }
@@ -1090,15 +1152,22 @@ struct GuideBlockView: View {
     var body: some View {
         if let route = GuideRoutesStore.route(routeID),
            let block = GuideRoutesStore.blocks(route, path: RoutePath(rawValue: pathRaw) ?? .essential,
-                                                parts: progress.parts(routeID), from: blockID).first {
+                                                parts: progress.parts(routeID), from: position(route)).first {
             content(route, block)
+                .onAppear { if anchor == nil { anchor = route.items[block.id].cvID } }
         } else {
             ContentUnavailableView("No se encontró esta parada", systemImage: "exclamationmark.triangle")
         }
     }
 
+    private func position(_ route: RouteData) -> Int {
+        anchor.flatMap { GuideRoutesStore.positions(route)[$0] } ?? blockID
+    }
+
     private func content(_ route: RouteData, _ block: RouteBlock) -> some View {
         let read = progress.readSet()
+        let gap = RouteGaps.gaps(route, path: RoutePath(rawValue: pathRaw) ?? .essential,
+                                 parts: progress.parts(routeID))[route.items[block.id].cvID]
         let info = RouteInfo.all.first { $0.id == routeID } ?? RouteInfo.all[0]
         let readCount = GuideLayout.readCount(route, block, read)
         let era = GuideRoutesStore.era(route, at: block.id)
@@ -1135,9 +1204,12 @@ struct GuideBlockView: View {
                 Text("Los números se marcan solos al terminarlos en el lector o al ponerlos como Leído en su ficha. Para desmarcar uno: Perfil → ⚙︎ → Leídos en las rutas.")
             }
 
+            if block.isAdded { addedSection(route, block) }
             if let place = block.place { StoryPlaceSection(place: place) { showTerms = true } }
+            if !justAdded.isEmpty { justAddedSection(route) }
+            if let gap { gapSection(route, block, gap, read: read, color: info.color) }
 
-            Section("Números") {
+            Section(gap == nil ? "Números" : "En la ruta") {
                 ForEach(block.indices, id: \.self) { index in
                     issueRow(route, index, read: read, color: info.color)
                 }
@@ -1158,8 +1230,117 @@ struct GuideBlockView: View {
         }
     }
 
+    // MARK: Lo que la ruta se saltea
+
+    private func addedSection(_ route: RouteData, _ block: RouteBlock) -> some View {
+        Section {
+            Button("Sacar de mi ruta", systemImage: "minus.circle", role: .destructive) {
+                let ids = Set(block.indices.map { route.items[$0].cvID })
+                dismiss()
+                RouteAdditions.shared.remove(ids, from: routeID)
+            }
+        } footer: {
+            Text("Estos números los sumaste vos y solo los ves vos. Si los sacás, lo que leíste sigue como Leído.")
+        }
+    }
+
+    private func justAddedSection(_ route: RouteData) -> some View {
+        Section {
+            Label("Sumaste \(RouteGaps.text(justAdded)) a tu ruta", systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Theme.ink)
+            Button("Deshacer", systemImage: "arrow.uturn.backward") {
+                RouteAdditions.shared.remove(Set(justAdded.map(\.cvID)), from: routeID)
+                justAdded = []
+            }
+            .tint(Theme.magenta)
+        } footer: {
+            Text("Van en su orden, antes de esta parada, con la etiqueta \"Lo sumaste vos\". \"Seguí por acá\" también pasa por ellos.")
+        }
+    }
+
+    private func gapSection(_ route: RouteData, _ block: RouteBlock, _ gap: RouteGap, read: Set<Int>, color: Color) -> some View {
+        let rows = Array(gap.near.suffix(RouteGap.limit))
+        let near = rows.filter { !read.contains($0.cvID) }
+        let all = gap.all.filter { !read.contains($0.cvID) }
+        let known = SeriesNumbers.shared.found[block.series.label]
+        return Section {
+            if gap.near.isEmpty {
+                Text("Antes del #\(block.first) puede haber números que esta ruta no tiene.")
+                    .font(.subheadline).foregroundStyle(Theme.ink2)
+            } else {
+                Text(gap.near.count > rows.count
+                     ? "La ruta se saltea \(gap.near.count) números de esta serie. Acá están los \(rows.count) más cercanos."
+                     : "Van antes de esta parada. No hacen falta para seguir la historia de la ruta.")
+                    .font(.subheadline).foregroundStyle(Theme.ink2)
+            }
+            ForEach(rows, id: \.self) { issue in
+                row(route, RouteItem(cvID: issue.cvID, series: route.items[block.id].series, number: issue.number, kind: 0),
+                    read: read, color: color, inRoute: false)
+            }
+            if !near.isEmpty {
+                Button("Sumar \(RouteGaps.text(near)) a mi ruta", systemImage: "plus.circle.fill") { add(near, route, block) }
+                    .font(.subheadline.weight(.bold))
+                    .tint(Theme.magenta)
+            }
+            if all.count > near.count, all.count <= 50, !gap.allUnsure {
+                Button("Desde el principio (\(RouteGaps.text(all)))", systemImage: "backward.end") { add(all, route, block) }
+                    .tint(Theme.magenta)
+            }
+            if let known {
+                NavigationLink(value: CVRoute.series(id: known.volumeID, name: block.series.name)) {
+                    Label("Ver toda la serie", systemImage: "books.vertical")
+                }
+            } else if gap.nearUnsure || gap.near.count > rows.count {
+                Button {
+                    search(route, block)
+                } label: {
+                    if searching {
+                        HStack(spacing: 8) { ProgressView(); Text("Buscando en Comic Vine…") }
+                    } else {
+                        Label("Buscar la serie completa en Comic Vine", systemImage: "magnifyingglass")
+                    }
+                }
+                .tint(Theme.magenta)
+                .disabled(searching)
+                if let searchError { Text(searchError).font(.footnote).foregroundStyle(Theme.ink2) }
+            }
+        } header: {
+            Text("Lo que la ruta se saltea")
+        } footer: {
+            if gap.nearUnsure && !gap.near.isEmpty { Text("Puede faltar alguno: la app no tiene la lista completa de esta serie.") }
+        }
+    }
+
+    private func add(_ issues: [SeriesIssue], _ route: RouteData, _ block: RouteBlock) {
+        let added = RouteGaps.place(issues, before: route.items[block.id], in: route, from: progress.start(routeID))
+        withAnimation {
+            RouteAdditions.shared.add(added, to: routeID)
+            progress.added(before: Set(added.map(\.before)), in: routeID)
+            justAdded = issues
+        }
+        cheers += 1
+    }
+
+    private func search(_ route: RouteData, _ block: RouteBlock) {
+        guard !ComicVineKey.current.isEmpty else {
+            searchError = "Falta tu clave de Comic Vine: Perfil → Configuración → Cuentas."
+            return
+        }
+        searching = true
+        searchError = nil
+        Task {
+            defer { searching = false }
+            do { try await SeriesNumbers.shared.search(block.series, issue: route.items[block.id].cvID) }
+            catch { searchError = CVText.message(for: error) }
+        }
+    }
+
     private func issueRow(_ route: RouteData, _ index: Int, read: Set<Int>, color: Color) -> some View {
-        let item = route.items[index]
+        row(route, route.items[index], read: read, color: color, inRoute: true)
+    }
+
+    private func row(_ route: RouteData, _ item: RouteItem, read: Set<Int>, color: Color, inRoute: Bool) -> some View {
         let name = route.series[item.series].name
         let done = read.contains(item.cvID)
         let mine = LocalLibrary.shared.comicsByIssue[item.cvID]
@@ -1183,12 +1364,13 @@ struct GuideBlockView: View {
                         Text(mine == nil ? "No lo tenés" : "En tu Biblioteca")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(mine == nil ? Theme.ink2 : Theme.magenta)
-                        if !done { PointsChip(points: GuideLayout.points(item)) }
+                        // Los que la ruta se saltea suman puntos recién cuando los sumás.
+                        if !done && inRoute { PointsChip(points: GuideLayout.points(item)) }
                     }
                 }
             }
             // Leer directo: tu archivo o Marvel Comics (si no lo tenés, la ficha tiene "Descargar").
-            RouteReadButton(route: route, item: item, mine: mine, color: color)
+            RouteReadButton(route: route, item: item, mine: mine, color: color, inRoute: inRoute)
         }
         .onAppear { covers.want(item.cvID) }
     }

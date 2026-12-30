@@ -82,6 +82,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -437,6 +438,7 @@ fun GuideRouteScreen(routeID: String) {
     val showsWay = GuideProgress.showsWay(route.id)
     val blocks = remember(route, path, parts, start) { GuideRoutesStore.blocks(route, path, parts, start) }
     val medals = remember(route, blocks) { GuideLayout.medals(route, blocks) }
+    val gaps = rememberGaps(route, path, parts)
     val sections = remember(route, blocks) { GuideLayout.sections(route, blocks) }
     val eras = remember(route, read) { GuideLayout.eraCounts(route, read) }
     val next = GuideProgress.next(route, path, read - RereadPlan.issues)
@@ -548,9 +550,10 @@ fun GuideRouteScreen(routeID: String) {
                             if (row.block.place != null) ExplainTermsOnce { terms = true }
                             val readCount = GuideLayout.readCount(route, row.block, read)
                             val points = GuideLayout.pointsLeft(route, row.block, read)
-                            if (showsWay) WayStop(route, info, row.block, path, row.order % 2 == 0, readCount, owned, row.block.id == next?.id, points)
+                            val before = gaps[route.items[row.block.id].cvID]?.notice(read)
+                            if (showsWay) WayStop(route, info, row.block, path, row.order % 2 == 0, readCount, owned, row.block.id == next?.id, points, before)
                             else BlockRow(route, info, row.block, path, readCount, row.block.indices.count { owned[route.items[it].cvID] != null },
-                                          row.block.id == next?.id, points)
+                                          row.block.id == next?.id, points, before)
                         }
                         is WayRow.Medal -> StoryMedalStop(row.story, read, info.color, showsWay) { openMedal = row.story }
                         WayRow.End -> WayEnd()
@@ -650,9 +653,10 @@ val marvelRoutes = setOf("avengers", "xmen", "spiderman", "marvel")
 /**
  * Leer un número de la ruta: tu archivo o Marvel Comics, según Configuración → Rutas → Botón Leer.
  * Manteniendo apretado se elige la otra opción. Grande (`big`) en "Seguí por acá", con "Descargar" si no lo tenés.
+ * `inRoute` falso: es de los que la ruta se saltea (al terminarlo, sigue su serie).
  */
 @Composable
-private fun RouteReadPill(route: RouteData, item: RouteItem, owned: Boolean, color: Color, big: Boolean = false) {
+private fun RouteReadPill(route: RouteData, item: RouteItem, owned: Boolean, color: Color, big: Boolean = false, inRoute: Boolean = true) {
     val scope = rememberCoroutineScope()
     var opening by remember(item.cvID) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -668,7 +672,7 @@ private fun RouteReadPill(route: RouteData, item: RouteItem, owned: Boolean, col
         scope.launch {
             val fallback = MarvelQuery(name, item.number, null, GuideCovers.url(item.cvID))
             val query = MarvelReading.entries[item.cvID]?.query ?: MarvelNext.exact(item.cvID, fallback)?.query ?: fallback
-            Nav.marvel = MarvelOpen(item.cvID, query, ReadContext.route(route.id, route.title))
+            Nav.marvel = MarvelOpen(item.cvID, query, if (inRoute) ReadContext.route(route.id, route.title) else null)
             opening = false
         }
     }
@@ -739,7 +743,7 @@ private fun ReadCircle(readCount: Int, total: Int, color: Color) {
 
 @Composable
 private fun BlockRow(route: RouteData, info: RouteInfo, block: RouteBlock, path: RoutePath, readCount: Int, ownedCount: Int,
-                     isNext: Boolean, points: Int) {
+                     isNext: Boolean, points: Int, before: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
         .background(if (isNext) Yellow.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(10.dp))) {
         ReadCircle(readCount, block.count, info.color)
@@ -749,11 +753,13 @@ private fun BlockRow(route: RouteData, info: RouteInfo, block: RouteBlock, path:
                 Text(block.series.label, color = if (block.isExtra) AppColors.ink2 else AppColors.ink, fontWeight = FontWeight.SemiBold,
                      maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (block.isExtra && block.place == null) "${block.numbersText} · extra" else block.numbersText, color = AppColors.ink2,
+                    Text(if (block.isExtra && block.place == null && !block.isAdded) "${block.numbersText} · extra" else block.numbersText, color = AppColors.ink2,
                          style = MaterialTheme.typography.bodySmall)
                     if (block.isEvent) Icon(Icons.Filled.Bolt, "Evento", tint = EventOrange, modifier = Modifier.size(16.dp))
                 }
                 block.place?.let { StoryRoleBadge(it.role, Modifier.padding(top = 3.dp)) }
+                if (block.isAdded) AddedBadge(Modifier.padding(top = 3.dp))
+                if (before != null) GapChip(before, Modifier.padding(top = 3.dp)) { Nav.push(Route.GuideBlock(route.id, block.id, path.raw)) }
             }
             if (ownedCount > 0) {
                 Icon(Icons.Filled.LibraryBooks, null, tint = AppColors.accent, modifier = Modifier.size(14.dp))
@@ -793,10 +799,12 @@ private fun EraFlag(era: RouteEra, count: EraCount, color: Color, onClick: () ->
 /** Una parada del camino en zigzag: la tapa del primer número a un lado y el nombre del otro. */
 @Composable
 private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: RoutePath, left: Boolean, readCount: Int,
-                    owned: Map<Int, LocalComic>, isNext: Boolean, points: Int) {
+                    owned: Map<Int, LocalComic>, isNext: Boolean, points: Int, before: String? = null) {
     val done = readCount >= block.count
     val coverWidth = if (block.isExtra) 62.dp else 86.dp
-    val height = if (block.isExtra) (if (block.place == null) 128.dp else 150.dp) else 176.dp
+    // Cada etiqueta de más necesita su lugar.
+    val height = (if (block.isExtra) (if (block.place == null) 128.dp else 150.dp) else 176.dp) +
+        (if (block.isAdded) 22.dp else 0.dp) + (if (before == null) 0.dp else if (block.isExtra) 26.dp else 14.dp)
     val firstID = route.items[block.indices[0]].cvID
     val mineCount = block.indices.count { owned[route.items[it].cvID] != null }
     val line = AppColors.line
@@ -847,10 +855,12 @@ private fun WayStop(route: RouteData, info: RouteInfo, block: RouteBlock, path: 
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (block.isEvent) Icon(Icons.Filled.Bolt, "Evento", tint = EventOrange, modifier = Modifier.size(14.dp))
-                Text(if (block.isExtra && block.place == null) "${block.numbersText} · extra" else block.numbersText, color = AppColors.ink2,
+                Text(if (block.isExtra && block.place == null && !block.isAdded) "${block.numbersText} · extra" else block.numbersText, color = AppColors.ink2,
                      style = MaterialTheme.typography.labelSmall)
             }
             block.place?.let { StoryRoleBadge(it.role) }
+            if (block.isAdded) AddedBadge()
+            if (before != null) GapChip(before) { Nav.push(Route.GuideBlock(route.id, block.id, path.raw)) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, if (done) "Leído" else "Sin leer",
                      tint = if (done) info.color else AppColors.ink2, modifier = Modifier.size(30.dp).padding(2.dp))
@@ -1007,6 +1017,13 @@ private fun StartPickerList(route: RouteData, onDone: () -> Unit) {
     }
 }
 
+/** Lo que la ruta se saltea antes de cada parada (RouteGaps.kt). */
+@Composable
+private fun rememberGaps(route: RouteData, path: RoutePath, parts: Set<RoutePart>): Map<Int, RouteGap> =
+    remember(route, path, parts, SeriesNumbers.version) {
+        RouteGaps.find(route, GuideRoutesStore.blocks(route, path, parts), SeriesNumbers::issues)
+    }
+
 // MARK: - Una era
 
 /** Pantalla de una era de la ruta: avance de lo esencial, medalla, empezar desde acá y todas sus paradas. */
@@ -1025,6 +1042,7 @@ fun GuideEraScreen(routeID: String, eraIndex: Int) {
     val count = remember(route, read) { GuideLayout.eraCounts(route, read) }.getOrElse(eraIndex) { EraCount() }
     val next = GuideProgress.next(route, path, read - RereadPlan.issues)
     val owned = Library.comicsByIssue
+    val gaps = rememberGaps(route, path, parts)
     val starts = GuideProgress.start(routeID) == era.i
     Page(era.t) {
         item {
@@ -1056,7 +1074,7 @@ fun GuideEraScreen(routeID: String, eraIndex: Int) {
         items(blocks, key = { it.id }) { block ->
             BlockRow(route, info, block, path, GuideLayout.readCount(route, block, read),
                      block.indices.count { owned[route.items[it].cvID] != null }, block.id == next?.id,
-                     GuideLayout.pointsLeft(route, block, read))
+                     GuideLayout.pointsLeft(route, block, read), gaps[route.items[block.id].cvID]?.notice(read))
         }
     }
 }
@@ -1066,7 +1084,10 @@ fun GuideEraScreen(routeID: String, eraIndex: Int) {
 @Composable
 fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
     val route = GuideRoutesStore.route(routeID)
-    val block = route?.let { GuideRoutesStore.blocks(it, RoutePath.of(pathRaw), GuideProgress.parts(routeID), blockID).firstOrNull() }
+    // El primer número de la parada: si sumás o sacás números, la posición cambia y esto no.
+    val anchor = rememberSaveable { route?.items?.getOrNull(blockID)?.cvID ?: 0 }
+    val position = route?.let { GuideRoutesStore.positions(it)[anchor] } ?: blockID
+    val block = route?.let { GuideRoutesStore.blocks(it, RoutePath.of(pathRaw), GuideProgress.parts(routeID), position).firstOrNull() }
     if (route == null || block == null) { Page("Parada") { item { Notice("No se encontró esta parada.") } }; return }
     BrowsingAs(ReadContext.route(route.id, route.title))
     val info = RouteInfo.of(routeID)
@@ -1078,6 +1099,12 @@ fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
     var terms by remember { mutableStateOf(false) }
     if (block.place != null) ExplainTermsOnce { terms = true }
     if (terms) StoryTermsSheet { terms = false }
+    val gap = rememberGaps(route, RoutePath.of(pathRaw), GuideProgress.parts(routeID))[route.items[block.id].cvID]
+    // Lo que acabás de sumar desde acá (para deshacer).
+    var justAdded by remember { mutableStateOf(emptyList<SeriesIssue>()) }
+    var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     Page(block.series.name) {
         item {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1087,6 +1114,7 @@ fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (isStart) Badge("★ Empezá por acá", AppColors.accent)
                     if (block.isEvent) Badge("⚡ Evento", EventOrange)
+                    if (block.isAdded) AddedBadge()
                     if (block.isExtra) Badge("Vale ×2", Color(0xFF0097A7))
                 }
                 Text(if (block.isExtra) "Lectura extra (opcional): cada número vale ${GuideProgress.POINTS_EXTRA} puntos."
@@ -1099,12 +1127,46 @@ fun GuideBlockScreen(routeID: String, blockID: Int, pathRaw: String) {
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
         }
+        if (block.isAdded) item {
+            AddedStopCard {
+                val ids = block.indices.map { route.items[it].cvID }.toSet()
+                Nav.pop()
+                RouteAdditions.remove(ids, routeID)
+            }
+        }
         block.place?.let { place ->
             item { SectionTitle("En la historia") }
             item { StoryPlaceCard(place) { terms = true } }
         }
-        item { SectionTitle("Números") }
-        items(block.indices, key = { it }) { index -> GuideIssueRow(route, index, read, info.color) }
+        if (justAdded.isNotEmpty()) item {
+            JustAddedCard(RouteGaps.text(justAdded)) {
+                RouteAdditions.remove(justAdded.map { it.cvID }.toSet(), routeID)
+                justAdded = emptyList()
+            }
+        }
+        if (gap != null) gapSection(route, block, gap, read, SeriesNumbers.volumeID(block.series), searching, searchError,
+            row = { GuideIssueRow(route, it, read, info.color, inRoute = false) },
+            onAdd = { issues ->
+                val added = RouteGaps.place(issues, route.items[block.id], route, GuideProgress.start(routeID), RouteAdditions.of(routeID))
+                RouteAdditions.add(added, routeID)
+                GuideProgress.addedBefore(added.map { it.before }.toSet(), routeID)
+                justAdded = issues
+            },
+            onSearch = {
+                if (!Settings.hasComicVine) searchError = "Falta tu clave de Comic Vine: Perfil → Configuración → Cuentas."
+                else {
+                    searching = true
+                    searchError = null
+                    scope.launch {
+                        try { SeriesNumbers.search(block.series, route.items[block.id].cvID) }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { searchError = CVText.message(e) }
+                        finally { searching = false }
+                    }
+                }
+            })
+        item { SectionTitle(if (gap == null) "Números" else "En la ruta") }
+        items(block.indices, key = { route.items[it].cvID }) { index -> GuideIssueRow(route, route.items[index], read, info.color) }
     }
 }
 
@@ -1115,8 +1177,7 @@ private fun Badge(text: String, color: Color) {
 }
 
 @Composable
-private fun GuideIssueRow(route: RouteData, index: Int, read: Set<Int>, color: Color) {
-    val item = route.items[index]
+private fun GuideIssueRow(route: RouteData, item: RouteItem, read: Set<Int>, color: Color, inRoute: Boolean = true) {
     val name = route.series[item.series].name
     val done = item.cvID in read
     val mine = Library.byIssue(item.cvID) ?: Library.collectedIssues[item.cvID] // suelto o dentro de un TPB
@@ -1134,9 +1195,10 @@ private fun GuideIssueRow(route: RouteData, index: Int, read: Set<Int>, color: C
                 if (item.isEvent) Text("⚡ Evento", color = EventOrange, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                 Text(if (mine == null) "No lo tenés" else if (mine.cvIssueID != item.cvID) "En TPB: ${mine.displayTitle}" else "En tu Biblioteca", color = if (mine == null) AppColors.ink2 else AppColors.accent,
                      style = MaterialTheme.typography.labelSmall)
-                if (!done) PointsChip(GuideLayout.points(item), Modifier.padding(top = 3.dp))
+                // Los que la ruta se saltea suman puntos recién cuando los sumás.
+                if (!done && inRoute) PointsChip(GuideLayout.points(item), Modifier.padding(top = 3.dp))
             }
         }
-        RouteReadPill(route, item, mine != null, color)
+        RouteReadPill(route, item, mine != null, color, inRoute = inRoute)
     }
 }
