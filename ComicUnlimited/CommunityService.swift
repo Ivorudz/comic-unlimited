@@ -834,7 +834,14 @@ final class Community {
     func add(username: String) async throws -> CommunityProfile? {
         let name = username.lowercased().trimmingCharacters(in: .whitespaces)
             .trimmingCharacters(in: CharacterSet(charactersIn: "@"))
-        let list: [CommunityProfile] = try await rest("GET", "profiles?select=id,username&username=eq.\(name)") ?? []
+        // Desde la 0.67 los perfiles no los ve cualquiera: se busca por el nombre exacto. Las bases de antes no
+        // tienen esa función y se busca como siempre.
+        let list: [CommunityProfile]
+        if let rows: [CommunityProfile] = try? await rest("POST", "rpc/find_profile", body: ["name": name]) {
+            list = rows
+        } else {
+            list = try await rest("GET", "profiles?select=id,username&username=eq.\(name)") ?? []
+        }
         guard let found = list.first, found.id != session?.userID else { return nil }
         try await follow(found)
         return found

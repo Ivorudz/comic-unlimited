@@ -127,7 +127,7 @@ object SharedPages {
         }?.also { cache.put(source, it) }
     }
 
-    /** Arma la imagen achicada de una página de tu archivo (JPG de hasta ~650 KB) y devuelve su nombre. */
+    /** Arma la imagen achicada de una página de tu archivo (JPG de hasta 200 KB) y devuelve su nombre. */
     suspend fun prepare(comic: LocalComic, page: Int, key: String): String? = withContext(Dispatchers.IO) {
         val bitmap = runCatching { ComicBook.open(Library.file(comic)).use { it.page(page, 1500) } }.getOrNull() ?: return@withContext null
         prepareBitmap(bitmap, page, key)
@@ -135,20 +135,11 @@ object SharedPages {
 
     /** Lo mismo con una imagen ya armada (una captura del lector de Marvel Comics). */
     suspend fun prepare(source: Bitmap, page: Int, key: String): String? = withContext(Dispatchers.IO) {
-        prepareBitmap(MarvelBookmarks.shrink(source, 1000), page, key)
+        prepareBitmap(source, page, key)
     }
 
     private suspend fun prepareBitmap(bitmap: Bitmap, page: Int, key: String): String? {
-        var quality = 72
-        var bytes: ByteArray
-        while (true) {
-            val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
-            bytes = out.toByteArray()
-            if (bytes.size <= 650_000 || quality <= 30) break
-            quality -= 12
-        }
-        if (bytes.size > 700_000) return null
+        val bytes = smallJPEG(bitmap) ?: return null
         val name = "$key-p$page.jpg"
         val ok = runCatching {
             val tmp = File(folder, "$name.tmp")
@@ -159,6 +150,24 @@ object SharedPages {
         cache.remove(name)
         withContext(Dispatchers.Main) { Community.pageImageChanged(name) }
         return name
+    }
+
+    /**
+     * 0.67: hasta 200 KB por imagen, para que el servidor de todos no se llene. Primero baja la calidad y, si no
+     * alcanza, el tamaño (los globos se siguen leyendo).
+     */
+    private fun smallJPEG(source: Bitmap): ByteArray? {
+        var last = ByteArray(0)
+        for (width in listOf(900, 800, 700)) {
+            val bitmap = MarvelBookmarks.shrink(source, width)
+            for (quality in listOf(65, 55, 45, 38)) {
+                val out = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                last = out.toByteArray()
+                if (last.size <= 200_000) return last
+            }
+        }
+        return last.takeIf { it.size <= 400_000 }
     }
 
     /** Ya no se usan: se borran del teléfono y de la comunidad. */

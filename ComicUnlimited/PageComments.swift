@@ -77,27 +77,35 @@ enum SharedPages {
         return image
     }
 
-    /// Arma la imagen achicada de una página de tu archivo (JPG de hasta ~650 KB) y devuelve su nombre.
+    /// Arma la imagen achicada de una página de tu archivo (JPG de hasta 200 KB) y devuelve su nombre.
     static func prepare(_ comic: LocalComic, page: Int, key: String) async -> String? {
-        guard let image = await PageThumbs.image(comic, page: page, maxWidth: 1000) else { return nil }
+        guard let image = await PageThumbs.image(comic, page: page, maxWidth: 900) else { return nil }
         return prepare(image, page: page, key: key)
     }
 
     /// Lo mismo con una imagen ya armada (una captura del lector de Marvel Comics).
     static func prepare(_ source: UIImage, page: Int, key: String) -> String? {
-        let image = MarvelBookmarks.shrink(source, maxWidth: 1000)
-        var quality: CGFloat = 0.72
-        var data = image.jpegData(compressionQuality: quality)
-        while let current = data, current.count > 650_000, quality > 0.3 {
-            quality -= 0.12
-            data = image.jpegData(compressionQuality: quality)
-        }
-        guard let data, data.count <= 700_000 else { return nil }
+        guard let data = smallJPEG(source) else { return nil }
         let name = "\(key)-p\(page).jpg"
         do { try data.write(to: folder.appendingPathComponent(name), options: .atomic) } catch { return nil }
         cache.removeObject(forKey: name as NSString)
         Community.shared.pageImageChanged(name)
         return name
+    }
+
+    /// 0.67: hasta 200 KB por imagen, para que el servidor de todos no se llene. Primero baja la calidad y, si no
+    /// alcanza, el tamaño (los globos se siguen leyendo).
+    static func smallJPEG(_ source: UIImage) -> Data? {
+        var last: Data?
+        for width: CGFloat in [900, 800, 700] {
+            let image = MarvelBookmarks.shrink(source, maxWidth: width)
+            for quality: CGFloat in [0.65, 0.55, 0.45, 0.38] {
+                last = image.jpegData(compressionQuality: quality)
+                if let last, last.count <= 200_000 { return last }
+            }
+        }
+        guard let last, last.count <= 400_000 else { return nil }
+        return last
     }
 
     /// Ya no se usan: se borran del iPhone y de la comunidad.

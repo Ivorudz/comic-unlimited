@@ -5,6 +5,11 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
+## 0.67 y Android 0.21 · Una sola cuenta (en el borrador)
+- **Servidor**: la base de datos ya acepta varias comunidades adentro del mismo servidor, con invitación. Se arregló crear una comunidad desde cero, que fallaba por un cambio de permisos de Supabase.
+- **Privacidad**: tu perfil lo ven solo tus amigos y tus comunidades, ya no cualquiera con cuenta.
+- **Imágenes más livianas**: cada página que mandás en un comentario pesa hasta 200 KB (antes 650).
+
 ## 0.66 y Android 0.20 · Los números que la ruta se saltea
 - **"Antes: #9–12"**: cuando una ruta toma solo algunos números de otra serie, la parada avisa cuáles van justo antes (por ejemplo, Excalibur #13–14 en Avengers). Si no te interesan, seguís de largo.
 - **Al tocar la parada** ves esos números, cada uno con su ficha y su botón Leer. Si son muchos, aparecen los 12 más cercanos.
