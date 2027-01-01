@@ -719,7 +719,11 @@ struct CommunityLoginCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if common && !welcome {
+            if Community.shared.expiredMail != nil {
+                Text("Tu sesión venció. Entrá de nuevo con tu contraseña: lo que tenés en este iPhone sigue acá.")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+            } else if common && !welcome {
                 Text("Una sola cuenta para todo: guarda tu progreso para cuando cambies de teléfono y te deja entrar a comunidades. Es gratis y opcional.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.ink2)
@@ -782,6 +786,12 @@ struct CommunityLoginCard: View {
         }
         .padding(.top, 12)
         .sheet(isPresented: $forgot) { ForgotPasswordSheet(email: email) }
+        .onAppear {
+            if let mail = Community.shared.expiredMail, email.isEmpty {
+                creating = false
+                email = mail
+            }
+        }
     }
 
     private func go() async {

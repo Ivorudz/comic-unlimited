@@ -141,6 +141,9 @@ object Community {
         private set
     var apiKey by mutableStateOf("")
         private set
+    /** El mail de la cuenta si la sesión venció sola (cambiaste la contraseña en otro teléfono, por ejemplo):
+     *  se pide entrar de nuevo, con el mail ya escrito. */
+    var expiredMail by mutableStateOf<String?>(null); private set
     private var session by mutableStateOf<Session?>(null)
     var me by mutableStateOf<CommunityProfile?>(null)
         private set
@@ -299,6 +302,7 @@ object Community {
         checkedV5 = false
         // La sesión va cifrada (es como una llave de tu cuenta).
         session = readSession(activeID)
+        expiredMail = null
         me = readProfile(activeID)
         homeUserAway = if (isHome) null else homeSpace?.let { readSession(it.id)?.userID }
         friends = emptyList(); requests = emptyList(); pending = emptyList()
@@ -711,6 +715,7 @@ object Community {
 
     private fun store(s: Session) {
         session = s
+        expiredMail = null
         Settings.prefs.edit().putString(scoped(SESSION_KEY), SecretStore.encrypt(s.toJson().toString())).apply()
     }
 
@@ -718,7 +723,19 @@ object Community {
     private suspend fun refreshIfNeeded() = refreshLock.withLock {
         val s = session ?: throw notLoggedIn()
         if (System.currentTimeMillis() / 1000 <= s.expiresAt - 120) return@withLock
-        val r = auth("token?grant_type=refresh_token", JSONObject().put("refresh_token", s.refreshToken))
+        val r = try {
+            auth("token?grant_type=refresh_token", JSONObject().put("refresh_token", s.refreshToken))
+        } catch (e: CommunityException) {
+            // 400 o 403: la sesión ya no vale (no es un problema de internet): hay que entrar de nuevo.
+            if (e.code != 400 && e.code != 403) throw e
+            if (session?.refreshToken == s.refreshToken) {
+                signOut()
+                expiredMail = s.email
+            }
+            throw notLoggedIn()
+        }
+        // Saliste o cambiaste de servidor mientras se pedía.
+        if (session?.refreshToken != s.refreshToken) throw notLoggedIn()
         val token = r.str("access_token")
         val refresh = r.str("refresh_token")
         if (token == null || refresh == null) {

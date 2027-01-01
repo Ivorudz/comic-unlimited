@@ -649,8 +649,9 @@ private val USERNAME = Regex("^[a-z0-9_]{3,24}$")
 @Composable
 fun CommunityLoginCard(welcome: Boolean = false, onDone: () -> Unit = {}) {
     val common = CommonServer.isSet && Community.isHome
-    var creating by rememberSaveable { mutableStateOf(true) }
-    var email by rememberSaveable { mutableStateOf("") }
+    val expired = Community.expiredMail
+    var creating by rememberSaveable { mutableStateOf(expired == null) }
+    var email by rememberSaveable { mutableStateOf(expired ?: "") }
     var password by remember { mutableStateOf("") }
     var repeated by remember { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
@@ -658,7 +659,9 @@ fun CommunityLoginCard(welcome: Boolean = false, onDone: () -> Unit = {}) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (common && !welcome) Text("Una sola cuenta para todo: guarda tu progreso para cuando cambies de teléfono y te deja entrar a comunidades. Es gratis y opcional.",
+        if (expired != null) Text("Tu sesión venció. Entrá de nuevo con tu contraseña: lo que tenés en este teléfono sigue acá.",
+                                  color = AppColors.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+        else if (common && !welcome) Text("Una sola cuenta para todo: guarda tu progreso para cuando cambies de teléfono y te deja entrar a comunidades. Es gratis y opcional.",
                          color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
         ChoiceChips(listOf(true, false), creating, { if (it) "Crear cuenta" else "Ya tengo cuenta" }) { creating = it }
         OutlinedTextField(email, { email = it.trim() }, placeholder = { Text("Mail") }, singleLine = true,

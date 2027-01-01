@@ -323,6 +323,7 @@ final class Community {
         apiKey = activeSpace?.key ?? ""
         session = SecretBox.data(service: Self.secretService, account: Self.sessionAccount(activeID))
             .flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
+        expiredMail = nil
         me = defaults.data(forKey: scoped(Self.profileKey)).flatMap { try? JSONDecoder().decode(CommunityProfile.self, from: $0) }
         hasProfileV2 = defaults.bool(forKey: scoped("community.v2"))
         hasV3 = defaults.bool(forKey: scoped("community.v3"))
@@ -912,14 +913,48 @@ final class Community {
 
     private func store(_ s: Session) {
         session = s
+        expiredMail = nil
         if let data = try? JSONEncoder().encode(s) { SecretBox.set(data, service: Self.secretService, account: Self.sessionAccount(activeID)) }
     }
 
+    /// El mail de la cuenta si la sesión venció sola (cambiaste la contraseña en otro teléfono, por ejemplo):
+    /// se pide entrar de nuevo, con el mail ya escrito.
+    private(set) var expiredMail: String?
+    /// La renovación que está en camino: si varios pedidos la necesitan a la vez, se hace una sola.
+    @ObservationIgnored private var refreshing: Task<Void, Error>?
+
     /// La "llave" de la sesión dura una hora: antes de que venza se pide otra.
     private func refreshIfNeeded() async throws {
-        guard var s = session else { throw CommunityError.notLoggedIn }
+        if let refreshing {
+            try await refreshing.value
+            // Si mientras tanto cambiaste de servidor, la sesión es otra.
+            return try await refreshIfNeeded()
+        }
+        guard let s = session else { throw CommunityError.notLoggedIn }
         guard Date().timeIntervalSince1970 > s.expiresAt - 120 else { return }
-        let r: AuthResponse = try await auth("token?grant_type=refresh_token", ["refresh_token": s.refreshToken])
+        let task = Task {
+            defer { refreshing = nil }
+            try await renew(s)
+        }
+        refreshing = task
+        try await task.value
+    }
+
+    private func renew(_ old: Session) async throws {
+        var s = old
+        let r: AuthResponse
+        do {
+            r = try await auth("token?grant_type=refresh_token", ["refresh_token": s.refreshToken])
+        } catch CommunityError.server(let why) where why.hasPrefix("código 400") || why.hasPrefix("código 403") {
+            // La sesión ya no vale (no es un problema de internet): hay que entrar de nuevo.
+            if session?.refreshToken == old.refreshToken {
+                signOut()
+                expiredMail = old.email
+            }
+            throw CommunityError.notLoggedIn
+        }
+        // Saliste o cambiaste de servidor mientras se pedía.
+        guard session?.refreshToken == old.refreshToken else { throw CommunityError.notLoggedIn }
         guard let token = r.accessToken, let refresh = r.refreshToken else {
             signOut()
             throw CommunityError.notLoggedIn
