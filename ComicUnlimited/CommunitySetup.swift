@@ -369,7 +369,8 @@ enum CommunitySetup {
     """
 
     /// Lo nuevo de la 0.67: comunidades adentro del mismo servidor (con invitación), permisos explícitos para las
-    /// tablas (Supabase ya no los da solo) y tope de imágenes. Los comentarios que mostrás en una comunidad los ven
+    /// tablas (Supabase ya no los da solo) y tope de imágenes, y tu progreso
+    /// guardado en la cuenta (solo lo lee cada persona). Los comentarios que mostrás en una comunidad los ven
     /// sus miembros; tus listas y estadísticas siguen siendo solo para amigos mutuos.
     static let v6 = """
 
@@ -669,6 +670,77 @@ enum CommunitySetup {
     create policy "paginas: subir las mías" on storage.objects for insert to authenticated
       with check (bucket_id = 'paginas' and (storage.foldername(name))[1] = auth.uid()::text and public.room_for_file(name));
 
+    -- Tu progreso guardado en la cuenta (leídos, listas, rutas, historial, por dónde ibas…): lo lee y lo cambia solo
+    -- cada persona, con estas funciones. `rev` cuenta los cambios: cada teléfono baja solo lo nuevo desde la última vez.
+    create table if not exists public.progress (
+      user_id uuid not null references auth.users(id) on delete cascade,
+      part text not null check (char_length(part) <= 20),
+      item text not null check (char_length(item) <= 160),
+      data jsonb,
+      rev bigint not null,
+      updated_at timestamptz not null default now(),
+      primary key (user_id, part, item)
+    );
+    create index if not exists progress_rev on public.progress (user_id, rev);
+    create table if not exists public.progress_state (
+      user_id uuid primary key references auth.users(id) on delete cascade,
+      rev bigint not null default 0,
+      epoch uuid not null default gen_random_uuid()
+    );
+    alter table public.progress enable row level security;
+    alter table public.progress_state enable row level security;
+    revoke all on public.progress, public.progress_state from anon, authenticated;
+
+    -- Lo que cambió desde `since` (de a 1000). `epoch` cambia si borraste lo guardado: el teléfono empieza de nuevo
+    create or replace function public.pull_progress(since bigint default 0) returns jsonb
+    language plpgsql security definer set search_path = public as $$
+    declare s progress_state; rows jsonb; last bigint; n integer;
+    begin
+      if auth.uid() is null then raise exception 'cu_sin_permiso'; end if;
+      insert into progress_state (user_id) values (auth.uid()) on conflict do nothing;
+      select * into s from progress_state where user_id = auth.uid() for share;
+      select coalesce(jsonb_agg(jsonb_build_array(x.part, x.item, x.data) order by x.rev), '[]'::jsonb), max(x.rev), count(*)
+        into rows, last, n
+        from (select * from progress where user_id = auth.uid() and rev > since order by rev limit 1000) x;
+      return jsonb_build_object('rev', case when n = 1000 then last else s.rev end, 'epoch', s.epoch,
+                                'rows', rows, 'more', n = 1000);
+    end;
+    $$;
+    -- Guardar cambios: [[parte, clave, datos o null], …]. Devuelve la cuenta nueva, o -1 si otro teléfono guardó algo
+    -- en el medio (hay que bajar eso primero, para no pisarlo)
+    create or replace function public.push_progress(since bigint, changes jsonb) returns bigint
+    language plpgsql security definer set search_path = public as $$
+    declare s progress_state; n integer;
+    begin
+      if auth.uid() is null or jsonb_typeof(changes) <> 'array' then raise exception 'cu_sin_permiso'; end if;
+      n := jsonb_array_length(changes);
+      if n > 1000 or exists (select 1 from jsonb_array_elements(changes) c where octet_length(c::text) > 600000) then
+        raise exception 'cu_mucho_progreso';
+      end if;
+      insert into progress_state (user_id) values (auth.uid()) on conflict do nothing;
+      select * into s from progress_state where user_id = auth.uid() for update;
+      if s.rev <> since then return -1; end if;
+      if n = 0 then return s.rev; end if;
+      insert into progress (user_id, part, item, data, rev)
+        select distinct on (c ->> 0, c ->> 1) auth.uid(), c ->> 0, c ->> 1, nullif(c -> 2, 'null'::jsonb), s.rev + i
+        from jsonb_array_elements(changes) with ordinality as t(c, i) order by c ->> 0, c ->> 1, i desc
+        on conflict (user_id, part, item) do update set data = excluded.data, rev = excluded.rev, updated_at = now();
+      -- Lo borrado hace más de un año ya no hace falta recordarlo
+      delete from progress where user_id = auth.uid() and data is null and updated_at < now() - interval '1 year';
+      if (select count(*) > 40000 or coalesce(sum(pg_column_size(data)), 0) > 20000000
+          from progress where user_id = auth.uid()) then
+        raise exception 'cu_mucho_progreso';
+      end if;
+      update progress_state set rev = s.rev + n where user_id = auth.uid();
+      return s.rev + n;
+    end;
+    $$;
+    create or replace function public.forget_progress() returns void
+    language sql security definer set search_path = public as $$
+      delete from progress where user_id = auth.uid();
+      delete from progress_state where user_id = auth.uid();
+    $$;
+
     -- Permisos explícitos: desde 2026 Supabase no se los da solo a las tablas nuevas. Las reglas de arriba siguen mandando.
     grant usage on schema public to authenticated;
     grant select, insert, update, delete on public.profiles, public.follows, public.reviews, public.replies,
@@ -686,7 +758,8 @@ enum CommunitySetup {
           'owns_community', 'shares_community', 'can_see_review', 'find_profile', 'create_community', 'peek_community',
           'join_community', 'leave_community', 'share_in_community', 'edit_community', 'renew_community_code',
           'delete_community', 'kick_from_community', 'hide_in_community', 'dismiss_report', 'report_in_community',
-          'community_pages', 'community_feed', 'community_reviews', 'can_see_file', 'room_for_file')
+          'community_pages', 'community_feed', 'community_reviews', 'can_see_file', 'room_for_file',
+          'pull_progress', 'push_progress', 'forget_progress')
       loop
         execute 'revoke all on function ' || f.sig || ' from public, anon';
         execute 'grant execute on function ' || f.sig || ' to authenticated';

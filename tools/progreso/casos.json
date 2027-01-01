@@ -1,0 +1,487 @@
+[
+{
+"nombre": "gana lo último, completado",
+"clave": "lib/issue-1",
+"aca": {
+"t": "X",
+"st": "leyendo",
+"u": 5
+},
+"cuenta": {
+"t": "X",
+"st": "quiero",
+"u": 9,
+"r": 4,
+"c": "l"
+},
+"base": null,
+"queda": {
+"t": "X",
+"st": "quiero",
+"u": 9,
+"r": 4,
+"c": "l"
+}
+},
+{
+"nombre": "leído le gana a leyendo, con la primera fecha",
+"clave": "lib/issue-1",
+"aca": {
+"t": "X",
+"st": "leyendo",
+"u": 9
+},
+"cuenta": {
+"t": "X",
+"st": "leido",
+"u": 5,
+"f": 3
+},
+"base": null,
+"queda": {
+"t": "X",
+"st": "leido",
+"u": 9,
+"f": 3
+}
+},
+{
+"nombre": "leído en los dos",
+"clave": "lib/issue-1",
+"aca": {
+"t": "X",
+"st": "leido",
+"u": 9,
+"f": 8
+},
+"cuenta": {
+"t": "X",
+"st": "leido",
+"u": 5,
+"f": 3,
+"r": 2
+},
+"base": null,
+"queda": {
+"t": "X",
+"st": "leido",
+"u": 9,
+"f": 3,
+"r": 2
+}
+},
+{
+"nombre": "el comentario más nuevo, entero",
+"clave": "lib/issue-1",
+"aca": {
+"t": "X",
+"u": 9,
+"rv": "viejo",
+"rd": 1,
+"sp": true
+},
+"cuenta": {
+"t": "X",
+"u": 5,
+"rv": "nuevo",
+"rd": 4
+},
+"base": null,
+"queda": {
+"t": "X",
+"u": 9,
+"rv": "nuevo",
+"rd": 4
+}
+},
+{
+"nombre": "marcadores de los dos",
+"clave": "read/cv:1",
+"aca": {
+"n": 20,
+"p": 3,
+"o": 5,
+"b": [
+1,
+2
+],
+"nt": {
+"1": "hola"
+}
+},
+"cuenta": {
+"n": 20,
+"p": 9,
+"o": 8,
+"b": [
+2,
+7
+],
+"nt": {
+"7": "chau"
+}
+},
+"base": null,
+"queda": {
+"n": 20,
+"p": 9,
+"o": 8,
+"b": [
+1,
+2,
+7
+],
+"nt": {
+"1": "hola",
+"7": "chau"
+}
+}
+},
+{
+"nombre": "otra cantidad de páginas: no mezcla marcadores",
+"clave": "read/cv:1",
+"aca": {
+"n": 20,
+"p": 3,
+"o": 9,
+"b": [
+1
+]
+},
+"cuenta": {
+"n": 24,
+"p": 9,
+"o": 8,
+"b": [
+2
+]
+},
+"base": null,
+"queda": {
+"n": 20,
+"p": 3,
+"o": 9,
+"b": [
+1
+]
+}
+},
+{
+"nombre": "lista: al final los que faltaban",
+"clave": "lists/7",
+"aca": {
+"n": "Mía",
+"c": 1,
+"i": [
+{
+"id": "cv:2"
+},
+{
+"id": "cv:1"
+}
+]
+},
+"cuenta": {
+"n": "Otra",
+"c": 1,
+"i": [
+{
+"id": "cv:1"
+},
+{
+"id": "cv:3"
+}
+]
+},
+"base": null,
+"queda": {
+"n": "Mía",
+"c": 1,
+"i": [
+{
+"id": "cv:2"
+},
+{
+"id": "cv:1"
+},
+{
+"id": "cv:3"
+}
+]
+}
+},
+{
+"nombre": "marcas: los de los dos la primera vez",
+"clave": "guide/marked",
+"aca": [
+1,
+2
+],
+"cuenta": [
+2,
+5
+],
+"base": null,
+"queda": [
+1,
+2,
+5
+]
+},
+{
+"nombre": "marcas: lo sacado en uno queda sacado",
+"clave": "guide/marked",
+"aca": [
+1,
+3
+],
+"cuenta": [
+1,
+2,
+5
+],
+"base": [
+1,
+2
+],
+"queda": [
+1,
+3,
+5
+]
+},
+{
+"nombre": "marcas: sacado en el otro",
+"clave": "guide/unmarked",
+"aca": [
+1,
+2,
+9
+],
+"cuenta": [
+2
+],
+"base": [
+1,
+2
+],
+"queda": [
+2,
+9
+]
+},
+{
+"nombre": "ruta: cada uno cambió una cosa",
+"clave": "guide/route:xmen",
+"aca": {
+"s": 5,
+"p": "everything"
+},
+"cuenta": {
+"s": 9,
+"p": "essential"
+},
+"base": {
+"s": 5,
+"p": "essential"
+},
+"queda": {
+"s": 9,
+"p": "everything"
+}
+},
+{
+"nombre": "ruta: la primera vez vale la cuenta",
+"clave": "guide/route:xmen",
+"aca": {
+"s": 5,
+"f": "bloques"
+},
+"cuenta": {
+"s": 9
+},
+"base": null,
+"queda": {
+"s": 9,
+"f": "bloques"
+}
+},
+{
+"nombre": "sumados: saca y suma",
+"clave": "guide/add:avengers",
+"aca": [
+[
+1,
+"A",
+1,
+"1",
+9
+],
+[
+3,
+"A",
+1,
+"3",
+9
+]
+],
+"cuenta": [
+[
+2,
+"A",
+1,
+"2",
+9
+],
+[
+1,
+"A",
+1,
+"1",
+9
+]
+],
+"base": [
+[
+2,
+"A",
+1,
+"2",
+9
+],
+[
+1,
+"A",
+1,
+"1",
+9
+]
+],
+"queda": [
+[
+1,
+"A",
+1,
+"1",
+9
+],
+[
+3,
+"A",
+1,
+"3",
+9
+]
+]
+},
+{
+"nombre": "números de Marvel de los dos",
+"clave": "prefs/links",
+"aca": {
+"10": 1
+},
+"cuenta": {
+"11": 2
+},
+"base": null,
+"queda": {
+"10": 1,
+"11": 2
+}
+},
+{
+"nombre": "favoritos: la primera vez, la cuenta",
+"clave": "prefs/favorites",
+"aca": [
+[
+"series",
+1,
+"A",
+""
+]
+],
+"cuenta": [
+[
+"series",
+2,
+"B",
+""
+]
+],
+"base": null,
+"queda": [
+[
+"series",
+2,
+"B",
+""
+]
+]
+},
+{
+"nombre": "favoritos: cambiado acá",
+"clave": "prefs/favorites",
+"aca": [
+[
+"series",
+1,
+"A",
+""
+]
+],
+"cuenta": [
+[
+"series",
+2,
+"B",
+""
+]
+],
+"base": [],
+"queda": [
+[
+"series",
+1,
+"A",
+""
+]
+]
+},
+{
+"nombre": "Marvel: lo último",
+"clave": "marvel/5",
+"aca": {
+"s": "Thor",
+"o": 9,
+"p": 4
+},
+"cuenta": {
+"s": "Thor",
+"o": 7,
+"p": 12
+},
+"base": null,
+"queda": {
+"s": "Thor",
+"o": 9,
+"p": 4
+}
+},
+{
+"nombre": "historial: la lectura más larga",
+"clave": "hist/a",
+"aca": {
+"s": 1,
+"e": 5
+},
+"cuenta": {
+"s": 1,
+"e": 9
+},
+"base": null,
+"queda": {
+"s": 1,
+"e": 9
+}
+}
+]

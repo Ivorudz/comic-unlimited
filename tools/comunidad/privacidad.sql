@@ -81,6 +81,27 @@ select kick_from_community(:'com',:C);
 set request.jwt.claim.sub=:C;
 select pg_temp.t('echada: C no ve nada',(select count(*) from communities)+(select count(*) from community_reviews('issue-1'))+(select count(*) from storage.objects)=0);
 select pg_temp.fails('C no vuelve a entrar',format('select join_community(%L)',:'code'));
+\echo -- progreso guardado en la cuenta
+set request.jwt.claim.sub=:B;
+select pg_temp.t('vacío',pull_progress(0)->'rows'='[]' and (pull_progress(0)->>'rev')::int=0);
+select pg_temp.t('B guarda 3',push_progress(0,'[["lib","issue-1",{"t":"X"}],["lib","issue-2",{"t":"Y"}],["guide","marked",[1,2]]]')=3);
+select pg_temp.t('otro teléfono atrasado: -1 y no pisa nada',push_progress(0,'[["lib","issue-1",{"t":"MAL"}]]')=-1 and pull_progress(0)->'rows'->0->2->>'t'='X');
+select pg_temp.t('borrar y cambiar',push_progress(3,'[["lib","issue-2",null],["lib","issue-1",{"t":"Z"}]]')=5);
+select pg_temp.t('baja solo lo nuevo',jsonb_array_length(pull_progress(3)->'rows')=2 and pull_progress(3)->'rows'->0->2='null' and pull_progress(3)->'rows'->1->2->>'t'='Z');
+select pg_temp.t('B repetida en el mismo envío: queda la última',push_progress(5,'[["p","x",1],["p","x",2]]')=7 and pull_progress(5)->'rows'='[["p","x",2]]');
+select pg_temp.t('1500 cambios en dos envíos',push_progress(push_progress(7,(select jsonb_agg(jsonb_build_array('hist','s'||i,jsonb_build_object('t',i))) from generate_series(1,1000) i)),(select jsonb_agg(jsonb_build_array('hist','r'||i,1)) from generate_series(1,500) i))=1507);
+select pg_temp.t('se baja de a 1000',(pull_progress(0)->>'more')::boolean and jsonb_array_length(pull_progress(0)->'rows')=1000 and jsonb_array_length(pull_progress((pull_progress(0)->>'rev')::bigint)->'rows')=504);
+select pg_temp.fails('más de 1000 juntos','select push_progress(1507,(select jsonb_agg(jsonb_build_array(''h'',i::text,1)) from generate_series(1,1001) i))');
+select pg_temp.fails('algo enorme','select push_progress(1507,jsonb_build_array(jsonb_build_array(''h'',''x'',repeat(''a'',700000))))');
+select pg_temp.fails('B no toca la tabla a mano','select * from progress');
+select pull_progress(0)->>'epoch' as ep \gset
+set request.jwt.claim.sub=:C;
+select pg_temp.t('C no ve lo de B',pull_progress(0)->'rows'='[]');
+select forget_progress();
+set request.jwt.claim.sub=:B;
+select pg_temp.t('lo de B sigue',jsonb_array_length(pull_progress(0)->'rows')=1000);
+select forget_progress();
+select pg_temp.t('B borra lo suyo: empieza de nuevo',pull_progress(0)->'rows'='[]' and pull_progress(0)->>'epoch'<>:'ep');
 \echo -- topes, salida y borrar la cuenta
 set request.jwt.claim.sub=:D; select pg_temp.t('D entra sin mostrar lo suyo',join_community(:'code',false)=:'com');
 select pg_temp.t('D no muestra lo suyo',(select not shares from community_members where user_id=:D));
@@ -96,3 +117,4 @@ select pg_temp.t('esquema 6',cu_schema()=6);
 set role anon; set request.jwt.claim.sub='';
 select pg_temp.fails('sin cuenta: perfiles','select 1/(select count(*) from profiles)');
 select pg_temp.fails('sin cuenta: funciones','select * from find_profile(''ana'')');
+select pg_temp.fails('sin cuenta: progreso','select pull_progress(0)');
