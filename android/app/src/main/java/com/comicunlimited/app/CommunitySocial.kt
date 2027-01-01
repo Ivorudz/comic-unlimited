@@ -53,6 +53,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -332,7 +333,8 @@ object Social {
 
     suspend fun loadReactions(pairs: List<Pair<String, String>>) {
         if (!Community.social || pairs.isEmpty()) return
-        val keys = pairs.map { it.second }.filter { safeKey(it) }.distinct().take(80)
+        val keys = pairs.map { it.second }.filter { safeKey(it) }.distinct()
+        if (keys.size > 80) return keys.chunked(80).forEach { some -> loadReactions(pairs.filter { it.second in some }) }
         if (keys.isEmpty()) return
         val filter = "comic_key=in.(${keys.joinToString(",")})"
         // Sin internet quedan las que ya se veían.
@@ -462,7 +464,7 @@ object Social {
         val mine = me ?: return
         if (!Community.social) return
         activity = runCatching {
-            Community.restList("activity?select=$ACTIVITY_COLUMNS&user_id=neq.$mine&order=created_at.desc&limit=40").map { ActivityItem.from(it) }
+            Community.restList("activity?select=$ACTIVITY_COLUMNS&user_id=neq.$mine&order=created_at.desc&limit=100").map { ActivityItem.from(it) }
                 .filter { !Community.isMuted(it.userID) }
         }.getOrDefault(activity)
     }
@@ -966,8 +968,11 @@ fun SocialBottomSections() {
 
     if (Social.activity.isNotEmpty()) {
         SectionTitle("Qué están leyendo tus amigos")
-        (if (allActivity) Social.activity else Social.activity.take(8)).forEach { ActivityRow(it) }
-        if (Social.activity.size > 8 && !allActivity) AccentLink("Ver más") { allActivity = true }
+        val blocks = FeedGrouping.activity(Social.activity)
+        (if (allActivity) blocks else blocks.take(8)).forEach { block ->
+            key(block.id) { if (block.items.size == 1) ActivityRow(block.items[0]) else ActivityGroupRow(block.items) }
+        }
+        if (blocks.size > 8 && !allActivity) AccentLink("Ver más") { allActivity = true }
     }
 
     data class Total(val id: String, val name: String?, val avatar: String?, var points: Int = 0, var medals: Int = 0)
@@ -998,6 +1003,19 @@ fun SocialBottomSections() {
     }
 }
 
+/** "@ivo terminó Thor #80". */
+@Composable
+internal fun ActivityTitle(username: String, action: String, what: String) {
+    val accent = AppColors.accent
+    val ink = AppColors.ink
+    val ink2 = AppColors.ink2
+    Text(buildAnnotatedString {
+        withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold)) { append("@$username ") }
+        withStyle(SpanStyle(color = ink2)) { append("$action ") }
+        withStyle(SpanStyle(color = ink, fontWeight = FontWeight.Bold)) { append(what) }
+    }, style = MaterialTheme.typography.bodyMedium)
+}
+
 @Composable
 fun ActivityRow(item: ActivityItem) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1006,15 +1024,9 @@ fun ActivityRow(item: ActivityItem) {
         }
         Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { openComicKey(item.cvID, null, item.kind, item.title) },
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val accent = AppColors.accent
-            val ink = AppColors.ink
             val ink2 = AppColors.ink2
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(buildAnnotatedString {
-                    withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold)) { append("@${item.username} ") }
-                    withStyle(SpanStyle(color = ink2)) { append(item.action + " ") }
-                    withStyle(SpanStyle(color = ink, fontWeight = FontWeight.Bold)) { append(item.title) }
-                }, style = MaterialTheme.typography.bodyMedium)
+                ActivityTitle(item.username, item.action, item.title)
                 Text(listOfNotNull(item.detail, ago(Community.dateMillis(item.createdAt)).ifEmpty { null }).joinToString("  "),
                      color = ink2, style = MaterialTheme.typography.bodySmall)
             }

@@ -486,11 +486,11 @@ struct SocialBottomSections: View {
 
         if !store.activity.isEmpty {
             SectionTitle("Qué están leyendo tus amigos")
-            let shown = showAllActivity ? Array(store.activity) : Array(store.activity.prefix(8))
-            ForEach(shown) { item in
-                ActivityRow(item: item)
+            let blocks = FeedGrouping.activity(store.activity)
+            ForEach(showAllActivity ? blocks : Array(blocks.prefix(8))) { block in
+                if block.items.count == 1 { ActivityRow(item: block.items[0]) } else { ActivityGroupRow(items: block.items) }
             }
-            if store.activity.count > 8 && !showAllActivity {
+            if blocks.count > 8 && !showAllActivity {
                 Button("Ver más") { showAllActivity = true }
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.magenta)
@@ -613,6 +613,56 @@ struct ActivityRow: View {
         }
         .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+}
+
+/// "@ivo terminó 5 cómics": se abre al tocarla.
+struct ActivityGroupRow: View {
+    /// Del más nuevo al más viejo.
+    let items: [ActivityItem]
+    @State private var open = false
+
+    var body: some View {
+        let first = items[0], inOrder = Array(items.reversed())
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 10) {
+                NavigationLink(value: CommunityRoute.profile(first.userId)) {
+                    AvatarView(profile: .of(first.userId, first.who), size: 30)
+                }
+                .buttonStyle(.plain)
+                Button { withAnimation { open.toggle() } } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        (Text("@\(first.username) ").foregroundStyle(Theme.magenta).bold()
+                         + Text(first.action + " ").foregroundStyle(Theme.ink2)
+                         + Text("\(items.count) cómics").foregroundStyle(Theme.ink).bold())
+                            .font(.subheadline)
+                        Text(FeedGrouping.titles(inOrder.map(\.title)))
+                            .font(.caption)
+                            .foregroundStyle(Theme.ink2)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        if !open { CoverStrip(covers: inOrder.map { .init(url: $0.coverUrl) }).padding(.top, 2) }
+                        HStack {
+                            if let date = first.date {
+                                Text(date.formatted(.relative(presentation: .named))).foregroundStyle(Theme.ink2)
+                            }
+                            Spacer(minLength: 8)
+                            Text(open ? "Ver menos" : "Ver los \(items.count)").fontWeight(.bold).foregroundStyle(Theme.magenta)
+                        }
+                        .font(.caption)
+                        .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.vertical, 8)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+            if open {
+                VStack(alignment: .leading, spacing: 0) { ForEach(inOrder) { ActivityRow(item: $0) } }.padding(.leading, 12)
+            }
+        }
     }
 }
 

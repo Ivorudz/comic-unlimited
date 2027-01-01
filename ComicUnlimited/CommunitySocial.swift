@@ -301,8 +301,15 @@ final class SocialStore {
 
     func loadReactions(for pairs: [(String, String)]) async {
         guard community.social, !pairs.isEmpty else { return }
-        let keys = Array(Set(pairs.map(\.1).filter(Self.safeKey))).prefix(80)
+        let keys = Array(Set(pairs.map(\.1).filter(Self.safeKey)))
         guard !keys.isEmpty else { return }
+        if keys.count > 80 {
+            for start in stride(from: 0, to: keys.count, by: 80) {
+                let some = Set(keys[start..<min(start + 80, keys.count)])
+                await loadReactions(for: pairs.filter { some.contains($0.1) })
+            }
+            return
+        }
         let filter = "comic_key=in.(\(keys.joined(separator: ",")))"
         struct ReplyRef: Decodable { let reviewUser: String; let comicKey: String }
         // Sin internet quedan las que ya se veían.
@@ -425,7 +432,7 @@ final class SocialStore {
 
     func loadActivity() async {
         guard community.social, let me = myID else { return }
-        guard let list: [ActivityItem] = try? await community.rest("GET", "activity?select=\(Self.activityColumns)&user_id=neq.\(me)&order=created_at.desc&limit=40") else { return }
+        guard let list: [ActivityItem] = try? await community.rest("GET", "activity?select=\(Self.activityColumns)&user_id=neq.\(me)&order=created_at.desc&limit=100") else { return }
         activity = list.filter { !community.isMuted($0.userId) }
     }
 

@@ -298,7 +298,13 @@ struct GroupView: View {
                             .font(.subheadline)
                             .foregroundStyle(Theme.ink2)
                     }
-                    ForEach(feed) { GroupFeedItem(group: group, review: $0) }
+                    ForEach(FeedGrouping.reviews(feed)) { block in
+                        if block.items.count == 1 {
+                            GroupFeedItem(group: group, review: block.items[0])
+                        } else {
+                            ReviewGroupCard(items: block.items) { GroupFeedItem(group: group, review: $0, nested: true) }
+                        }
+                    }
                     if more && !feed.isEmpty {
                         ProgressView()
                             .frame(maxWidth: .infinity)
@@ -387,6 +393,8 @@ struct GroupView: View {
 private struct GroupFeedItem: View {
     let group: CommunityGroup
     let review: RemoteReview
+    /// Adentro de un grupo el nombre ya está arriba: va el cómic, con su menú al costado.
+    var nested = false
     @State private var hiding = false
     @State private var reporting = false
     @State private var why = ""
@@ -396,21 +404,11 @@ private struct GroupFeedItem: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                NavigationLink(value: mine ? CommunityRoute.editProfile : CommunityRoute.profile(review.userId)) {
-                    HStack(spacing: 6) {
-                        AvatarView(profile: CommunityProfile(id: review.userId, username: review.username,
-                                                             avatar: review.profiles?.avatar), size: 24)
-                        Text("@\(review.username)").font(.subheadline.weight(.bold)).foregroundStyle(Theme.magenta)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                Spacer()
+            HStack(alignment: nested ? .top : .center) {
+                if nested { comic } else { author; Spacer() }
                 if !mine || group.isOwner { menu }
             }
-            RemoteReviewLink(review: review) { RemoteReviewRow(review: review, showsName: false) }
+            if !nested { comic }
             SocialBar(user: review.userId, comicKey: review.comicKey, title: review.title, review: review)
             if let note { Text(note).font(.footnote).foregroundStyle(Theme.ink2).padding(.bottom, 6) }
         }
@@ -434,6 +432,23 @@ private struct GroupFeedItem: View {
         } message: {
             Text("Le llega a quien administra \(group.name), que puede sacarlo.")
         }
+    }
+
+    private var comic: some View {
+        RemoteReviewLink(review: review) { RemoteReviewRow(review: review, showsName: false) }
+    }
+
+    private var author: some View {
+        NavigationLink(value: mine ? CommunityRoute.editProfile : CommunityRoute.profile(review.userId)) {
+            HStack(spacing: 6) {
+                AvatarView(profile: CommunityProfile(id: review.userId, username: review.username,
+                                                     avatar: review.profiles?.avatar), size: 24)
+                Text("@\(review.username)").font(.subheadline.weight(.bold)).foregroundStyle(Theme.magenta)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var menu: some View {

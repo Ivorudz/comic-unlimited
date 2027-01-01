@@ -284,7 +284,11 @@ fun GroupScreen(id: String) {
                                        color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        feed.forEach { review -> item(key = review.id) { GroupFeedItem(group, review) } }
+        FeedGrouping.reviews(feed).forEach { block ->
+            item(key = block.id) {
+                if (block.items.size == 1) GroupFeedItem(group, block.items[0]) else ReviewGroupCard(block.items) { GroupFeedItem(group, it, nested = true) }
+            }
+        }
         if (more && feed.isNotEmpty()) item(key = "mas-${feed.size}") {
             LaunchedEffect(feed.size) { refresh(next = true) }
             LoadingRow("Cargando más…")
@@ -293,15 +297,17 @@ fun GroupScreen(id: String) {
 }
 
 @Composable
-private fun GroupFeedItem(group: Group, review: RemoteReview) {
+private fun GroupFeedItem(group: Group, review: RemoteReview, nested: Boolean = false) {
     val isMine = review.userID == Community.myID
     var menu by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = if (nested) 0.dp else 10.dp)) {
+            // Adentro de un grupo el nombre ya está arriba: va el cómic, con su menú al costado.
+            if (nested) Box(Modifier.weight(1f)) { RemoteReviewRow(review, showsName = false) }
+            else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
                 .clickable { Nav.push(if (isMine) Route.EditProfile else Route.FriendProfile(review.userID)) }) {
                 AvatarView(CommunityProfile(review.userID, review.username, avatar = review.authorAvatar), 26.dp)
                 Text("  @${review.username}", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
@@ -321,7 +327,7 @@ private fun GroupFeedItem(group: Group, review: RemoteReview) {
                 }
             }
         }
-        RemoteReviewRow(review, showsName = false)
+        if (!nested) RemoteReviewRow(review, showsName = false)
         SocialBar(review.userID, review.comicKey, review.title, review)
         note?.let { Text(it, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall) }
     }

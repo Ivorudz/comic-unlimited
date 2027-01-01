@@ -1001,7 +1001,7 @@ final class Community {
     /// Lo último que comentaron tus amigos y vos, todo junto (la base de datos solo devuelve lo de tus amigos y lo tuyo).
     func feed() async throws -> [RemoteReview] {
         guard session != nil else { throw CommunityError.notLoggedIn }
-        let list: [RemoteReview] = try await rest("GET", "reviews?select=\(reviewColumns)&\(onlyOpinions)&order=updated_at.desc&limit=60") ?? []
+        let list: [RemoteReview] = try await rest("GET", "reviews?select=\(reviewColumns)&\(onlyOpinions)&order=updated_at.desc&limit=120") ?? []
         return list.filter { !isMuted($0.userId) }
     }
 

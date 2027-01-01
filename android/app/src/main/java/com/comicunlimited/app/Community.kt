@@ -792,7 +792,7 @@ object Community {
     /** Lo último que comentaron tus amigos y vos, todo junto (la base de datos solo devuelve lo de tus amigos y lo tuyo). */
     suspend fun feed(): List<RemoteReview> {
         session ?: throw notLoggedIn()
-        return restList("reviews?select=$reviewColumns&$ONLY_OPINIONS&order=updated_at.desc&limit=60")
+        return restList("reviews?select=$reviewColumns&$ONLY_OPINIONS&order=updated_at.desc&limit=120")
             .map { RemoteReview.fromJson(it) }.filter { !isMuted(it.userID) }
     }
 

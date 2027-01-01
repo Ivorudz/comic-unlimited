@@ -393,8 +393,12 @@ struct CommunityView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.ink2)
                         }
-                        ForEach(feed) { review in
-                            FeedItem(review: review)
+                        ForEach(FeedGrouping.reviews(feed)) { block in
+                            if block.items.count == 1 {
+                                FeedItem(review: block.items[0])
+                            } else {
+                                ReviewGroupCard(items: block.items) { FeedItem(review: $0, nested: true) }
+                            }
                         }
                         if community.social { SocialBottomSections() }
                     }

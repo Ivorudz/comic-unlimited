@@ -85,26 +85,158 @@ struct DatabaseUpdateBanner: View {
 /// Arriba quién lo escribió (toca y abre su perfil); abajo el cómic (toca y abre su ficha).
 struct FeedItem: View {
     let review: RemoteReview
+    /// Adentro de un grupo el nombre ya está arriba.
+    var nested = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Tocar tu nombre abre tu perfil; el de un amigo, el suyo.
-            NavigationLink(value: review.userId == Community.shared.session?.userID
-                           ? CommunityRoute.editProfile : CommunityRoute.profile(review.userId)) {
-                HStack(spacing: 6) {
-                    AvatarView(profile: CommunityProfile(id: review.userId, username: review.username,
-                                                         avatar: review.profiles?.avatar), size: 22)
-                    Text("@\(review.username)")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Theme.magenta)
-                    Spacer()
+            if !nested { FeedAuthor(review: review) }
+            RemoteReviewLink(review: review) { RemoteReviewRow(review: review, showsUser: true, showsName: false) }
+            SocialBar(user: review.userId, comicKey: review.comicKey, title: review.title, review: review)
+        }
+    }
+}
+
+/// La foto y el nombre de quien escribió: tocar tu nombre abre tu perfil; el de un amigo, el suyo.
+struct FeedAuthor: View {
+    let review: RemoteReview
+
+    var body: some View {
+        NavigationLink(value: review.userId == Community.shared.session?.userID
+                       ? CommunityRoute.editProfile : CommunityRoute.profile(review.userId)) {
+            HStack(spacing: 6) {
+                AvatarView(profile: CommunityProfile(id: review.userId, username: review.username,
+                                                     avatar: review.profiles?.avatar), size: 22)
+                Text("@\(review.username)")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.magenta)
+                Spacer()
+            }
+            .padding(.top, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Varias cosas juntas (FeedGrouping.swift)
+
+extension FeedGrouping {
+    /// Comentarios y puntajes: se juntan los que son solo puntaje.
+    static func reviews(_ list: [RemoteReview]) -> [FeedBlock<RemoteReview>] {
+        blocks(list, id: { $0.id }, group: { review in
+            (review.comment ?? "").isEmpty && (review.pages ?? []).isEmpty ? review.userId : nil
+        }, date: { $0.date })
+    }
+
+    /// Actividad: lo empezado por un lado y lo terminado por otro; lo que ya se terminó no se repite como "empezó".
+    static func activity(_ list: [ActivityItem]) -> [FeedBlock<ActivityItem>] {
+        var finished: Set<String> = []
+        var shown: [ActivityItem] = []
+        for item in list {
+            let comic = "\(item.userId)|\(item.title)"
+            if item.verb == ActivityVerb.finished.rawValue { finished.insert(comic) }
+            if item.verb == ActivityVerb.started.rawValue && finished.contains(comic) { continue }
+            shown.append(item)
+        }
+        return blocks(shown, id: { $0.id }, group: { item in
+            item.verb == ActivityVerb.started.rawValue || item.verb == ActivityVerb.finished.rawValue ? "\(item.userId)|\(item.verb)" : nil
+        }, date: { $0.date })
+    }
+}
+
+/// Hasta 6 tapas en una fila; si hay más, la última dice cuántas faltan.
+struct CoverStrip: View {
+    struct Cover {
+        let url: String?
+        /// Puntaje corto, abajo de la tapa.
+        var below: String?
+    }
+    let covers: [Cover]
+
+    var body: some View {
+        let shown = covers.count > 6 ? Array(covers.prefix(5)) : covers
+        HStack(alignment: .top, spacing: 8) {
+            ForEach(0..<6, id: \.self) { index in
+                if index < shown.count {
+                    VStack(spacing: 3) {
+                        RemoteCover(url: shown[index].url.flatMap { URL(string: $0) })
+                        if let below = shown[index].below {
+                            Text(below).font(.caption2.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                } else if index == 5 && covers.count > 6 {
+                    Theme.chip
+                        .aspectRatio(2 / 3, contentMode: .fit)
+                        .overlay { Text("+\(covers.count - 5)").font(.subheadline.weight(.bold)).foregroundStyle(Theme.ink) }
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .frame(maxWidth: .infinity)
+                } else {
+                    // Lugar vacío, para que las tapas no se agranden si son pocas.
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
                 }
-                .padding(.top, 10)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Varios cómics puntuados por la misma persona en poco tiempo: una tarjeta que se abre al tocarla.
+struct ReviewGroupCard<Row: View>: View {
+    /// Del más nuevo al más viejo.
+    let items: [RemoteReview]
+    @ViewBuilder let row: (RemoteReview) -> Row
+    @State private var open = false
+
+    private var allSame: Bool { items.allSatisfy { $0.rating == items[0].rating && $0.thumbs == items[0].thumbs } }
+
+    private static func score(_ review: RemoteReview) -> String {
+        [review.rating.map { "★\($0)" }, review.thumbs.map { $0 < 0 ? "👎" : $0 == 1 ? "👍" : "👍👍" }]
+            .compactMap { $0 }.joined(separator: " ")
+    }
+
+    var body: some View {
+        let first = items[0], inOrder = Array(items.reversed()), same = allSame
+        let mine = first.userId == Community.shared.session?.userID
+        VStack(alignment: .leading, spacing: 0) {
+            FeedAuthor(review: first)
+            Button { withAnimation { open.toggle() } } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(mine ? "Puntuaste" : "Puntuó") \(items.count) cómics\(same ? " por igual" : "")")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Theme.ink)
+                    HStack(spacing: 6) {
+                        if same { Text(Self.score(first)).foregroundStyle(Theme.ink) }
+                        if let date = first.date {
+                            Text(date.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(Theme.ink2)
+                        }
+                    }
+                    .font(.caption)
+                    Text(FeedGrouping.titles(inOrder.map(\.title)))
+                        .font(.caption)
+                        .foregroundStyle(Theme.ink2)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    if !open {
+                        CoverStrip(covers: inOrder.map { .init(url: $0.coverUrl, below: same ? nil : Self.score($0)) })
+                            .padding(.top, 4)
+                    }
+                    Text(open ? "Ver menos" : "Ver los \(items.count)")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Theme.magenta)
+                        .padding(.top, 4)
+                }
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            RemoteReviewLink(review: review) { RemoteReviewRow(review: review, showsUser: true) }
-            SocialBar(user: review.userId, comicKey: review.comicKey, title: review.title, review: review)
+            if open {
+                VStack(alignment: .leading, spacing: 0) { ForEach(inOrder) { row($0) } }.padding(.leading, 12)
+            } else {
+                Rectangle().fill(Theme.line).frame(height: 1)
+            }
         }
     }
 }

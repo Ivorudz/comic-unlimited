@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,11 +107,11 @@ fun longDate(millis: Long): String =
 fun shortDate(millis: Long): String =
     DateTimeFormatter.ofPattern("d MMM yyyy", spanish).format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
-private fun thumbsText(t: Int) = if (t < 0) "👎" else if (t == 1) "👍" else "👍👍"
+internal fun thumbsText(t: Int) = if (t < 0) "👎" else if (t == 1) "👍" else "👍👍"
 
 /** "★★★☆☆", manitos y fecha en una línea. */
 @Composable
-private fun ScoreLine(rating: Int?, thumbs: Int?, date: Long?, user: String? = null) {
+internal fun ScoreLine(rating: Int?, thumbs: Int?, date: Long?, user: String? = null) {
     val star = AppColors.current.star
     val line = AppColors.line
     val accent = AppColors.accent
@@ -462,7 +463,11 @@ fun CommunityTab() {
                         "Todavía no tenés amigos acá. Tocá \"Amigos\" para agregar a alguien por su nombre de usuario (y que esa persona te agregue a vos)."
                         else "Todavía no hay comentarios. Al terminar un cómic, en el lector aparece \"¿Qué te pareció?\".", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
                 }
-                feed.forEach { FeedItem(it) }
+                FeedGrouping.reviews(feed).forEach { block ->
+                    key(block.id) {
+                        if (block.items.size == 1) FeedItem(block.items[0]) else ReviewGroupCard(block.items) { FeedItem(it, nested = true) }
+                    }
+                }
                 SocialBottomSections()
             }
         }
@@ -496,14 +501,15 @@ private fun AccountHeader() {
 
 /** Arriba quién lo escribió (toca y abre su perfil); abajo el cómic (toca y abre su ficha). */
 @Composable
-private fun FeedItem(review: RemoteReview) {
+private fun FeedItem(review: RemoteReview, nested: Boolean = false) {
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+        // Adentro de un grupo el nombre ya está arriba.
+        if (!nested) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
             .clickable { Nav.push(if (review.userID == Community.myID) Route.EditProfile else Route.FriendProfile(review.userID)) }) {
             AvatarView(CommunityProfile(review.userID, review.username, avatar = review.authorAvatar), 22.dp)
             Text("  @${review.username}", color = AppColors.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
         }
-        RemoteReviewRow(review)
+        RemoteReviewRow(review, showsName = false)
         SocialBar(review.userID, review.comicKey, review.title, review)
     }
 }
