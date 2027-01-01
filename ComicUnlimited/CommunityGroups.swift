@@ -12,7 +12,6 @@ struct GroupMember: Codable, Hashable, Identifiable {
     }
     let userId: String
     let owner: Bool
-    let shares: Bool
     let profiles: Person?
 
     var id: String { userId }
@@ -39,8 +38,6 @@ struct CommunityGroup: Codable, Hashable, Identifiable {
     }
     /// La administrás vos.
     @MainActor var isOwner: Bool { mine?.owner == true }
-    /// Tus comentarios y puntajes se ven acá.
-    @MainActor var showsMine: Bool { mine?.shares != false }
     var icon: String { Groups.icon(emoji) }
     var membersText: String { communityMembers.count == 1 ? "Solo vos, por ahora" : "\(communityMembers.count) miembros" }
     /// Lo que se comparte: con el prefijo, la app lo encuentra aunque se copie el mensaje entero.
@@ -101,7 +98,7 @@ final class Groups {
         guard available else { return }
         let space = community.activeID
         // Sin internet se sigue viendo lo último.
-        guard let rows: [CommunityGroup] = try? await community.rest("GET", "communities?select=id,name,emoji,code,community_members(user_id,owner,shares,profiles(username,display_name,avatar))&order=created_at"),
+        guard let rows: [CommunityGroup] = try? await community.rest("GET", "communities?select=id,name,emoji,code,community_members(user_id,owner,profiles(username,display_name,avatar))&order=created_at"),
               space == community.activeID else { return }
         mine = rows
         feeds = feeds.filter { id, _ in rows.contains { $0.id == id } }
@@ -172,11 +169,10 @@ final class Groups {
     func create(name: String, emoji: String) async throws -> String {
         try await id("create_community", ["name": name.trimmingCharacters(in: .whitespaces), "emoji": emoji])
     }
-    func join(_ code: String, showMine: Bool) async throws -> String {
-        try await id("join_community", ["invite": code, "show_mine": showMine])
+    func join(_ code: String) async throws -> String {
+        try await id("join_community", ["invite": code])
     }
     func leave(_ id: String) async throws { try await call("leave_community", ["c": id]); await load() }
-    func showMine(_ id: String, _ on: Bool) async throws { try await call("share_in_community", ["c": id, "show_mine": on]); await load() }
     func edit(_ id: String, name: String, emoji: String) async throws {
         try await call("edit_community", ["c": id, "new_name": name.trimmingCharacters(in: .whitespaces), "new_emoji": emoji])
         await load()
@@ -521,15 +517,11 @@ struct GroupSettingsView: View {
                 if group.isOwner && !reports.isEmpty { reportsSection(group) }
                 inviteSection(group)
                 Section {
-                    Toggle("Mostrar mis comentarios acá", isOn: Binding(
-                        get: { group.showsMine }, set: { on in run { try await groups.showMine(groupID, on) } }))
-                } header: {
-                    Text("Lo mío")
-                } footer: {
-                    Text("Los miembros ven tus comentarios, puntajes e imágenes de páginas. Tus listas y estadísticas las ven solo tus amigos.")
-                }
-                Section("Miembros (\(group.communityMembers.count))") {
                     ForEach(group.members) { memberRow($0, group) }
+                } header: {
+                    Text("Miembros (\(group.communityMembers.count))")
+                } footer: {
+                    Text("Todos ven los comentarios, puntajes e imágenes de páginas de todos. Tus listas y estadísticas las ven solo tus amigos.")
                 }
                 Section {
                     if group.isOwner { Button("Cambiar nombre o emoji") { editing = true } }
@@ -759,7 +751,6 @@ struct NewGroupView: View {
 struct JoinGroupView: View {
     @State private var text = ""
     @State private var found: Groups.Preview?
-    @State private var showMine = true
     @State private var working = false
     @State private var errorText: String?
     @State private var scanning = false
@@ -810,13 +801,12 @@ struct JoinGroupView: View {
                                 Text(found.members == 1 ? "1 miembro" : "\(found.members) miembros").font(.subheadline).foregroundStyle(Theme.ink2)
                             }
                         }
-                        Toggle("Mostrar mis comentarios ahí", isOn: $showMine)
                         Button(working ? "Entrando…" : "Entrar") { Task { await join() } }
                             .frame(maxWidth: .infinity)
                             .fontWeight(.bold)
                             .disabled(working)
                     } footer: {
-                        Text("Los miembros van a ver tus comentarios, puntajes e imágenes de páginas, también los de antes. Lo podés cambiar cuando quieras.")
+                        Text("Los miembros van a ver tus comentarios, puntajes e imágenes de páginas, también los de antes.")
                     }
                 }
                 if let errorText { Text(errorText).font(.subheadline).foregroundStyle(Theme.magenta) }
@@ -857,7 +847,7 @@ struct JoinGroupView: View {
         guard let code else { return }
         working = true
         errorText = nil
-        do { joined = try await Groups.shared.join(code, showMine: showMine) } catch { errorText = Community.explain(error) }
+        do { joined = try await Groups.shared.join(code) } catch { errorText = Community.explain(error) }
         working = false
     }
 }

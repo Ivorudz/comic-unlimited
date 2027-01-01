@@ -386,7 +386,6 @@ enum CommunitySetup {
       community_id uuid not null references public.communities(id) on delete cascade,
       user_id uuid not null references public.profiles(id) on delete cascade,
       owner boolean not null default false,
-      shares boolean not null default true,
       joined_at timestamptz not null default now(),
       primary key (community_id, user_id)
     );
@@ -438,7 +437,7 @@ enum CommunitySetup {
       select public.can_see(auth.uid(), u) or exists (
         select 1 from community_members a join community_members b using (community_id)
           join reviews r on r.user_id = b.user_id and r.comic_key = k
-        where a.user_id = auth.uid() and b.user_id = u and b.shares
+        where a.user_id = auth.uid() and b.user_id = u
           and (r.rating is not null or r.thumbs is not null or r.comment is not null)
           and not exists (select 1 from community_hidden h where h.community_id = a.community_id
                           and h.review_user = u and h.comic_key = k));
@@ -533,7 +532,7 @@ enum CommunitySetup {
       select c.id, c.name, c.emoji, (select count(*) from community_members m where m.community_id = c.id)
       from communities c where c.code = upper(btrim(invite)) and auth.uid() is not null;
     $$;
-    create or replace function public.join_community(invite text, show_mine boolean default true) returns uuid
+    create or replace function public.join_community(invite text) returns uuid
     language plpgsql security definer set search_path = public as $$
     declare c uuid;
     begin
@@ -545,18 +544,13 @@ enum CommunitySetup {
       end if;
       if in_community(c) then return c; end if;
       if (select count(*) from community_members where community_id = c) >= 200 then raise exception 'cu_llena'; end if;
-      insert into community_members (community_id, user_id, shares) values (c, auth.uid(), show_mine);
+      insert into community_members (community_id, user_id) values (c, auth.uid());
       return c;
     end;
     $$;
     create or replace function public.leave_community(c uuid) returns void
     language sql security definer set search_path = public as $$
       delete from community_members where community_id = c and user_id = auth.uid();
-    $$;
-    -- Mostrar (o no) mis comentarios en esta comunidad
-    create or replace function public.share_in_community(c uuid, show_mine boolean) returns void
-    language sql security definer set search_path = public as $$
-      update community_members set shares = show_mine where community_id = c and user_id = auth.uid();
     $$;
 
     -- Solo quien la administra
@@ -623,7 +617,7 @@ enum CommunitySetup {
       select r.user_id, r.comic_key, r.cv_id, r.metron_id, r.kind, r.title, r.cover_url, r.rating, r.thumbs, r.comment,
              r.spoiler, community_pages(r.pages), r.updated_at, p.username, p.avatar
       from community_members m join reviews r on r.user_id = m.user_id join profiles p on p.id = r.user_id
-      where m.community_id = c and m.shares and in_community(c)
+      where m.community_id = c and in_community(c)
         and (r.rating is not null or r.thumbs is not null or r.comment is not null)
         and (before is null or r.updated_at < before)
         and not exists (select 1 from community_hidden h where h.community_id = c
@@ -756,7 +750,7 @@ enum CommunitySetup {
       for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'public' and p.proname in ('are_friends', 'can_see', 'in_club', 'club_owner', 'in_community',
           'owns_community', 'shares_community', 'can_see_review', 'find_profile', 'create_community', 'peek_community',
-          'join_community', 'leave_community', 'share_in_community', 'edit_community', 'renew_community_code',
+          'join_community', 'leave_community', 'edit_community', 'renew_community_code',
           'delete_community', 'kick_from_community', 'hide_in_community', 'dismiss_report', 'report_in_community',
           'community_pages', 'community_feed', 'community_reviews', 'can_see_file', 'room_for_file',
           'pull_progress', 'push_progress', 'forget_progress')

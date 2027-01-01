@@ -72,10 +72,6 @@ select hide_in_community(:'com',:A,'issue-1');
 set request.jwt.claim.sub=:C;
 select pg_temp.t('sacado: C no lo ve en ningún lado',(select count(*) from community_feed(:'com'))+(select count(*) from community_reviews('issue-1'))+(select count(*) from replies)=0 and (select count(*)=1 from storage.objects));
 set request.jwt.claim.sub=:A; reset role; delete from community_hidden; set role authenticated;
-select share_in_community(:'com',false);
-set request.jwt.claim.sub=:C;
-select pg_temp.t('A deja de mostrar: C no ve',(select count(*) from community_feed(:'com'))+(select count(*) from community_reviews('issue-1'))=0);
-set request.jwt.claim.sub=:A; select share_in_community(:'com',true);
 select pg_temp.t('A renueva el código',renew_community_code(:'com')<>:'code'); select code from communities \gset
 select kick_from_community(:'com',:C);
 set request.jwt.claim.sub=:C;
@@ -103,8 +99,7 @@ select pg_temp.t('lo de B sigue',jsonb_array_length(pull_progress(0)->'rows')=10
 select forget_progress();
 select pg_temp.t('B borra lo suyo: empieza de nuevo',pull_progress(0)->'rows'='[]' and pull_progress(0)->>'epoch'<>:'ep');
 \echo -- topes, salida y borrar la cuenta
-set request.jwt.claim.sub=:D; select pg_temp.t('D entra sin mostrar lo suyo',join_community(:'code',false)=:'com');
-select pg_temp.t('D no muestra lo suyo',(select not shares from community_members where user_id=:D));
+set request.jwt.claim.sub=:D; select pg_temp.t('D entra',join_community(:'code')=:'com');
 insert into storage.objects(bucket_id,name) select 'paginas','00000000-0000-0000-0000-00000000000d/p'||i||'.jpg' from generate_series(1,100) i;
 select pg_temp.fails('imagen 101','insert into storage.objects(bucket_id,name) values(''paginas'',''00000000-0000-0000-0000-00000000000d/p101.jpg'')');
 select pg_temp.t('cambiar una que ya está',pg_temp.rows('insert into storage.objects(bucket_id,name) values(''paginas'',''00000000-0000-0000-0000-00000000000d/p5.jpg'')')=1);

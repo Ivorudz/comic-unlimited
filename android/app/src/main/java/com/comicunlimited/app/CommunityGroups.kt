@@ -65,17 +65,15 @@ import org.json.JSONObject
 // invitación (código, mensaje o QR) y cada miembro ve los comentarios, puntajes e imágenes de los demás, sin tener que
 // agregarse como amigos. Las listas y las estadísticas siguen siendo solo para amigos.
 
-data class GroupMember(val profile: CommunityProfile, val owner: Boolean, val shares: Boolean) {
+data class GroupMember(val profile: CommunityProfile, val owner: Boolean) {
     val id get() = profile.id
-    fun toJson(): JSONObject = JSONObject().put("user_id", id).put("owner", owner).put("shares", shares).put("profiles", profile.toJson())
+    fun toJson(): JSONObject = JSONObject().put("user_id", id).put("owner", owner).put("profiles", profile.toJson())
 }
 
 data class Group(val id: String, val name: String, val emoji: String?, val code: String, val members: List<GroupMember>) {
     private val mine get() = members.firstOrNull { it.id == Community.myID }
     /** La administrás vos. */
     val isOwner get() = mine?.owner == true
-    /** Tus comentarios y puntajes se ven acá. */
-    val showsMine get() = mine?.shares != false
     val icon get() = emoji?.takeIf { it.isNotBlank() } ?: "💬"
     val membersText get() = if (members.size == 1) "Solo vos, por ahora" else "${members.size} miembros"
     /** Lo que se comparte: con el prefijo, la app lo encuentra aunque se copie el mensaje entero. */
@@ -89,7 +87,7 @@ data class Group(val id: String, val name: String, val emoji: String?, val code:
             o.optString("id"), o.optString("name"), o.str("emoji"), o.optString("code"),
             o.optJSONArray("community_members")?.objectList().orEmpty().map { m ->
                 val p = m.optJSONObject("profiles") ?: JSONObject()
-                GroupMember(CommunityProfile.fromJson(p).copy(id = m.optString("user_id")), m.optBoolean("owner"), m.optBoolean("shares", true))
+                GroupMember(CommunityProfile.fromJson(p).copy(id = m.optString("user_id")), m.optBoolean("owner"))
             }.sortedWith(compareBy({ !it.owner }, { it.profile.username })))
     }
 }
@@ -127,7 +125,7 @@ object Groups {
     suspend fun load() {
         if (!available) return
         val rows = runCatching {
-            Community.restList("communities?select=id,name,emoji,code,community_members(user_id,owner,shares,profiles(username,display_name,avatar))&order=created_at")
+            Community.restList("communities?select=id,name,emoji,code,community_members(user_id,owner,profiles(username,display_name,avatar))&order=created_at")
         }.getOrNull() ?: return // sin internet se sigue viendo lo último
         mine = rows.map(Group::from)
         feeds.keys.filter { id -> mine.none { it.id == id } }.forEach(feeds::remove)
@@ -163,10 +161,9 @@ object Groups {
     private fun id(text: String) = text.trim().trim('"')
 
     suspend fun create(name: String, emoji: String?): String = id(call("create_community", "name" to name.trim(), "emoji" to emoji)).also { load() }
-    suspend fun join(code: String, showMine: Boolean): String =
-        id(call("join_community", "invite" to code, "show_mine" to showMine)).also { load() }
+    suspend fun join(code: String): String =
+        id(call("join_community", "invite" to code)).also { load() }
     suspend fun leave(id: String) { call("leave_community", "c" to id); load() }
-    suspend fun showMine(id: String, on: Boolean) { call("share_in_community", "c" to id, "show_mine" to on); load() }
     suspend fun edit(id: String, name: String, emoji: String?) { call("edit_community", "c" to id, "new_name" to name.trim(), "new_emoji" to emoji); load() }
     suspend fun newCode(id: String) { call("renew_community_code", "c" to id); load() }
     suspend fun delete(id: String) { call("delete_community", "c" to id); load() }
@@ -439,14 +436,12 @@ fun GroupSettingsScreen(id: String) {
                 Text("Quien tenga el código puede entrar.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                 if (group.isOwner) AccentLink("Cambiar el código") { asking = "code" }
             }
-            SectionTitle("Lo mío")
-            Card {
-                SwitchLine("Mostrar mis comentarios acá", group.showsMine) { on -> run { Groups.showMine(id, on) } }
-                Text("Los miembros ven tus comentarios, puntajes e imágenes de páginas. Tus listas y estadísticas las ven solo tus amigos.",
-                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
-            }
         }
-        item { SectionTitle("Miembros (${group.members.size})") }
+        item {
+            SectionTitle("Miembros (${group.members.size})")
+            Text("Todos ven los comentarios, puntajes e imágenes de páginas de todos. Tus listas y estadísticas las ven solo tus amigos.",
+                 color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+        }
         group.members.forEach { m ->
             item(key = "miembro-${m.id}") {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -555,7 +550,6 @@ fun NewGroupScreen() {
 fun JoinGroupScreen() {
     var text by rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf<Groups.Preview?>(null) }
-    var showMine by rememberSaveable { mutableStateOf(true) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -600,15 +594,14 @@ fun JoinGroupScreen() {
                             Text(if (group.members == 1) "1 miembro" else "${group.members} miembros", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    SwitchLine("Mostrar mis comentarios ahí", showMine) { showMine = it }
-                    Text("Los miembros van a ver tus comentarios, puntajes e imágenes de páginas, también los de antes. Lo podés cambiar cuando quieras.",
+                    Text("Los miembros van a ver tus comentarios, puntajes e imágenes de páginas, también los de antes.",
                          color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
                     PrimaryButton(if (working) "Entrando…" else "Entrar", enabled = !working) {
                         val code = Groups.code(text) ?: return@PrimaryButton
                         scope.launch {
                             working = true
                             try {
-                                val id = Groups.join(code, showMine)
+                                val id = Groups.join(code)
                                 Nav.pop()
                                 Nav.push(Route.Group(id))
                             } catch (e: Exception) {
