@@ -234,6 +234,8 @@ fun GroupScreen(id: String) {
     var loading by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    /** Cuántas denuncias esperan (solo las ve quien administra). */
+    var reports by remember { mutableStateOf(0) }
     fun refresh(next: Boolean = false) {
         if (loading) return
         scope.launch {
@@ -242,6 +244,7 @@ fun GroupScreen(id: String) {
             try {
                 if (!next) Groups.load()
                 more = Groups.loadFeed(id, more = next)
+                if (!next && Groups.group(id)?.isOwner == true) reports = runCatching { Groups.reports(id).size }.getOrDefault(reports)
             } catch (e: Exception) {
                 error = Community.explain(e)
             }
@@ -268,6 +271,14 @@ fun GroupScreen(id: String) {
                 IconButton(onClick = { Nav.push(Route.GroupSettings(id)) }) { Icon(Icons.Filled.Settings, "Miembros y ajustes", tint = AppColors.ink2) }
             }
             if (group.members.size == 1) Column(Modifier.padding(top = 14.dp)) { InviteButtons(group) }
+            if (group.isOwner && reports > 0) Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppColors.accent.copy(alpha = 0.14f))
+                    .clickable { Nav.push(Route.GroupSettings(id)) }.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Text(if (reports == 1) "Hay una denuncia para revisar" else "Hay $reports denuncias para revisar", color = AppColors.ink, fontWeight = FontWeight.Bold,
+                     modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.ChevronRight, null, tint = AppColors.ink2)
+            }
             SectionTitle("Comentarios")
             when {
                 loading && feed.isEmpty() -> LoadingRow("Cargando…")
@@ -398,24 +409,7 @@ fun GroupSettingsScreen(id: String) {
     Page(group?.name ?: "Comunidad") {
         if (group == null) return@Page
         fun name(user: String) = group.members.firstOrNull { it.id == user }?.profile?.username ?: "alguien"
-        item {
-            error?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp)) }
-            SectionTitle("Invitar")
-            Card {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QrImage(group.invite, Modifier.widthIn(max = 200.dp)) }
-                Text(group.invite, color = AppColors.ink, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center,
-                     modifier = Modifier.fillMaxWidth())
-                InviteButtons(group)
-                Text("Quien tenga el código puede entrar.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
-                if (group.isOwner) AccentLink("Cambiar el código") { asking = "code" }
-            }
-            SectionTitle("Lo mío")
-            Card {
-                SwitchLine("Mostrar mis comentarios acá", group.showsMine) { on -> run { Groups.showMine(id, on) } }
-                Text("Los miembros ven tus comentarios, puntajes e imágenes de páginas. Tus listas y estadísticas las ven solo tus amigos.",
-                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
-            }
-        }
+        item { error?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp)) } }
         if (group.isOwner && reports.isNotEmpty()) {
             item { SectionTitle("Denuncias") }
             reports.forEach { r ->
@@ -433,6 +427,23 @@ fun GroupSettingsScreen(id: String) {
                         }
                     }
                 }
+            }
+        }
+        item {
+            SectionTitle("Invitar")
+            Card {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QrImage(group.invite, Modifier.widthIn(max = 200.dp)) }
+                Text(group.invite, color = AppColors.ink, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center,
+                     modifier = Modifier.fillMaxWidth())
+                InviteButtons(group)
+                Text("Quien tenga el código puede entrar.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
+                if (group.isOwner) AccentLink("Cambiar el código") { asking = "code" }
+            }
+            SectionTitle("Lo mío")
+            Card {
+                SwitchLine("Mostrar mis comentarios acá", group.showsMine) { on -> run { Groups.showMine(id, on) } }
+                Text("Los miembros ven tus comentarios, puntajes e imágenes de páginas. Tus listas y estadísticas las ven solo tus amigos.",
+                     color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
         }
         item { SectionTitle("Miembros (${group.members.size})") }

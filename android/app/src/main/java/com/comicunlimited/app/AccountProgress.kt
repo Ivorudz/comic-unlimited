@@ -279,7 +279,12 @@ object AccountProgress {
 
     val isOn get() = enabled && Community.homeUserID != null
     /** Recién entraste y todavía no se bajó lo tuyo: no conviene mandar a tus amigos los números de un teléfono vacío. */
-    val holdsSharing get() = ready && isOn && Community.isHome && status != Status.UNAVAILABLE && state.owner != Community.homeUserID
+    val holdsSharing: Boolean get() {
+        val me = Community.homeUserID
+        if (!ready || me == null || !Community.isHome || status == Status.UNAVAILABLE) return false
+        // Apagado: solo se frena si lo de este teléfono es de otra cuenta (respondiste "No").
+        return if (enabled) state.owner != me else state.owner != null && state.owner != me
+    }
 
     fun turn(on: Boolean) {
         enabled = on

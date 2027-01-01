@@ -5,9 +5,13 @@ Cada versión se compila sola en GitHub y aparece en [Releases](https://github.c
 ## Android · link fijo
 - Link que siempre baja la versión más nueva de Android: https://github.com/Ivorudz/comic-unlimited/releases/download/android/ComicUnlimited.apk
 
-## 0.67 y Android 0.21 · Una sola cuenta (en el borrador)
-- **Servidor**: la base de datos ya acepta varias comunidades adentro del mismo servidor, con invitación. Se arregló crear una comunidad desde cero, que fallaba por un cambio de permisos de Supabase.
-- **Privacidad**: tu perfil lo ven solo tus amigos y tus comunidades, ya no cualquiera con cuenta.
+## 0.67 y Android 0.21 · Una sola cuenta, con tu progreso guardado
+- **Una cuenta para todo**: se crea con mail y contraseña en la bienvenida o en Comunidad. Es gratis y opcional ("Ahora no"). Nadie más tiene que armar un servidor. Si ya tenías cuenta en la comunidad, es la misma.
+- **Tu progreso queda guardado en la cuenta**: lo leído, tus listas, puntajes, comentarios, rutas, puntos, medallas, historial y por dónde ibas en cada cómic. Entrás desde otro teléfono, iPhone o Android, y aparece todo. Si usás dos, se juntan.
+- **Los archivos de los cómics no se guardan**: al importarlos de nuevo, cada uno sigue donde lo dejaste. Las claves de Comic Vine, Metron y Marvel tampoco se guardan.
+- **Comunidades con invitación**: creá una (Comunidad → Crear) y pasá el código, el link o el QR. Todos ven los comentarios, puntajes e imágenes de páginas de todos, sin tener que agregarse como amigos. Tus listas y estadísticas las siguen viendo solo tus amigos.
+- **Cuidarla**: se puede denunciar un comentario; quien la administra lo saca, echa a alguien o cambia el código. Podés estar en una comunidad sin mostrar tus comentarios.
+- **Más privacidad**: tu perfil lo ven solo tus amigos y tus comunidades, ya no cualquiera con cuenta.
 - **Imágenes más livianas**: cada página que mandás en un comentario pesa hasta 200 KB (antes 650).
 
 ## 0.66 y Android 0.20 · Los números que la ruta se saltea

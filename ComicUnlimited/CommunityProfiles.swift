@@ -327,7 +327,7 @@ struct EditProfileView: View {
 
     var body: some View {
         Form {
-            if community.needsDatabaseUpdate {
+            if community.needsDatabaseUpdate && !(CommonServer.isSet && community.isHome) {
                 Section { DatabaseUpdateBanner() }
             }
             Section {

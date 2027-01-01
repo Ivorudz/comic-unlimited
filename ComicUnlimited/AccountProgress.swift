@@ -317,7 +317,9 @@ final class AccountProgress {
     var isOn: Bool { enabled && Community.shared.homeUserID != nil }
     /// Recién entraste y todavía no se bajó lo tuyo: no conviene mandar a tus amigos los números de un teléfono vacío.
     var holdsSharing: Bool {
-        ready && isOn && Community.shared.isHome && status != .unavailable && state.owner != Community.shared.homeUserID
+        guard ready, let me = Community.shared.homeUserID, Community.shared.isHome, status != .unavailable else { return false }
+        // Apagado: solo se frena si lo de este teléfono es de otra cuenta (respondiste "No").
+        return enabled ? state.owner != me : state.owner != nil && state.owner != me
     }
 
     func turn(_ on: Bool) {

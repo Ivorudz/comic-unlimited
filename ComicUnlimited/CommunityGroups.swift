@@ -279,6 +279,8 @@ struct GroupView: View {
     @State private var loading = false
     @State private var more = false
     @State private var errorText: String?
+    /// Cuántas denuncias esperan (solo las ve quien administra).
+    @State private var reports = 0
     @Environment(\.dismiss) private var dismiss
     private var groups: Groups { Groups.shared }
 
@@ -289,6 +291,7 @@ struct GroupView: View {
                 if let group {
                     header(group)
                     if group.communityMembers.count == 1 { InviteButtons(group: group).padding(.top, 14) }
+                    if group.isOwner && reports > 0 { reportsNotice }
                     SectionTitle("Comentarios")
                     if loading && feed.isEmpty {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -334,6 +337,22 @@ struct GroupView: View {
         .onAppear { if groups.loaded && group == nil { dismiss() } }
     }
 
+    private var reportsNotice: some View {
+        NavigationLink(value: CommunityRoute.groupSettings(groupID)) {
+            HStack {
+                Text(reports == 1 ? "Hay una denuncia para revisar" : "Hay \(reports) denuncias para revisar")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.ink2)
+            }
+            .padding(14)
+            .background(Theme.magenta.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 14)
+    }
+
     private func header(_ group: CommunityGroup) -> some View {
         NavigationLink(value: CommunityRoute.groupSettings(groupID)) {
             HStack(spacing: 12) {
@@ -360,6 +379,7 @@ struct GroupView: View {
         do {
             if !next { await groups.load() }
             more = try await groups.loadFeed(groupID, more: next)
+            if !next, groups.group(groupID)?.isOwner == true, let found = try? await groups.reports(groupID) { reports = found.count }
         } catch {
             if !Task.isCancelled { errorText = Community.explain(error) }
             if next { more = false }
@@ -498,6 +518,7 @@ struct GroupSettingsView: View {
         List {
             if let group = groups.group(groupID) {
                 if let errorText { Text(errorText).font(.subheadline).foregroundStyle(Theme.magenta) }
+                if group.isOwner && !reports.isEmpty { reportsSection(group) }
                 inviteSection(group)
                 Section {
                     Toggle("Mostrar mis comentarios acá", isOn: Binding(
@@ -507,7 +528,6 @@ struct GroupSettingsView: View {
                 } footer: {
                     Text("Los miembros ven tus comentarios, puntajes e imágenes de páginas. Tus listas y estadísticas las ven solo tus amigos.")
                 }
-                if group.isOwner && !reports.isEmpty { reportsSection(group) }
                 Section("Miembros (\(group.communityMembers.count))") {
                     ForEach(group.members) { memberRow($0, group) }
                 }
