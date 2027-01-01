@@ -53,6 +53,8 @@ struct LocalComic: Codable, Identifiable, Hashable {
     var cvCoverURL: String?
     /// true = revisaste (o elegiste vos) su ficha de Comic Vine. Si la eligió la app sola, queda para revisar.
     var cvReviewed: Bool?
+    /// La ficha que tiene en tu cuenta cuando acá todavía no la tiene (otro teléfono sí la encontró).
+    var accountIssueID: Int?
 
     /// Tiene ficha elegida por la app que todavía no revisaste.
     var needsReview: Bool { cvIssueID != nil && cvReviewed != true }
@@ -308,9 +310,9 @@ final class LocalLibrary {
     }
 
     /// Por dónde ibas, traído de tu cuenta (AccountProgress.swift): sin avisos ni fechas nuevas.
-    func restoreReading(_ changes: [String: PJ]) {
+    func restoreReading(_ changes: [String: (LocalComic) -> LocalComic]) {
         guard !changes.isEmpty else { return }
-        for i in items.indices { if let data = changes[items[i].id] { items[i] = ProgressItems.apply(data, to: items[i]) } }
+        for i in items.indices { if let change = changes[items[i].id] { items[i] = change(items[i]) } }
         saveIndex()
     }
 

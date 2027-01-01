@@ -86,6 +86,7 @@ enum CommunityError: LocalizedError {
     case notLoggedIn
     case confirmEmail
     case usernameTaken
+    case mailTaken
     case badLogin
     case badKey
     case wrongPassword
@@ -102,8 +103,11 @@ enum CommunityError: LocalizedError {
         switch self {
         case .notConfigured: return "Falta configurar la comunidad (la dirección y la clave del proyecto)."
         case .notLoggedIn: return "Entrá con tu cuenta de la comunidad."
+        case .confirmEmail where CommonServer.isSet:
+            return "Te mandamos un mail para confirmar la cuenta. Abrí el link y después tocá \"Ya tengo cuenta\"."
         case .confirmEmail:
             return "La cuenta se creó, pero Supabase pide confirmar el mail. En Supabase: Authentication → Sign In / Providers → Email → apagá \"Confirm email\" y volvé a entrar."
+        case .mailTaken: return "Ya hay una cuenta con ese mail. Tocá \"Ya tengo cuenta\" y entrá con tu contraseña."
         case .usernameTaken: return "Ese nombre de usuario ya lo usa otra persona. Probá con otro."
         case .badLogin: return "El mail o la contraseña no son correctos."
         case .badKey:
@@ -457,13 +461,23 @@ final class Community {
 
     func signUp(email: String, password: String, username: String) async throws {
         let name = username.lowercased().trimmingCharacters(in: .whitespaces)
-        let response: AuthResponse = try await auth("signup", ["email": email, "password": password])
+        let login = ["email": email, "password": password]
+        let response: AuthResponse
+        var known = false
+        do {
+            response = try await auth("signup", login)
+        } catch CommunityError.server(let why) where why.contains("already") {
+            // Ese mail ya tiene cuenta: si la contraseña es la misma, quedó a medias (el nombre estaba ocupado) y se sigue.
+            known = true
+            do { response = try await auth("token?grant_type=password", login) } catch CommunityError.server { throw CommunityError.mailTaken }
+        }
         guard let session = makeSession(response, email: email) else { throw CommunityError.confirmEmail }
         entering = true
         defer { entering = false }
         store(session)
         do {
-            try await createProfile(username: name)
+            if known { await loadMe() }
+            if me == nil { try await createProfile(username: name) }
             await loadMe()
         } catch {
             signOut()

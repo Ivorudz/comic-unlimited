@@ -75,7 +75,9 @@ enum ProgressItems {
     }
 
     /// La ficha de Comic Vine si la tiene; si no, el nombre del archivo y su cantidad de páginas.
-    static func key(_ c: LocalComic) -> String { c.cvIssueID.map { "cv:\($0)" } ?? fileKey(c) }
+    static func key(_ c: LocalComic) -> String { issue(c).map { "cv:\($0)" } ?? fileKey(c) }
+    /// Su ficha; si acá no la tiene, la que encontró otro teléfono (así los dos lo guardan con el mismo código).
+    static func issue(_ c: LocalComic) -> Int? { c.cvIssueID ?? c.accountIssueID }
     private static func fileKey(_ c: LocalComic) -> String { "f:\(plain(c.title))|\(c.pageCount)" }
     /// Los acentos de un nombre de archivo se pueden escribir de dos maneras: se usa siempre la misma.
     private static func plain(_ title: String) -> String {
@@ -89,7 +91,7 @@ enum ProgressItems {
                         "h": yes(c.hiddenFromContinue == true), "b": list((c.bookmarks ?? []).map { .int($0) }),
                         "nt": (c.pageNotes ?? [:]).isEmpty ? nil : .map(c.pageNotes!.mapValues { .str($0) }), "x": c.lastContext.map { context($0) },
                         "k": list((c.contents ?? []).map { .list([.int($0.cvID), .str($0.title), str($0.coverDate) ?? .null, str($0.cover) ?? .null, int($0.startPage) ?? .null]) }),
-                        "v": int(c.cvIssueID), "ct": str(c.customTitle)])
+                        "v": int(issue(c)), "ct": str(c.customTitle)])
     }
 
     /// ¿Ese ítem es de este archivo? (por su ficha, o por el nombre y las páginas)
@@ -98,8 +100,16 @@ enum ProgressItems {
             || ((c.cvIssueID == nil || o["v"] == nil) && o["n"]?.int == c.pageCount && o["t"]?.str.map(plain) == plain(c.title))
     }
 
-    static func apply(_ o: PJ, to comic: LocalComic) -> LocalComic {
+    /// Se acuerda de la ficha que encontró otro teléfono, si acá no tiene.
+    static func linked(_ o: PJ, to comic: LocalComic) -> LocalComic {
+        guard comic.cvIssueID == nil, let found = o["v"]?.int else { return comic }
         var c = comic
+        c.accountIssueID = found
+        return c
+    }
+
+    static func apply(_ o: PJ, to comic: LocalComic) -> LocalComic {
+        var c = linked(o, to: comic)
         let total = o["n"]?.int ?? c.pageCount, same = total == c.pageCount, last = max(c.pageCount - 1, 0)
         // Otra edición con otra cantidad de páginas: el mismo lugar, más o menos.
         c.lastPage = o["p"]?.int.map { p in
@@ -280,8 +290,9 @@ final class AccountProgress {
         guard let best = found.values.max(by: { ($0["o"]?.int ?? 0) < ($1["o"]?.int ?? 0) }) else { return }
         found.keys.forEach { pending[$0] = nil }
         // Si ya lo habías abierto acá después, queda lo de acá.
-        if Double(best["o"]?.int ?? 0) / 1000 >= comic.lastOpened ?? 0 {
-            quietly { LocalLibrary.shared.restoreReading([comicID: best]) }
+        let newer = Double(best["o"]?.int ?? 0) / 1000 >= comic.lastOpened ?? 0
+        quietly {
+            LocalLibrary.shared.restoreReading([comicID: { newer ? ProgressItems.apply(best, to: $0) : ProgressItems.linked(best, to: $0) }])
         }
         pendingChanged()
         changed()
@@ -504,7 +515,7 @@ final class AccountProgress {
         var out: [String: PJ] = [:]
         for e in RealLibrary.shared.entries.values { out["lib/\(e.key)"] = ProgressItems.entry(e) }
         let library = LocalLibrary.shared
-        let cv = Dictionary(library.items.compactMap { c in c.cvIssueID.map { (c.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        let cv = Dictionary(library.items.compactMap { c in ProgressItems.issue(c).map { (c.id, $0) } }, uniquingKeysWith: { a, _ in a })
         for s in ReadingHistory.shared.sessions { out["hist/\(s.id.uuidString.lowercased())"] = ProgressItems.session(s, cvID: cv[s.comicID]) }
         for (key, value) in pending { out["read/\(key)"] = value }
         for c in library.items.sorted(by: { ($0.lastOpened ?? 0) < ($1.lastOpened ?? 0) }) {
@@ -578,7 +589,7 @@ final class AccountProgress {
     /// Por dónde ibas: a los archivos que están en este teléfono; lo demás espera a que los importes.
     private func restoreReading(_ put: [String: PJ], gone: Set<String>) {
         let library = LocalLibrary.shared
-        var updates: [String: PJ] = [:]
+        var updates: [String: (LocalComic) -> LocalComic] = [:]
         var byKey: [String: LocalComic] = [:]
         for c in library.items.sorted(by: { ($0.lastOpened ?? 0) < ($1.lastOpened ?? 0) }) { byKey[ProgressItems.key(c)] = c }
         // Borrado en otro teléfono: acá el archivo queda como está.
@@ -586,9 +597,11 @@ final class AccountProgress {
         for (key, o) in put {
             pending[key] = nil
             if let exact = byKey[key] {
-                updates[exact.id] = o
+                updates[exact.id] = { ProgressItems.apply(o, to: $0) }
             } else if let comic = library.items.first(where: { ProgressItems.matches($0, key, o) }) {
-                if Double(o["o"]?.int ?? 0) / 1000 > comic.lastOpened ?? 0, updates[comic.id] == nil { updates[comic.id] = o }
+                guard updates[comic.id] == nil else { continue }
+                let newer = Double(o["o"]?.int ?? 0) / 1000 > comic.lastOpened ?? 0
+                updates[comic.id] = { newer ? ProgressItems.apply(o, to: $0) : ProgressItems.linked(o, to: $0) }
             } else {
                 pending[key] = o
             }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.text.Normalizer
 import kotlin.math.roundToInt
 
 // Tu progreso guardado en tu cuenta (0.21), como AccountProgress.swift en el iPhone: entrás con tu cuenta en otro
@@ -82,8 +83,12 @@ object ProgressItems {
     }
 
     /** La ficha de Comic Vine si la tiene; si no, el nombre del archivo y su cantidad de páginas. */
-    fun key(c: LocalComic) = c.cvIssueID?.let { "cv:$it" } ?: fileKey(c)
-    private fun fileKey(c: LocalComic) = "f:${c.title.lowercase().take(120)}|${c.pageCount}"
+    fun key(c: LocalComic) = issue(c)?.let { "cv:$it" } ?: fileKey(c)
+    private fun fileKey(c: LocalComic) = "f:${plain(c.title)}|${c.pageCount}"
+    /** Su ficha; si acá no la tiene, la que encontró otro teléfono (así los dos lo guardan con el mismo código). */
+    private fun issue(c: LocalComic) = c.cvIssueID ?: c.accountIssueID
+    /** Los acentos de un nombre de archivo se pueden escribir de dos maneras: se usa siempre la misma. */
+    private fun plain(title: String) = Normalizer.normalize(title, Normalizer.Form.NFC).lowercase().take(120)
 
     /** null = todavía no hay nada para recordar. */
     fun reading(c: LocalComic): PMap? {
@@ -93,20 +98,23 @@ object ProgressItems {
             "h" to yes(c.hiddenFromRecent), "b" to c.bookmarks.map { it.toLong() }.ifEmpty { null },
             "nt" to c.pageNotes.mapKeys { it.key.toString() }.ifEmpty { null }, "x" to c.lastContext?.let(::context),
             "k" to c.contents?.map { listOf(it.cvID.toLong(), it.title, it.coverDate, it.cover, it.startPage?.toLong()) }?.ifEmpty { null },
-            "v" to c.cvIssueID?.toLong(), "ct" to c.customTitle)
+            "v" to issue(c)?.toLong(), "ct" to c.customTitle)
     }
 
     /** ¿Ese ítem es de este archivo? (por su ficha, o por el nombre y las páginas) */
     fun matches(c: LocalComic, key: String, o: PMap): Boolean =
         key == key(c) || key == fileKey(c) || (c.cvIssueID != null && o.int("v") == c.cvIssueID) ||
-            ((c.cvIssueID == null || o["v"] == null) && o.int("n") == c.pageCount && o.str("t").equals(c.title, ignoreCase = true))
+            ((c.cvIssueID == null || o["v"] == null) && o.int("n") == c.pageCount && o.str("t")?.let(::plain) == plain(c.title))
+
+    /** Se acuerda de la ficha que encontró otro teléfono, si acá no tiene. */
+    fun linked(o: PMap, c: LocalComic) = if (c.cvIssueID == null && o.int("v") != null) c.copy(accountIssueID = o.int("v")) else c
 
     fun apply(o: PMap, c: LocalComic): LocalComic {
         val total = o.int("n") ?: c.pageCount
         val same = total == c.pageCount
         // Otra edición con otra cantidad de páginas: el mismo lugar, más o menos.
         fun place(p: Int) = (if (same || total <= 1) p else (p * (c.pageCount - 1f) / (total - 1)).roundToInt()).coerceIn(0, maxOf(c.pageCount - 1, 0))
-        return c.copy(
+        return linked(o, c).copy(
             lastPage = o.int("p")?.let(::place), finished = o.yes("f"), lastOpened = o.long("o"), hiddenFromRecent = o.yes("h"),
             bookmarks = if (same) o["b"].l.mapNotNull { (it as? Number)?.toInt() } else c.bookmarks,
             pageNotes = if (same) o["nt"].m.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to (v as? String ?: "") } }.toMap() else c.pageNotes,
@@ -248,9 +256,8 @@ object AccountProgress {
         val best = with(ProgressItems) { found.values.maxByOrNull { it.long("o") ?: 0 } } ?: return
         found.keys.forEach(pending::remove)
         // Si ya lo habías abierto acá después, queda lo de acá.
-        if ((with(ProgressItems) { best.long("o") } ?: 0) >= (comic.lastOpened ?: 0)) {
-            quietly { Library.restoreReading(mapOf(comicID to { c -> ProgressItems.apply(best, c) })) }
-        }
+        val newer = (with(ProgressItems) { best.long("o") } ?: 0) >= (comic.lastOpened ?: 0)
+        quietly { Library.restoreReading(mapOf(comicID to { c -> if (newer) ProgressItems.apply(best, c) else ProgressItems.linked(best, c) })) }
         pendingChanged()
         changed()
     }
@@ -512,6 +519,7 @@ object AccountProgress {
             when {
                 comic == null -> pending[key] = o
                 exact != null || (o.long("o") ?: 0) > (comic.lastOpened ?: 0) -> updates[comic.id] = { c -> apply(o, c) }
+                comic.id !in updates -> updates[comic.id] = { c -> linked(o, c) }
             }
         }
         Library.restoreReading(updates)

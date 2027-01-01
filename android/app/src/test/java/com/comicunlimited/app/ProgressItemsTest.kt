@@ -73,6 +73,19 @@ class ProgressItemsTest {
         assertEquals(23, ProgressItems.apply(mapOf("n" to 24L, "p" to 99L), comic).lastPage)
     }
 
+    /** Un teléfono encontró la ficha y el otro no: los dos lo guardan con el mismo código. */
+    @Test fun mismoCodigoEnLosDos() {
+        val linked = ProgressItems.reading(comic.copy(cvIssueID = 7, lastPage = 3, lastOpened = 50))!!
+        val here = ProgressItems.apply(send(linked), comic.copy(id = "otro"))
+        assertEquals("cv:7", ProgressItems.key(here))
+        assertEquals(ProgressMerge.signature(linked), ProgressMerge.signature(ProgressItems.reading(here)!!))
+        assertEquals(here, LocalComic.fromJson(JSONObject(here.toJson().toString())))
+        // Lo de acá es más nuevo: queda, pero con el mismo código.
+        assertEquals("cv:7", ProgressItems.key(ProgressItems.linked(linked, comic.copy(lastPage = 9))))
+        // Nombre con los acentos escritos de la otra manera.
+        assertEquals(ProgressItems.key(comic), ProgressItems.key(comic.copy(title = "N\u0303andu\u0301 01 (2020)")))
+    }
+
     @Test fun reconocerElArchivo() {
         val o = ProgressItems.reading(comic.copy(lastPage = 1))!!
         val key = ProgressItems.key(comic)

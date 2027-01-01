@@ -728,7 +728,7 @@ struct CommunityLoginCard: View {
             TextField("Mail", text: $email)
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
                 .padding(10).background(Theme.chip, in: RoundedRectangle(cornerRadius: 10))
-            PasswordField(title: "Contraseña (6 o más letras y números)", text: $password)
+            PasswordField(title: creating ? "Contraseña (6 o más letras y números)" : "Contraseña", text: $password)
             if creating {
                 PasswordField(title: "Repetí la contraseña", text: $repeated)
                 if !repeated.isEmpty && password != repeated {
@@ -1122,6 +1122,8 @@ private struct OwnServerSettings: View {
 struct RemoteReviewRow: View {
     let review: RemoteReview
     var showsUser = true
+    /// Falso cuando el nombre ya está arriba, con su foto.
+    var showsName = true
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -1135,7 +1137,7 @@ struct RemoteReviewRow: View {
                         .foregroundStyle(Theme.ink)
                 }
                 HStack(spacing: 6) {
-                    Text("@\(review.username)").foregroundStyle(Theme.magenta).fontWeight(.semibold)
+                    if showsName { Text("@\(review.username)").foregroundStyle(Theme.magenta).fontWeight(.semibold) }
                     if let rating = review.rating {
                         (Text(String(repeating: "★", count: rating)).foregroundStyle(Theme.star)
                             + Text(String(repeating: "★", count: max(0, 5 - rating))).foregroundStyle(Theme.line))

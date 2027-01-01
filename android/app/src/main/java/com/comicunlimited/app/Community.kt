@@ -424,13 +424,27 @@ object Community {
 
     suspend fun signUp(email: String, password: String, username: String) {
         val name = username.lowercase().trim()
-        val r = auth("signup", JSONObject().put("email", email).put("password", password))
+        val login = JSONObject().put("email", email).put("password", password)
+        var known = false
+        val r = try {
+            auth("signup", login)
+        } catch (e: CommunityException) {
+            if (!e.server || "already" !in (e.message ?: "")) throw e
+            // Ese mail ya tiene cuenta: si la contraseña es la misma, quedó a medias (el nombre estaba ocupado) y se sigue.
+            known = true
+            try {
+                auth("token?grant_type=password", login)
+            } catch (again: CommunityException) {
+                throw if (again.server) CommunityException("Ya hay una cuenta con ese mail. Tocá \"Ya tengo cuenta\" y entrá con tu contraseña.") else again
+            }
+        }
         val s = makeSession(r, email)
-            ?: throw CommunityException("La cuenta se creó, pero Supabase pide confirmar el mail. En Supabase: Authentication → Sign In / Providers → Email → apagá \"Confirm email\" y volvé a entrar.")
+            ?: throw CommunityException(if (CommonServer.isSet && isHome) "Te mandamos un mail para confirmar la cuenta. Abrí el link y después tocá \"Ya tengo cuenta\"." else "La cuenta se creó, pero Supabase pide confirmar el mail. En Supabase: Authentication → Sign In / Providers → Email → apagá \"Confirm email\" y volvé a entrar.")
         entering = true
         try {
             store(s)
-            createProfile(name)
+            if (known) loadMe()
+            if (me == null) createProfile(name)
             loadMe()
         } catch (e: Exception) {
             signOut()

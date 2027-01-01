@@ -290,7 +290,7 @@ fun openRemote(r: RemoteReview) {
 }
 
 @Composable
-fun RemoteReviewRow(review: RemoteReview, showsCover: Boolean = true) {
+fun RemoteReviewRow(review: RemoteReview, showsCover: Boolean = true, showsName: Boolean = true) {
     val hidden = Social.isHidden(review)
     // Con spoilers, tocar lo destapa (no abre el cómic).
     Column(Modifier.fillMaxWidth().clickable { if (hidden) Social.revealed.add(review.id) else openRemote(review) }) {
@@ -298,7 +298,7 @@ fun RemoteReviewRow(review: RemoteReview, showsCover: Boolean = true) {
             if (showsCover) RemoteCover(review.coverURL, Modifier.width(48.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (showsCover) Text(review.title, color = AppColors.ink, fontWeight = FontWeight.Bold)
-                ScoreLine(review.rating, review.thumbs, review.date, user = review.username)
+                ScoreLine(review.rating, review.thumbs, review.date, user = review.username.takeIf { showsName })
                 review.comment?.takeIf { it.isNotEmpty() }?.let {
                     if (hidden) {
                         // Tapado hasta tocarlo (o "Ver spoiler", abajo en las reacciones).
@@ -658,7 +658,7 @@ fun CommunityLoginCard(welcome: Boolean = false, onDone: () -> Unit = {}) {
         OutlinedTextField(email, { email = it.trim() }, placeholder = { Text("Mail") }, singleLine = true,
                           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), colors = fieldColors(),
                           shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-        PasswordInput(password, "Contraseña (6 o más letras y números)") { password = it }
+        PasswordInput(password, if (creating) "Contraseña (6 o más letras y números)" else "Contraseña") { password = it }
         if (creating) {
             // Se escribe dos veces, para no equivocarse.
             PasswordInput(repeated, "Repetí la contraseña") { repeated = it }

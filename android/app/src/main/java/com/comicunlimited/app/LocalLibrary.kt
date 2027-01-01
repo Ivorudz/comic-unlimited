@@ -57,6 +57,8 @@ data class LocalComic(
     val bookmarks: List<Int> = emptyList(),
     /** Tu nota de cada página marcada (0.10). */
     val pageNotes: Map<Int, String> = emptyMap(),
+    /** La ficha que tiene en tu cuenta cuando acá todavía no la tiene (otro teléfono sí la encontró). */
+    val accountIssueID: Int? = null,
 ) {
     /** Es un TPB con números elegidos. */
     val isCollection get() = !contents.isNullOrEmpty()
@@ -93,6 +95,7 @@ data class LocalComic(
         lastContext?.let { put("lastContext", it.toJson()) }
         cvArcs?.let { arcs -> put("cvArcs", JSONArray().apply { arcs.forEach { put(JSONObject().put("id", it.id).put("name", it.name ?: "")) } }) }
         contents?.let { list -> put("contents", JSONArray().apply { list.forEach { put(it.toJson()) } }) }
+        accountIssueID?.let { put("accountIssueID", it) }
         if (bookmarks.isNotEmpty()) put("bookmarks", JSONArray(bookmarks))
         if (pageNotes.isNotEmpty()) put("pageNotes", JSONObject(pageNotes.mapKeys { it.key.toString() }))
     }
@@ -119,6 +122,7 @@ data class LocalComic(
             pageNotes = o.optJSONObject("pageNotes")?.let { n ->
                 n.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to n.optString(k) } }.filter { it.second.isNotEmpty() }.toMap()
             } ?: emptyMap(),
+            accountIssueID = o.int("accountIssueID"),
         )
     }
 }

@@ -394,7 +394,7 @@ private struct GroupFeedItem: View {
                 Spacer()
                 if !mine || group.isOwner { menu }
             }
-            RemoteReviewLink(review: review) { RemoteReviewRow(review: review, showsUser: true) }
+            RemoteReviewLink(review: review) { RemoteReviewRow(review: review, showsName: false) }
             SocialBar(user: review.userId, comicKey: review.comicKey, title: review.title, review: review)
             if let note { Text(note).font(.footnote).foregroundStyle(Theme.ink2).padding(.bottom, 6) }
         }

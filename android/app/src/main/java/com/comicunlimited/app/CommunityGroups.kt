@@ -313,7 +313,7 @@ private fun GroupFeedItem(group: Group, review: RemoteReview) {
                 }
             }
         }
-        RemoteReviewRow(review)
+        RemoteReviewRow(review, showsName = false)
         SocialBar(review.userID, review.comicKey, review.title, review)
         note?.let { Text(it, color = AppColors.ink2, style = MaterialTheme.typography.bodySmall) }
     }
