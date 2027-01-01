@@ -48,6 +48,10 @@ final class FakeServer { var rev = 0; var rows: [String: (Int, PJ?)] = [:]; var 
  let m = server.pushes; var d = LocalComic(id: "C", title: "Cafe\u{301} #1", fileName: "c.cbz", pageCount: 43, added: 3); let old = LocalLibrary.shared.items
  wipe(); p.accountDeleted(); _ = await p.sync(); LocalLibrary.shared.items = [d]; p.claim("C"); _ = await p.sync()
  d = LocalLibrary.shared.items[0]; check(d.accountIssueID == 77 && d.cvIssueID == nil, "recuerda la ficha"); check(server.pushes == m, "no sube de nuevo (\(server.pushes - m))"); check(server.rows.keys.filter { $0.hasPrefix("read/") }.count == 1, "un solo código"); _ = old
+ // El mismo cómic guardado de dos formas: gana lo más nuevo
+ for (name, o) in [("cv:88", 9_000), ("f:doble|30", 5_000)] { server.rows["read/" + name] = (server.rev + 1, .object(["t": .str("Doble"), "n": .int(30), "p": .int(o / 1000), "o": .int(o), "v": name == "cv:88" ? .int(88) : nil])) }
+ server.rev += 1; LocalLibrary.shared.items.append(LocalComic(id: "D", title: "Doble", fileName: "d.cbz", pageCount: 30, added: 3)); _ = await p.sync()
+ check(LocalLibrary.shared.item("D")?.lastPage == 9 && LocalLibrary.shared.item("D")?.accountIssueID == 88, "gana lo más nuevo: \(LocalLibrary.shared.item("D")?.lastPage ?? -1)")
  // Lo perdido no se borra de la cuenta
  RealLibrary.shared.entries = [:]; for i in 100..<140 { RealLibrary.shared.entries["issue-\(i)"] = .init(id: i, kind: .issue, title: "t", coverURL: nil, series: nil, writers: [], characters: [], status: .read, rating: nil, updated: 1) }
  _ = await p.sync(); RealLibrary.shared.entries = [:]; _ = await p.sync(); check(RealLibrary.shared.entries.count == 40, "datos perdidos vuelven: \(RealLibrary.shared.entries.count)")

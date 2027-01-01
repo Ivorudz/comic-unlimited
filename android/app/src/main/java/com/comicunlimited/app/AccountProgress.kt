@@ -515,7 +515,8 @@ object AccountProgress {
     private fun restoreReading(items: Map<String, Any?>) = with(ProgressItems) {
         val updates = HashMap<String, (LocalComic) -> LocalComic>()
         val byKey = Library.comics.sortedBy { it.lastOpened ?: 0 }.associateBy(::key)
-        items.forEach { (key, value) ->
+        // De lo más nuevo a lo más viejo: si el mismo cómic está guardado de dos formas (con ficha y sin ficha), gana lo último que leíste.
+        items.entries.sortedByDescending { (_, v) -> v?.m?.long("o") ?: 0 }.forEach { (key, value) ->
             pending.remove(key)
             // Borrado en otro teléfono: acá el archivo queda como está.
             val o = (value ?: return@forEach).m
@@ -523,8 +524,9 @@ object AccountProgress {
             val comic = exact ?: Library.comics.firstOrNull { matches(it, key, o) }
             when {
                 comic == null -> pending[key] = o
+                comic.id in updates -> updates.getValue(comic.id).let { newest -> updates[comic.id] = { c -> linked(o, newest(c)) } }
                 exact != null || (o.long("o") ?: 0) > (comic.lastOpened ?: 0) -> updates[comic.id] = { c -> apply(o, c) }
-                comic.id !in updates -> updates[comic.id] = { c -> linked(o, c) }
+                else -> updates[comic.id] = { c -> linked(o, c) }
             }
         }
         Library.restoreReading(updates)

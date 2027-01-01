@@ -626,7 +626,7 @@ struct GroupSettingsView: View {
             }
         }
         .swipeActions {
-            if group.isOwner && !me { Button("Echar", role: .destructive) { asking = .kick(m) } }
+            if group.isOwner && !me { Button("Echar") { asking = .kick(m) }.tint(.red) }
         }
         .contextMenu {
             if group.isOwner && !me { Button("Echar de la comunidad", systemImage: "person.badge.minus", role: .destructive) { asking = .kick(m) } }

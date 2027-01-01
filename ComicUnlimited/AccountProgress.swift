@@ -596,14 +596,17 @@ final class AccountProgress {
         for c in library.items.sorted(by: { ($0.lastOpened ?? 0) < ($1.lastOpened ?? 0) }) { byKey[ProgressItems.key(c)] = c }
         // Borrado en otro teléfono: acá el archivo queda como está.
         gone.forEach { pending[$0] = nil }
-        for (key, o) in put {
+        // De lo más nuevo a lo más viejo: si el mismo cómic está guardado de dos formas (con ficha y sin ficha), gana lo último que leíste.
+        for (key, o) in put.sorted(by: { ($0.value["o"]?.int ?? 0) > ($1.value["o"]?.int ?? 0) }) {
             pending[key] = nil
-            if let exact = byKey[key] {
-                updates[exact.id] = { ProgressItems.apply(o, to: $0) }
-            } else if let comic = library.items.first(where: { ProgressItems.matches($0, key, o) }) {
-                guard updates[comic.id] == nil else { continue }
-                let newer = Double(o["o"]?.int ?? 0) / 1000 > comic.lastOpened ?? 0
-                updates[comic.id] = { newer ? ProgressItems.apply(o, to: $0) : ProgressItems.linked(o, to: $0) }
+            let exact = byKey[key]
+            if let comic = exact ?? library.items.first(where: { ProgressItems.matches($0, key, o) }) {
+                if let newest = updates[comic.id] {
+                    updates[comic.id] = { ProgressItems.linked(o, to: newest($0)) }
+                } else {
+                    let newer = exact != nil || Double(o["o"]?.int ?? 0) / 1000 > comic.lastOpened ?? 0
+                    updates[comic.id] = { newer ? ProgressItems.apply(o, to: $0) : ProgressItems.linked(o, to: $0) }
+                }
             } else {
                 pending[key] = o
             }
