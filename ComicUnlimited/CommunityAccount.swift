@@ -402,13 +402,144 @@ private struct QRScannerView: UIViewControllerRepresentable {
                          allItems: [RecognizedItem]) {
             guard !done else { return }
             for item in addedItems {
-                if case .barcode(let code) = item, let text = code.payloadStringValue, text.contains("CU1-") {
+                if case .barcode(let code) = item, let text = code.payloadStringValue, text.contains("CU1-") || text.contains(Groups.prefix) {
                     done = true
                     dataScanner.stopScanning()
                     onCode(text)
                     return
                 }
             }
+        }
+    }
+}
+
+// MARK: - Tu cuenta de Cómic Unlimited (0.67)
+
+/// La cuenta del servidor común: sin códigos ni claves. Lo de los servidores propios queda en "Avanzado".
+struct AccountView: View {
+    private var community: Community { Community.shared }
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.selectTab) private var selectTab
+    @State private var sheet: AccountSheet?
+    @State private var copied = false
+
+    var body: some View {
+        if community.isLoggedIn { account } else {
+            ScrollView { CommunityLoginCard().padding(.horizontal, 18).padding(.bottom, 30) }
+                .background { ModernScreenBackground() }
+                .navigationTitle("Tu cuenta")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.visible, for: .navigationBar)
+        }
+    }
+
+    private var account: some View {
+        List {
+            Section("Cuenta") {
+                NavigationLink(value: CommunityRoute.editProfile) {
+                    HStack(spacing: 12) {
+                        AvatarView(profile: community.me, size: 40)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("@\(community.me?.username ?? "")").font(.headline)
+                            Text(community.session?.email ?? "").font(.subheadline).foregroundStyle(Theme.ink2)
+                        }
+                    }
+                }
+                Button("Cambiar el nombre de usuario") { sheet = .username }
+                Button("Cambiar la contraseña") { sheet = .password }
+                NavigationLink {
+                    MutedPeopleView().tabBarSpace()
+                } label: {
+                    HStack {
+                        Text("Silenciados")
+                        Spacer()
+                        if !community.muted.isEmpty { Text("\(community.muted.count)").foregroundStyle(Theme.ink2) }
+                    }
+                }
+                Button("Salir de tu cuenta", role: .destructive) { community.signOut() }
+            }
+            ProgressSection()
+            Section {
+                ForEach(community.spaces.filter { $0.id != community.activeID }) { space in
+                    Button("Ver \(space.name)") {
+                        community.switchTo(space.id)
+                        dismiss()
+                    }
+                }
+                Button("Usar otro servidor") {
+                    community.addingSpace = true
+                    dismiss()
+                    selectTab(.community)
+                }
+                Button(copied ? "¡Copiado!" : "Copiar el texto de la base de datos") {
+                    UIPasteboard.general.string = CommunitySetup.updateV3
+                    copied = true
+                }
+            } header: {
+                Text("Avanzado")
+            } footer: {
+                Text("No hace falta tocar nada de esto. Es para quien administra un servidor propio de Supabase.")
+            }
+            Section {
+                Button("Borrar mi cuenta", role: .destructive) { sheet = .delete }
+            } footer: {
+                Text("Borra tu cuenta, tus comentarios y tu progreso guardado. Lo que hay en este iPhone queda.")
+            }
+        }
+        .navigationTitle("Tu cuenta")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .qr: InviteQRSheet()
+            case .password: ChangePasswordSheet()
+            case .username: ChangeUsernameSheet()
+            case .delete: DeleteAccountSheet()
+            }
+        }
+    }
+}
+
+/// Guardar tu progreso en la cuenta (AccountProgress.swift): prender, apagar, guardar ahora y borrar lo guardado.
+struct ProgressSection: View {
+    private var progress: AccountProgress { AccountProgress.shared }
+    @State private var confirming = false
+    @State private var errorText: String?
+
+    private var status: String {
+        if !progress.enabled { return "Apagado: lo nuevo queda solo en este iPhone." }
+        switch progress.status {
+        case .working: return "Guardando…"
+        case .unavailable: return "El servidor todavía no tiene esta función."
+        default:
+            guard let at = progress.savedAt else { return "Todavía no se guardó." }
+            return Date().timeIntervalSince(at) < 60 ? "Guardado recién" : "Guardado " + at.formatted(.relative(presentation: .named))
+        }
+    }
+
+    var body: some View {
+        Section {
+            Toggle("Guardar mi progreso en la cuenta", isOn: Binding(get: { progress.enabled }, set: { errorText = nil; progress.turn($0) }))
+            Text(status).font(.subheadline.weight(.semibold))
+            if let text = errorText ?? progress.message { Text(text).font(.subheadline).foregroundStyle(Theme.magenta) }
+            if progress.isOn {
+                Button("Guardar ahora") { Task { await progress.sync() } }.disabled(progress.status == .working)
+            }
+            Button("Borrar lo guardado en la cuenta", role: .destructive) { confirming = true }
+        } header: {
+            Text("Tu progreso")
+        } footer: {
+            Text("Lo leído, tus listas, puntajes, rutas, medallas, historial y por dónde ibas. Entrá con tu cuenta en otro teléfono y aparece todo. Los archivos de los cómics no se guardan: al importarlos de nuevo, siguen donde los dejaste. Las claves de Comic Vine, Metron y Marvel tampoco.")
+        }
+        .confirmationDialog("¿Borrar tu progreso de la cuenta?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Borrar", role: .destructive) {
+                Task {
+                    errorText = nil
+                    do { try await progress.forget() } catch { errorText = Community.explain(error) }
+                }
+            }
+        } message: {
+            Text("Lo de este iPhone queda. Se apaga el guardado; lo podés prender de nuevo cuando quieras.")
         }
     }
 }

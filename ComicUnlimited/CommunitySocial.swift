@@ -264,7 +264,8 @@ final class SocialStore {
                pending: [CommunityProfile]) -> CommunityCache {
         CommunityCache(account: account, savedAt: Date(), feed: feed, friends: friends, requests: requests, pending: pending,
                        recommendations: recommendations, replies: repliesToMe, activity: activity, clubs: clubs,
-                       routeRows: routeRows, reactions: reactions, replyCounts: replyCounts)
+                       routeRows: routeRows, reactions: reactions, replyCounts: replyCounts,
+                       groups: Groups.shared.mine, groupFeeds: Groups.shared.feeds.mapValues { Array($0.prefix(40)) })
     }
 
     static func key(_ user: String, _ comicKey: String) -> String { user + "|" + comicKey }
@@ -463,7 +464,7 @@ final class SocialStore {
 
     /// Sube tus puntos de cada ruta (solo si cambiaron). Si ganaste una medalla o terminaste una ruta, lo cuenta.
     func syncMyProgress() async {
-        guard community.social, let me = myID else { return }
+        guard community.social, !AccountProgress.shared.holdsSharing, let me = myID else { return }
         var sent = UserDefaults.standard.dictionary(forKey: Community.shared.scoped(Self.routeSentKey)) as? [String: String] ?? [:]
         guard community.sharesLists else {
             // No compartís tus listas: se borra tu avance de las rutas (una vez).

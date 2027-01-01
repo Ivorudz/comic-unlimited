@@ -59,7 +59,7 @@ object ProgressItems {
 
     fun session(s: ReadingSession): PMap = ProgressMerge.obj(
         "c" to s.comicID, "t" to s.title, "s" to s.start, "e" to s.end, "d" to s.seconds.toLong(),
-        "a" to s.fromPage.toLong(), "b" to s.toPage.toLong(), "n" to s.pages.toLong(), "f" to yes(s.finished),
+        "a" to s.fromPage.toLong(), "b" to maxOf(s.toPage, s.fromPage).toLong(), "n" to s.pages.toLong(), "f" to yes(s.finished),
         "v" to s.cvIssueID?.toLong(), "mv" to yes(s.marvel), "i" to s.cover)
 
     /** `local`: el archivo de este teléfono con esa ficha (cada teléfono les pone otro código). */
@@ -67,7 +67,9 @@ object ProgressItems {
         val cv = o.int("v")
         val marvel = o.yes("mv")
         return ReadingSession(id, if (marvel && cv != null) ReadingHistory.marvelID(cv) else cv?.let(local) ?: o.str("c") ?: "", o.str("t") ?: "", cv,
-                              o.long("s") ?: 0, o.long("e") ?: 0, o.int("d") ?: 0, o.int("a") ?: 0, o.int("b") ?: 0,
+                              o.long("s") ?: 0, o.long("e") ?: 0, o.int("d") ?: 0, o.int("a") ?: 0,
+                              // Sin páginas (lo leído en Marvel antes de la 0.65.4): acá se anota con la última antes de la primera.
+                              if (o.int("n") == 0) (o.int("a") ?: 0) - 1 else o.int("b") ?: 0,
                               o.yes("f"), marvel, o.str("i"))
     }
 

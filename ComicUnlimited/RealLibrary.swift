@@ -346,9 +346,15 @@ final class RealLibrary {
         } else {
             entries[entry.key] = entry
         }
-        if let data = try? JSONEncoder().encode(Array(entries.values)) {
-            UserDefaults.standard.set(data, forKey: Self.storageKey)
-        }
+        persist()
+        AccountProgress.shared.changed()
+    }
+
+    /// Lo que llegó de tu cuenta (otro teléfono): se guarda tal cual, sin fechas nuevas ni avisar a tus amigos.
+    func restore(_ put: [Entry], drop: Set<String>) {
+        drop.forEach { entries[$0] = nil }
+        put.forEach { entries[$0.key] = $0 }
+        persist()
     }
 
     /// Al abrir la ficha de un número que ya está en tus listas: completa guionistas y personajes

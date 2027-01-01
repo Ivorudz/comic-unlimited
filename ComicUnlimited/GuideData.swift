@@ -354,6 +354,56 @@ final class GuideProgress {
 
     private func save() {
         if let data = try? JSONEncoder().encode(saved) { try? data.write(to: Self.file, options: .atomic) }
+        AccountProgress.shared.changed()
+    }
+
+    /// Para guardar en tu cuenta (AccountProgress.swift): ítem → datos, con los mismos nombres que en Android.
+    func export() -> [String: PJ] {
+        var out: [String: PJ] = [:]
+        func ids(_ set: Set<Int>) -> PJ { .list(set.sorted().map { .int($0) }) }
+        if !saved.marked.isEmpty { out["marked"] = ids(saved.marked) }
+        if let unmarked = saved.unmarked, !unmarked.isEmpty { out["unmarked"] = ids(unmarked) }
+        let routes = Set(saved.starts.filter { $0.value > 0 }.keys).union((saved.startIssues ?? [:]).keys)
+            .union(saved.paths.keys).union(saved.formats.keys).union((saved.customs ?? [:]).keys)
+        for id in routes {
+            let start = (saved.starts[id] ?? 0) > 0 ? saved.starts[id] : nil
+            out["route:\(id)"] = .object([
+                "s": start.map { .int($0) }, "i": (saved.startIssues?[id]).map { .int($0) },
+                "r": start.map { _ in .int(saved.revisions?[id] ?? 0) }, "p": saved.paths[id].map { .str($0) },
+                "f": saved.formats[id].map { .str($0) }, "c": (saved.customs?[id]).map { .list($0.sorted().map { .str($0) }) }])
+        }
+        return out
+    }
+
+    /// Lo que llegó de tu cuenta (otro teléfono). nil = borrado allá.
+    func restore(_ items: [String: PJ?]) {
+        for (name, value) in items {
+            switch name {
+            case "marked": saved.marked = Set((value?.list ?? []).compactMap(\.int))
+            case "unmarked":
+                let ids = Set((value?.list ?? []).compactMap(\.int))
+                saved.unmarked = ids.isEmpty ? nil : ids
+            default:
+                guard name.hasPrefix("route:") else { continue }
+                let id = String(name.dropFirst(6)), issue = value?["i"]?.int
+                saved.starts[id] = value?["s"]?.int
+                saved.startIssues = saved.startIssues ?? [:]
+                saved.startIssues?[id] = issue
+                saved.revisions = saved.revisions ?? [:]
+                saved.revisions?[id] = value?["r"]?.int ?? RouteStories.revisions[id] ?? 0
+                saved.paths[id] = value?["p"]?.str
+                saved.formats[id] = value?["f"]?.str
+                let parts = (value?["c"]?.list ?? []).compactMap(\.str)
+                saved.customs = saved.customs ?? [:]
+                saved.customs?[id] = parts.isEmpty ? nil : parts
+                moveStarts()
+                // Si el otro teléfono tiene otra versión de la ruta, vale el número exacto donde empezás.
+                if let issue, let position = GuideRoutesStore.plainRoute(id)?.items.firstIndex(where: { $0.cvID == issue }), position > 0 {
+                    saved.starts[id] = position
+                }
+            }
+        }
+        save()
     }
 
     // MARK: Preferencias de cada ruta
@@ -417,6 +467,8 @@ final class GuideProgress {
         for entry in RealLibrary.shared.entries.values where entry.isIssue && entry.status == .read && entry.id > 0 {
             set.insert(entry.id)
         }
+        // Lo terminado en otro teléfono cuyo archivo todavía no está en este (AccountProgress.swift).
+        set.formUnion(AccountProgress.shared.finishedElsewhere)
         return set.subtracting(saved.unmarked ?? [])
     }
 

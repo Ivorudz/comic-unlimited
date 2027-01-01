@@ -38,7 +38,10 @@ struct CommunityProfile: Codable, Identifiable, Hashable {
 
 /// Un comentario o puntaje (tuyo o de un amigo) guardado en la base de datos.
 struct RemoteReview: Codable, Identifiable, Hashable {
-    struct Author: Codable, Hashable { let username: String?; let avatar: String? }
+    struct Author: Codable, Hashable {
+        let username: String?
+        let avatar: String?
+    }
     let userId: String
     let comicKey: String
     let cvId: Int?
@@ -52,7 +55,8 @@ struct RemoteReview: Codable, Identifiable, Hashable {
     /// Lista ("quiero", "leyendo", "leido"), si comparte sus listas.
     let status: String?
     let updatedAt: String?
-    let profiles: Author?
+    /// Los comentarios de una comunidad traen el autor aparte (`author`, CommunityGroups.swift).
+    var profiles: Author?
     /// Tiene spoilers (0.54): el comentario se ve tapado hasta que lo tocás.
     var spoiler: Bool? = nil
     /// Páginas marcadas (0.56): número de página y nota, nunca la imagen.
@@ -62,6 +66,19 @@ struct RemoteReview: Codable, Identifiable, Hashable {
     var username: String { profiles?.username ?? "alguien" }
 
     var date: Date? { Community.date(updatedAt) }
+}
+
+/// El servidor común de Cómic Unlimited (0.67): acá viven las cuentas de todos. Su dirección y su clave pública se
+/// ponen al compilar, desde los secretos de GitHub (nunca están en el código). Sin eso, la comunidad anda como antes.
+enum CommonServer {
+    static let name = "Cómic Unlimited"
+    private static func setting(_ key: String) -> String {
+        (Bundle.main.object(forInfoDictionaryKey: key) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+    /// En los ajustes va sin el "https://" (ahí "//" se toma como un comentario).
+    static let url = setting("CommunityHost").isEmpty ? "" : "https://" + setting("CommunityHost")
+    static let key = setting("CommunityKey")
+    static var isSet: Bool { !url.isEmpty && !key.isEmpty }
 }
 
 enum CommunityError: LocalizedError {
@@ -158,6 +175,8 @@ final class Community {
     /// La base de datos tiene lo de la 0.60 (estadísticas, medallas y favoritos para tus amigos).
     private(set) var hasV5 = false
     private(set) var checkedV5 = false
+    /// La base de datos tiene lo de la 0.67 (comunidades con invitación y tu progreso guardado en la cuenta).
+    private(set) var hasV6 = false
     /// Personas silenciadas en esta comunidad (solo en este iPhone): código → @usuario.
     private(set) var muted: [String: String] = [:]
 
@@ -169,7 +188,8 @@ final class Community {
     nonisolated static func scoped(_ base: String, _ id: String) -> String { id == legacyID ? base : base + "." + id }
     nonisolated static func sessionAccount(_ id: String) -> String { id == legacyID ? "session" : "session-" + id }
     var needsDatabaseUpdate: Bool {
-        isLoggedIn && me != nil && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4) || (checkedV5 && !hasV5))
+        isLoggedIn && me != nil && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4) || (checkedV5 && !hasV5)
+                                          || (checkedV4 && !hasV6))
     }
     /// Se puede usar lo nuevo de la 0.54.
     var social: Bool { isLoggedIn && me != nil && hasV3 }
@@ -190,6 +210,7 @@ final class Community {
         requests = saved.requests.filter { !isMuted($0.id) }
         pending = saved.pending
         SocialStore.shared.restore(saved, muted: Set(muted.keys))
+        Groups.shared.restore(saved.groups ?? [], feeds: saved.groupFeeds ?? [:])
     }
 
     /// Guarda lo que se está viendo para la próxima vez que abras la app.
@@ -201,13 +222,78 @@ final class Community {
     }
 
     var isConfigured: Bool { base != nil && !apiKey.isEmpty }
-    var isLoggedIn: Bool { session != nil }
+    var isLoggedIn: Bool { session != nil && !entering }
+    /// Creando la cuenta o entrando: el formulario sigue en pantalla hasta que esté todo (y puede mostrar si algo falla).
+    private var entering = false
 
     private var base: URL? {
         var text = projectURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasSuffix("/") { text.removeLast() }
         guard let url = URL(string: text), url.scheme == "https", url.host != nil else { return nil }
         return url
+    }
+
+    // MARK: La cuenta de Cómic Unlimited (0.67)
+    // Es la del servidor común; si esta versión no lo trae, la de la primera comunidad.
+
+    var homeSpace: Space? {
+        CommonServer.isSet ? spaces.first { Self.sameURL($0.url, CommonServer.url) }
+            : spaces.first { $0.id == Self.legacyID } ?? spaces.first
+    }
+    /// Lo que se está viendo es el servidor común.
+    var isHome: Bool { activeID == homeSpace?.id }
+    /// La sesión del servidor común cuando se está viendo otro (leerla del llavero cada vez es lento).
+    private var homeUserAway: String?
+    var homeUserID: String? { isHome ? session?.userID : homeUserAway }
+
+    /// Llama a una función de la base de datos del servidor común, aunque se esté viendo otra comunidad.
+    func homeRPC(_ name: String, _ body: Data) async throws -> Data {
+        var target: (base: URL, key: String, token: String)?
+        if isHome {
+            try await refreshIfNeeded()
+            if let base, let session { target = (base, apiKey, session.accessToken) }
+        } else if let space = homeSpace, let other = await otherSession(space) {
+            target = (other.base, space.key, other.session.accessToken)
+        }
+        guard let target, let url = URL(string: target.base.absoluteString + "/rest/v1/rpc/" + name) else { throw CommunityError.notLoggedIn }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue(target.key, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(target.token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return try await send(request)
+    }
+
+    /// El servidor común está siempre en la lista, sin que nadie tenga que pegar nada.
+    private func addCommonServer() {
+        guard CommonServer.isSet else { return }
+        if let known = spaces.firstIndex(where: { Self.sameURL($0.url, CommonServer.url) }) {
+            spaces[known].key = CommonServer.key
+        } else {
+            spaces.append(Space(id: spaces.contains { $0.id == Self.legacyID } ? "comun" : Self.legacyID,
+                                name: CommonServer.name, url: CommonServer.url, key: CommonServer.key))
+        }
+    }
+
+    /// El servidor todavía no tiene esa función (falta pegar el texto nuevo).
+    nonisolated static func isMissing(_ error: Error) -> Bool {
+        if case CommunityError.server(let why) = error { return why.hasPrefix("código 404") }
+        return false
+    }
+
+    /// Los avisos de la base de datos, en palabras comunes.
+    nonisolated static func explain(_ error: Error) -> String {
+        let text = error.localizedDescription
+        let known = ["cu_sin_perfil": "Primero elegí tu nombre de usuario.",
+                     "cu_muchas_comunidades": "Ya administrás 10 comunidades, que es el máximo.",
+                     "cu_codigo_invalido": "Ese código no existe o ya lo cambiaron. Pedí la invitación de nuevo.",
+                     "cu_no_podes_entrar": "No podés entrar a esta comunidad.",
+                     "cu_llena": "Esta comunidad ya tiene 200 personas, que es el máximo.",
+                     "cu_sin_permiso": "Solo lo puede hacer quien administra la comunidad.",
+                     "cu_mucho_progreso": "Tu cuenta llegó al máximo de lo que se puede guardar."]
+        if let found = known.first(where: { text.contains($0.key) }) { return found.value }
+        return isMissing(error) ? "El servidor todavía no tiene esta función." : text
     }
 
     private init() {
@@ -220,6 +306,7 @@ final class Community {
             spaces = [Space(id: Self.legacyID, name: "Mi comunidad", url: url, key: defaults.string(forKey: Self.anonKey) ?? "")]
             saveSpaces()
         }
+        addCommonServer()
         let active = defaults.string(forKey: Self.activeKey) ?? ""
         activeID = spaces.contains { $0.id == active } ? active : (spaces.first?.id ?? Self.legacyID)
         loadActive()
@@ -237,6 +324,11 @@ final class Community {
         hasV3 = defaults.bool(forKey: scoped("community.v3"))
         hasV4 = defaults.bool(forKey: scoped("community.v4"))
         hasV5 = defaults.bool(forKey: scoped("community.v5"))
+        hasV6 = defaults.bool(forKey: scoped("community.v6"))
+        homeUserAway = isHome ? nil : homeSpace.flatMap { space in
+            SecretBox.data(service: Self.secretService, account: Self.sessionAccount(space.id))
+                .flatMap { try? JSONDecoder().decode(Session.self, from: $0) }?.userID
+        }
         muted = defaults.dictionary(forKey: scoped(Self.mutedKey)) as? [String: String] ?? [:]
         checkedV2 = false
         checkedV3 = false
@@ -246,6 +338,7 @@ final class Community {
         requests = []
         pending = []
         SocialStore.shared.reset()
+        Groups.shared.reset()
         restoreCache()
     }
 
@@ -303,6 +396,8 @@ final class Community {
     /// Saca la comunidad elegida de este iPhone (cierra la sesión; no borra nada de la base de datos).
     func removeActiveSpace() {
         signOut()
+        // El servidor común no se saca: solo se cierra la sesión.
+        if isHome && CommonServer.isSet { return }
         spaces.removeAll { $0.id == activeID }
         activeID = spaces.first?.id ?? Self.legacyID
         saveSpaces()
@@ -364,6 +459,8 @@ final class Community {
         let name = username.lowercased().trimmingCharacters(in: .whitespaces)
         let response: AuthResponse = try await auth("signup", ["email": email, "password": password])
         guard let session = makeSession(response, email: email) else { throw CommunityError.confirmEmail }
+        entering = true
+        defer { entering = false }
         store(session)
         do {
             try await createProfile(username: name)
@@ -383,6 +480,8 @@ final class Community {
             throw CommunityError.badLogin
         }
         guard let session = makeSession(response, email: email) else { throw CommunityError.badLogin }
+        entering = true
+        defer { entering = false }
         store(session)
         await loadMe()
         Task { await syncAfterLogin() }
@@ -397,6 +496,7 @@ final class Community {
         cachedFeed = []
         CommunityCache.remove(space: activeID)
         SocialStore.shared.reset()
+        Groups.shared.reset()
         SecretBox.set(nil, service: Self.secretService, account: Self.sessionAccount(activeID))
         UserDefaults.standard.removeObject(forKey: scoped(Self.profileKey))
     }
@@ -440,10 +540,12 @@ final class Community {
         } catch {}
         // ¿Y lo de la 0.56?
         do {
-            try await rest("POST", "rpc/cu_schema", body: [String: String]())
+            let version: Int? = try await rest("POST", "rpc/cu_schema", body: [String: String]())
             setV4(true)
+            setV6((version ?? 4) >= 6)
         } catch CommunityError.server {
             setV4(false)
+            setV6(false)
         } catch {}
         // ¿Y lo de la 0.60?
         do {
@@ -464,6 +566,11 @@ final class Community {
     var sharesStats: Bool {
         get { UserDefaults.standard.object(forKey: scoped("community.shareStats")) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: scoped("community.shareStats")) }
+    }
+
+    private func setV6(_ value: Bool) {
+        hasV6 = value
+        UserDefaults.standard.set(value, forKey: scoped("community.v6"))
     }
 
     private func setV4(_ value: Bool) {
@@ -565,6 +672,7 @@ final class Community {
             UserDefaults.standard.removeObject(forKey: scoped(key))
         }
         muted = [:]
+        if isHome { AccountProgress.shared.accountDeleted() }
         signOut()
     }
 
@@ -629,7 +737,8 @@ final class Community {
         for space in spaces {
             let storeKey = Self.scoped(Self.uploadedKey, space.id)
             var done = Set(UserDefaults.standard.stringArray(forKey: storeKey) ?? [])
-            let toDelete = names.filter { done.contains($0) }
+            // En tu cuenta puede haber imágenes que subió otro teléfono: esas no están anotadas acá.
+            let toDelete = space.id == homeSpace?.id ? names : names.filter { done.contains($0) }
             guard !toDelete.isEmpty else { continue }
             var target: (base: URL, key: String, session: Session)?
             if space.id == activeID {
@@ -920,6 +1029,12 @@ final class Community {
     /// Al entrar: sube todos tus comentarios y puntajes, y carga tus amigos.
     func syncAfterLogin() async {
         guard session != nil, me != nil else { return }
+        // Primero tu progreso: en un teléfono nuevo trae lo tuyo antes de contarles a tus amigos cuánto leíste.
+        await AccountProgress.shared.sync()
+        if AccountProgress.shared.holdsSharing {
+            await loadFriends()
+            return
+        }
         let entries = Array(RealLibrary.shared.entries.values)
         if hasV4, let base {
             try? await refreshIfNeeded()

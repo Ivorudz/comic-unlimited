@@ -3,7 +3,7 @@ import Observation
 
 // Historial de lectura: cada vez que leés un cómic (de tu biblioteca o en Marvel Comics) se anota cuándo,
 // de qué página a qué página y cuánto tiempo. Se ve en Perfil → Historial de lectura.
-// Queda guardado solo en el iPhone.
+// Queda en el iPhone y, si la usás, en tu cuenta (solo para vos).
 
 struct ReadingSession: Codable, Identifiable, Hashable {
     var id = UUID()
@@ -95,8 +95,16 @@ final class ReadingHistory {
         save()
     }
 
+    /// Lo que llegó de tu cuenta (otro teléfono).
+    func restore(_ put: [ReadingSession], drop: Set<String>) {
+        let ids = Set(put.map(\.id)).union(drop.compactMap { UUID(uuidString: $0) })
+        sessions = Array((sessions.filter { !ids.contains($0.id) } + put).sorted { $0.start > $1.start }.prefix(Self.limit))
+        save()
+    }
+
     func clear() {
         sessions = []
+        AccountProgress.shared.cleared("hist")
         save()
     }
 
@@ -121,6 +129,7 @@ final class ReadingHistory {
     }
 
     private func save() {
+        AccountProgress.shared.changed()
         if let data = try? JSONEncoder().encode(sessions) {
             try? data.write(to: Self.file, options: .atomic)
         }

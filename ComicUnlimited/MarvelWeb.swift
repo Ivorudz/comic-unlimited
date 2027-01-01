@@ -41,8 +41,19 @@ final class MarvelLinks {
 
     func set(_ marvelID: Int?, forCV cvID: Int) {
         ids[cvID] = marvelID
+        save()
+        AccountProgress.shared.changed()
+    }
+
+    private func save() {
         let saved = Dictionary(uniqueKeysWithValues: ids.map { (String($0.key), $0.value) })
         if let data = try? JSONEncoder().encode(saved) { try? data.write(to: Self.file, options: .atomic) }
+    }
+
+    /// Lo que llegó de tu cuenta (otro teléfono).
+    func restore(_ all: [Int: Int]) {
+        ids = all
+        save()
     }
 
     nonisolated static func viewerURL(_ id: Int) -> URL { site.appendingPathComponent("viewer/\(id)") }
@@ -246,6 +257,13 @@ final class MarvelReading {
         save()
     }
 
+    /// Lo que llegó de tu cuenta (otro teléfono).
+    func restore(_ put: [Entry], drop: Set<Int>) {
+        drop.forEach { entries[$0] = nil }
+        put.forEach { entries[$0.id] = $0 }
+        save()
+    }
+
     /// "Quitar de Seguir leyendo" (vuelve si lo abrís de nuevo).
     func remove(_ cvID: Int) {
         entries[cvID] = nil
@@ -281,6 +299,7 @@ final class MarvelReading {
     }
 
     private func save() {
+        AccountProgress.shared.changed()
         if let data = try? JSONEncoder().encode(Array(entries.values)) {
             try? data.write(to: Self.file, options: .atomic)
         }

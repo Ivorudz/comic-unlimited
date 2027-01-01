@@ -715,7 +715,8 @@ private fun UsernameCard() {
                 working = true
                 try {
                     Community.createProfile(username)
-                    Community.syncAfterLogin()
+                    // (Este cartel desaparece apenas hay nombre: lo demás sigue por su cuenta.)
+                    AppFiles.scope.launch { Community.syncAfterLogin() }
                 } catch (e: Exception) {
                     error = e.message
                 }

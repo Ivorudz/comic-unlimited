@@ -119,11 +119,18 @@ struct RootView: View {
             if phase == .active {
                 Task { await SocialStore.shared.checkNews() }
                 Task { await AppUpdates.shared.check() }
+                AccountProgress.shared.start()
+            } else if phase == .background {
+                AccountProgress.shared.leave()
             }
         }
         .task { await SocialStore.shared.checkNews() }
         // Lo que ya habías leído en Marvel Comics pasa al historial (una sola vez).
-        .task { ReadingHistory.shared.addOldMarvelReads() }
+        .task {
+            ReadingHistory.shared.addOldMarvelReads()
+            // Tu progreso: se trae de tu cuenta y se guarda ahí (AccountProgress.swift).
+            AccountProgress.shared.start()
+        }
         // ¿Hay una versión nueva en GitHub? Siempre al abrir la app (estaba cerrada); al volver a ella,
         // como mucho una vez cada 6 horas (AppUpdates.swift).
         .task { await AppUpdates.shared.check(force: true) }
@@ -131,6 +138,13 @@ struct RootView: View {
         // Modo claro u oscuro elegido en Personalizar (Automático = el del iPhone).
         .preferredColorScheme(AppearanceSettings.shared.scheme.colorScheme)
         .modifier(LibraryActionsHost(actions: libraryActions))
+        // Entraste con otra cuenta en un iPhone que ya tenía el progreso de alguien (AccountProgress.swift).
+        .alert("¿Sumar lo de este iPhone a tu cuenta?", isPresented: Binding(get: { AccountProgress.shared.askOwner }, set: { _ in })) {
+            Button("Es mío, sumarlo") { AccountProgress.shared.answerOwner(join: true) }
+            Button("No", role: .cancel) { AccountProgress.shared.answerOwner(join: false) }
+        } message: {
+            Text("Lo leído, las listas y los puntajes que hay acá se guardaban en otra cuenta. Si es tuyo, sumalo. Si es de otra persona, no: entonces en este iPhone no se guarda ni se trae nada.")
+        }
         .onAppear {
             libraryActions.onRead = openLocal
             // Abrir una página de un comentario en tu copia (PageComments.swift).

@@ -282,6 +282,11 @@ enum ReadingGoal {
     static func key(_ year: Int) -> String { "profile.goal.\(year)" }
     static var currentKey: String { key(ReadingStats.thisYear) }
     static func goal(_ year: Int) -> Int { UserDefaults.standard.integer(forKey: key(year)) }
+    static func set(_ value: Int, year: Int) { UserDefaults.standard.set(max(value, 0), forKey: key(year)) }
+    /// Año → meta, las que pusiste.
+    static var saved: [Int: Int] {
+        Dictionary(uniqueKeysWithValues: (2020...max(ReadingStats.thisYear + 1, 2020)).compactMap { goal($0) > 0 ? ($0, goal($0)) : nil })
+    }
 }
 
 /// Puntos de las rutas (se calculan aparte porque hay que leer las rutas enteras).
@@ -453,8 +458,15 @@ final class ProfileFavorites {
         save()
     }
 
+    /// Lo que llegó de tu cuenta (otro teléfono).
+    func restore(_ list: [FavoriteItem]) {
+        items = Array(list.prefix(Self.limit))
+        save()
+    }
+
     private func save() {
         if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(data, forKey: Self.key) }
+        AccountProgress.shared.changed()
     }
 
     struct Candidate: Identifiable {
@@ -970,6 +982,7 @@ struct ProfileStatsScreen: View {
         .navigationTitle("Estadísticas")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editingGoal) { GoalEditor(goal: $goal) }
+        .onChange(of: goal) { AccountProgress.shared.changed() }
         .task { await RealLibrary.shared.completeMissing() }
     }
 
@@ -1193,7 +1206,14 @@ final class FeaturedMedal {
     func set(_ newID: String?) {
         id = newID
         UserDefaults.standard.set(newID, forKey: Self.key)
+        AccountProgress.shared.changed()
         Task { await SharedStatsStore.sync() }
+    }
+
+    /// Lo que llegó de tu cuenta (otro teléfono).
+    func restore(_ newID: String?) {
+        id = newID
+        UserDefaults.standard.set(newID, forKey: Self.key)
     }
 
     /// La medalla elegida, solo si la seguís teniendo.

@@ -184,7 +184,9 @@ object Community {
         private set
 
     val isConfigured get() = base != null && apiKey.isNotEmpty()
-    val isLoggedIn get() = session != null
+    val isLoggedIn get() = session != null && !entering
+    /** Creando la cuenta o entrando: el formulario sigue en pantalla hasta que esté todo (si se saca antes, se corta a la mitad). */
+    private var entering by mutableStateOf(false)
     /** Entraste pero todavía no elegiste nombre de usuario. */
     val needsUsername get() = isLoggedIn && me == null
     val email get() = session?.email ?: ""
@@ -425,13 +427,16 @@ object Community {
         val r = auth("signup", JSONObject().put("email", email).put("password", password))
         val s = makeSession(r, email)
             ?: throw CommunityException("La cuenta se creó, pero Supabase pide confirmar el mail. En Supabase: Authentication → Sign In / Providers → Email → apagá \"Confirm email\" y volvé a entrar.")
-        store(s)
+        entering = true
         try {
+            store(s)
             createProfile(name)
             loadMe()
         } catch (e: Exception) {
             signOut()
             throw e
+        } finally {
+            entering = false
         }
         AppFiles.scope.launch { syncAfterLogin() }
     }
@@ -443,8 +448,13 @@ object Community {
             if (e.server) throw CommunityException("El mail o la contraseña no son correctos.") else throw e
         }
         val s = makeSession(r, email) ?: throw CommunityException("El mail o la contraseña no son correctos.")
-        store(s)
-        loadMe()
+        entering = true
+        try {
+            store(s)
+            loadMe()
+        } finally {
+            entering = false
+        }
         AppFiles.scope.launch { syncAfterLogin() }
     }
 

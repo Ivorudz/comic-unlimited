@@ -24,7 +24,10 @@ struct WelcomeView: View {
     /// Al terminar: true = ir a la Biblioteca para importar.
     let onFinish: (_ goToLibrary: Bool) -> Void
 
-    private enum Step: Int, CaseIterable { case hello, comicVine, metron, marvel, done }
+    private enum Step: Hashable { case hello, account, comicVine, metron, marvel, done }
+    /// El paso de la cuenta aparece solo si esta versión trae el servidor común.
+    private static let steps: [Step] = [.hello] + (CommonServer.isSet ? [.account] : []) + [.comicVine, .metron, .marvel, .done]
+    private var position: Int { Self.steps.firstIndex(of: step) ?? 0 }
 
     @State private var step: Step = .hello
     @State private var forward = true
@@ -88,7 +91,7 @@ struct WelcomeView: View {
             .accessibilityLabel("Volver")
             Spacer()
             HStack(spacing: 7) {
-                ForEach(Step.allCases, id: \.self) { s in
+                ForEach(Self.steps, id: \.self) { s in
                     Capsule()
                         .fill(s == step ? Theme.magenta : Theme.ink2.opacity(0.3))
                         .frame(width: s == step ? 20 : 7, height: 7)
@@ -96,7 +99,7 @@ struct WelcomeView: View {
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: step)
             .accessibilityElement()
-            .accessibilityLabel("Paso \(step.rawValue + 1) de \(Step.allCases.count)")
+            .accessibilityLabel("Paso \(position + 1) de \(Self.steps.count)")
             Spacer()
             Color.clear.frame(width: 44, height: 44)
         }
@@ -110,6 +113,7 @@ struct WelcomeView: View {
     private var page: some View {
         switch step {
         case .hello: hello
+        case .account: accountPage
         case .comicVine: comicVinePage
         case .metron: metronPage
         case .marvel: marvelPage
@@ -139,6 +143,21 @@ struct WelcomeView: View {
             Text("Antes de empezar, vamos a conectar un par de cuentas gratis. Son 2 minutos y todo se puede saltear.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.ink2)
+        }
+    }
+
+    private var accountPage: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            header("person.crop.circle.fill", "Tu cuenta",
+                   "Guarda lo que leíste, tus listas y puntajes para cuando cambies de teléfono, y te deja entrar a comunidades con tus amigos. Es gratis y opcional.")
+            if Community.shared.isLoggedIn {
+                savedLabel("Entraste como @\(Community.shared.me?.username ?? Community.shared.session?.email ?? "")")
+                if AccountProgress.shared.status == .working {
+                    Label { Text("Trayendo tu progreso…") } icon: { ProgressView() }.foregroundStyle(Theme.ink2)
+                }
+            } else {
+                CommunityLoginCard(welcome: true) { go(1) }
+            }
         }
     }
 
@@ -238,6 +257,7 @@ struct WelcomeView: View {
             header("checkmark.seal.fill", "¡Listo!",
                    "Para empezar, importá tus cómics a la Biblioteca: desde Archivos, iCloud Drive o cualquier carpeta del iPhone.")
             VStack(alignment: .leading, spacing: 10) {
+                if CommonServer.isSet { status("Tu cuenta", ok: Community.shared.isLoggedIn) }
                 status("Comic Vine", ok: hasComicVine)
                 status("Metron", ok: hasMetron)
                 status("Marvel Comics", ok: MarvelFeature.isOn)
@@ -255,16 +275,19 @@ struct WelcomeView: View {
 
     private var buttons: some View {
         VStack(spacing: 4) {
-            Button(action: primaryAction) {
-                Text(primaryTitle)
-                    .font(.body.weight(.heavy))
-                    .frame(maxWidth: .infinity, minHeight: 24)
-                    .padding(14)
-                    .detailButtonBackground(.accent)
+            // En el paso de la cuenta, el botón principal es el del formulario.
+            if let primaryTitle {
+                Button(action: primaryAction) {
+                    Text(primaryTitle)
+                        .font(.body.weight(.heavy))
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .padding(14)
+                        .detailButtonBackground(.accent)
+                }
+                .buttonStyle(.plain)
+                .disabled(primaryDisabled)
+                .opacity(primaryDisabled ? 0.5 : 1)
             }
-            .buttonStyle(.plain)
-            .disabled(primaryDisabled)
-            .opacity(primaryDisabled ? 0.5 : 1)
 
             if let secondary = secondaryTitle {
                 Button(secondary, action: secondaryAction)
@@ -281,9 +304,10 @@ struct WelcomeView: View {
         .background(.ultraThinMaterial)
     }
 
-    private var primaryTitle: String {
+    private var primaryTitle: String? {
         switch step {
         case .hello: "Empezar"
+        case .account: Community.shared.isLoggedIn ? "Seguir" : nil
         case .comicVine: hasComicVine ? "Seguir" : comicVineKey.isBlank ? "Conseguir mi clave" : "Guardar y seguir"
         case .metron: hasMetron ? "Seguir" : metronUser.isBlank && metronPassword.isEmpty ? "Conectar mi cuenta" : "Guardar y seguir"
         case .marvel: "Seguir"
@@ -302,6 +326,7 @@ struct WelcomeView: View {
     private var secondaryTitle: String? {
         switch step {
         case .hello, .marvel: nil
+        case .account: Community.shared.isLoggedIn ? nil : "Ahora no"
         case .comicVine: hasComicVine ? nil : "Ahora no"
         case .metron: hasMetron ? nil : "Saltar"
         case .done: "Ir al Inicio"
@@ -344,7 +369,8 @@ struct WelcomeView: View {
     }
 
     private func go(_ delta: Int) {
-        guard let next = Step(rawValue: step.rawValue + delta) else { return }
+        guard Self.steps.indices.contains(position + delta) else { return }
+        let next = Self.steps[position + delta]
         focused = false
         forward = delta > 0
         withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) { step = next }

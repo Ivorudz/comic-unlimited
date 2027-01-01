@@ -17,6 +17,28 @@ class ProgressItemsTest {
 
     private val comic = LocalComic(id = "local-1", title = "Ñandú 01 (2020)", fileName = "a.cbz", pageCount = 24, added = 5)
 
+    /** Lo que guardó un iPhone (AccountProgress.swift) se lee y se vuelve a escribir igual: los dos usan el mismo formato. */
+    @Test fun loDelIPhone() {
+        val all = JSONObject(javaClass.getResource("/progreso-iphone.json")!!.readText())
+        var seen = 0
+        for (key in all.keys()) {
+            val item = key.substringAfter('/')
+            val there = ProgressMerge.plain(all.get(key))
+            @Suppress("UNCHECKED_CAST") val o = (there as? Map<String, Any?>).orEmpty()
+            val here: Any? = when (key.substringBefore('/')) {
+                "lib" -> ProgressItems.entry(ProgressItems.entry(item, o)!!)
+                "hist" -> ProgressItems.session(ProgressItems.session(item, o) { null })
+                "read" -> ProgressItems.reading(ProgressItems.apply(o, comic.copy(title = "Café #1", pageCount = 22, cvIssueID = 77)))
+                "marvel" -> ProgressItems.marvel(ProgressItems.marvel(item.toInt(), o))
+                "lists" -> ProgressItems.list(ProgressItems.list(item.toInt(), o))
+                else -> continue
+            }
+            assertEquals(key, ProgressMerge.signature(there), ProgressMerge.signature(here))
+            seen++
+        }
+        assertEquals(7, seen)
+    }
+
     @Test fun entrada() {
         val full = RealEntry(12, EntryKind.ISSUE, "Serie #1", "https://x/y.jpg", NamedRef(3, "Serie"), listOf(NamedRef(4, "Ana")), listOf(NamedRef(5, "Él")),
                              ReadStatus.READ, 4, 2, 1000, "Muy \"bueno\"\n✓", 900, 77, true,

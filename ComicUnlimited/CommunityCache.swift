@@ -19,6 +19,9 @@ struct CommunityCache: Codable {
     var routeRows: [RouteProgressRow]
     var reactions: [String: [ReactionItem]]
     var replyCounts: [String: Int]
+    /// Tus comunidades y lo último de cada una (0.67).
+    var groups: [CommunityGroup]?
+    var groupFeeds: [String: [RemoteReview]]?
 
     private static func file(_ space: String) -> URL {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

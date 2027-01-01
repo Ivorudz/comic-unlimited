@@ -262,6 +262,8 @@ final class LocalLibrary {
                 items.insert(comic, at: 0)
                 saveIndex()
                 if let found { link(comic.id, series: found.series, issue: found.issue) }
+                // Si ya lo habías leído (en otro teléfono, o antes de borrarlo), sigue donde quedaste.
+                AccountProgress.shared.claim(comic.id)
                 if depth == 0 { importNotices.append("Se agregó \(name).") }
             case .failure(let error as ArchiveError) where [.noPages, .tooBig].contains(error) && ext != "pdf" && depth < 2:
                 // Sin páginas: puede ser un paquete con cómics enteros adentro.
@@ -301,6 +303,14 @@ final class LocalLibrary {
     private func update(_ id: String, _ change: (inout LocalComic) -> Void) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         change(&items[index])
+        saveIndex()
+        AccountProgress.shared.changed(slow: true)
+    }
+
+    /// Por dónde ibas, traído de tu cuenta (AccountProgress.swift): sin avisos ni fechas nuevas.
+    func restoreReading(_ changes: [String: PJ]) {
+        guard !changes.isEmpty else { return }
+        for i in items.indices { if let data = changes[items[i].id] { items[i] = ProgressItems.apply(data, to: items[i]) } }
         saveIndex()
     }
 
@@ -435,6 +445,7 @@ final class LocalLibrary {
             let name = issue.name?.trimmingCharacters(in: .whitespaces) ?? ""
             c.cvIssueName = name.isEmpty ? nil : name
         }
+        AccountProgress.shared.claim(id)
         // Completa editorial y arcos sin hacer esperar.
         Task { await completeSeriesInfo() }
     }
@@ -571,6 +582,7 @@ final class LocalLibrary {
     }
 
     func delete(_ comic: LocalComic) {
+        AccountProgress.shared.keep(item(comic.id) ?? comic)
         try? FileManager.default.removeItem(at: fileURL(comic))
         try? FileManager.default.removeItem(at: coverURL(comic))
         items.removeAll { $0.id == comic.id }

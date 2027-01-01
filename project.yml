@@ -9,7 +9,10 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.66"
+    MARKETING_VERSION: "0.67"
+    # El servidor común de la comunidad: los pone build-ipa.yml desde los secretos de GitHub (nunca van acá).
+    COMMUNITY_HOST: ""
+    COMMUNITY_KEY: ""
     CURRENT_PROJECT_VERSION: "1"
 targets:
   ComicUnlimited:
@@ -24,6 +27,8 @@ targets:
         CFBundleDevelopmentRegion: es
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CommunityHost: "$(COMMUNITY_HOST)"
+        CommunityKey: "$(COMMUNITY_KEY)"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIApplicationSceneManifest:

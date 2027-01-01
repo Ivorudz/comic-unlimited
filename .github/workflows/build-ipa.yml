@@ -38,7 +38,13 @@ jobs:
         run: xcodebuild -version
 
       - name: Compilar para iPhone (sin firma)
+        # El servidor común de la comunidad (dirección y clave pública). Sin los secretos, la app compila igual.
+        env:
+          COMMUNITY_URL: ${{ secrets.COMMUNITY_URL }}
+          COMMUNITY_KEY: ${{ secrets.COMMUNITY_KEY }}
         run: |
+          SERVIDOR=$(printf '%s' "$COMMUNITY_URL" | tr -d '[:space:]' | sed -E 's#^https?://##; s#/.*$##')
+          CLAVE=$(printf '%s' "$COMMUNITY_KEY" | tr -d '[:space:]')
           xcodebuild \
             -project ComicUnlimited.xcodeproj \
             -scheme ComicUnlimited \
@@ -50,6 +56,8 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            "COMMUNITY_HOST=$SERVIDOR" \
+            "COMMUNITY_KEY=$CLAVE" \
             build
 
       - name: Armar el archivo .ipa

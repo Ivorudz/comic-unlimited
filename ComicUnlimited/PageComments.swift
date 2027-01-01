@@ -72,7 +72,11 @@ enum SharedPages {
     static func image(_ source: String) async -> UIImage? {
         if source.contains("/") { return await Community.shared.pageImage(source) }
         if let cached = cache.object(forKey: source as NSString) { return cached }
-        guard let data = data(source), let image = UIImage(data: data) else { return nil }
+        guard let data = data(source), let image = UIImage(data: data) else {
+            // Un comentario tuyo de otro teléfono: la imagen está en tu carpeta de la comunidad.
+            guard let me = Community.shared.session?.userID else { return nil }
+            return await Community.shared.pageImage("\(me)/\(source)")
+        }
         cache.setObject(image, forKey: source as NSString)
         return image
     }

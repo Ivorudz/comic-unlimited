@@ -141,7 +141,15 @@ final class CustomListStore {
         save()
     }
 
+    /// Lo que llegó de tu cuenta (otro teléfono). La más nueva, arriba.
+    func restore(_ put: [CustomList], drop: Set<Int>) {
+        let ids = drop.union(put.map(\.id))
+        lists = (lists.filter { !ids.contains($0.id) } + put).sorted { $0.created > $1.created }
+        save()
+    }
+
     private func save() {
+        AccountProgress.shared.changed()
         if let data = try? JSONEncoder().encode(lists) {
             try? data.write(to: Self.file, options: .atomic)
         }
@@ -175,7 +183,10 @@ final class CustomListStore {
 extension LocalLibrary {
     /// El cómic tuyo que corresponde a ese elemento de la lista (suelto, o adentro de un TPB).
     func owned(_ item: ListItem) -> LocalComic? {
-        if let local = item.localID { return self.item(local) }
+        // (En otro teléfono el mismo archivo tiene otro código: se busca por el nombre.)
+        if let local = item.localID {
+            return self.item(local) ?? items.first { $0.displayTitle.caseInsensitiveCompare(item.title) == .orderedSame }
+        }
         guard let cv = item.cvID else { return nil }
         return items.first { $0.cvIssueID == cv } ?? collectedIssues[cv]
     }

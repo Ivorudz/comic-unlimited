@@ -22,9 +22,9 @@ struct SettingsScreen: View {
                     SettingsLabel(title: "Cuentas", detail: "Comic Vine, Metron y Marvel Comics",
                                   icon: "person.crop.circle.fill", color: .blue)
                 }
-                if community.isLoggedIn {
+                if community.isLoggedIn || CommonServer.isSet {
                     NavigationLink(value: CommunityRoute.settings) {
-                        SettingsLabel(title: "Comunidad", detail: "Tu cuenta, contraseña, comunidades y silenciados",
+                        SettingsLabel(title: "Tu cuenta", detail: community.isLoggedIn ? "Progreso guardado, contraseña y silenciados" : "Guarda tu progreso y te deja entrar a comunidades",
                                       icon: "person.2.fill", color: .green)
                     }
                 }
@@ -124,7 +124,7 @@ struct SettingsScreen: View {
             } header: {
                 Text("Ayuda")
             } footer: {
-                Text("Tus listas, puntajes, estadísticas y cuentas quedan guardados solo en este iPhone. Datos y portadas: Comic Vine y Metron. Las portadas pertenecen a sus editoriales.")
+                Text((AccountProgress.shared.isOn ? "Tus listas, puntajes y lo que leíste se guardan en tu cuenta; los archivos de los cómics y las claves, solo en este iPhone." : "Tus listas, puntajes, estadísticas y cuentas quedan guardados solo en este iPhone.") + " Datos y portadas: Comic Vine y Metron. Las portadas pertenecen a sus editoriales.")
             }
         }
         .tint(Theme.magenta)

@@ -55,6 +55,10 @@ struct AppDestinations: ViewModifier {
                 case .guideSeries(let query, let year, let title): GuideSeriesView(query: query, year: year, title: title)
                 case .guideBlock(let route, let start, let path): GuideBlockView(routeID: route, blockID: start, pathRaw: path)
                 case .club(let id): ClubView(clubID: id)
+                case .group(let id): GroupView(groupID: id)
+                case .groupSettings(let id): GroupSettingsView(groupID: id)
+                case .newGroup: NewGroupView()
+                case .joinGroup: JoinGroupView()
                 }
                 }
                 .tabBarSpace()

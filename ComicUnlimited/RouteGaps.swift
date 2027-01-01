@@ -51,8 +51,28 @@ final class RouteAdditions {
         changed()
     }
 
+    /// Para guardar en tu cuenta (AccountProgress.swift).
+    func export() -> [String: PJ] {
+        Dictionary(uniqueKeysWithValues: saved.map { route, list in
+            ("add:\(route)", PJ.list(list.map { .list([.int($0.cvID), .str($0.series), .int($0.volume), .str($0.number), .int($0.before)]) }))
+        })
+    }
+
+    /// Lo que llegó de tu cuenta (otro teléfono). nil = borrado allá.
+    func restore(_ items: [String: PJ?]) {
+        for (name, value) in items {
+            let rows = (value?.list ?? []).compactMap { r in
+                r[0]?.int.map { AddedIssue(cvID: $0, series: r[1]?.str ?? "", volume: r[2]?.int ?? 0, number: r[3]?.str ?? "", before: r[4]?.int ?? 0) }
+            }
+            saved[String(name.dropFirst(4))] = rows.isEmpty ? nil : rows
+        }
+        changed()
+    }
+
     private func changed() {
         version += 1
+        // (Esta clase no está atada a la pantalla, pero sumar y sacar números pasa siempre ahí.)
+        MainActor.assumeIsolated { AccountProgress.shared.changed() }
         if let data = try? JSONEncoder().encode(saved) { try? data.write(to: Self.file, options: .atomic) }
     }
 

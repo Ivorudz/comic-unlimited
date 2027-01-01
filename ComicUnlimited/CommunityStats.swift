@@ -65,7 +65,7 @@ enum SharedStatsStore {
     /// Sube tus números si cambiaron (o los borra si dejaste de compartirlos).
     static func sync(force: Bool = false) async {
         let community = Community.shared
-        guard community.isLoggedIn, community.hasV5, let me = community.session?.userID else { return }
+        guard community.isLoggedIn, community.hasV5, !AccountProgress.shared.holdsSharing, let me = community.session?.userID else { return }
         let key = community.scoped(sentKey)
         let defaults = UserDefaults.standard
         guard community.sharesStats else {

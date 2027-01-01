@@ -172,12 +172,15 @@ struct FriendProfileView: View {
                         .padding(.top, 10)
                 }
 
-                HStack(spacing: 10) {
+                // De alguien de una comunidad que no es tu amigo no se ven sus listas ni sus números.
+                if let profile, !isMine, !isFriend { friendButton(profile) }
+
+                if isMine || isFriend { HStack(spacing: 10) {
                     stat("\(profile?.readCount ?? list("leido").count)", "leídos")
                     stat("\(opinions.filter { $0.comment != nil }.count)", "comentarios")
                     stat("\(opinions.filter { $0.rating != nil || $0.thumbs != nil }.count)", "puntuados")
                 }
-                .padding(.top, 14)
+                .padding(.top, 14) }
 
                 if let shared {
                     FriendStatsSection(stats: shared)
@@ -248,6 +251,31 @@ struct FriendProfileView: View {
         }
         .refreshable { await load() }
         .task { if profile == nil { await load() } }
+    }
+
+    private var isMine: Bool { userID == community.session?.userID }
+    private var isFriend: Bool { community.friends.contains { $0.id == userID } }
+
+    private func friendButton(_ person: CommunityProfile) -> some View {
+        let asked = community.pending.contains { $0.id == userID }
+        return Button {
+            Task {
+                do {
+                    try await community.follow(person)
+                    await load()
+                } catch { errorText = Community.explain(error) }
+            }
+        } label: {
+            Text(asked ? "Pedido enviado" : community.requests.contains { $0.id == userID } ? "Aceptar como amigo" : "Agregar como amigo")
+                .font(.body.weight(.heavy))
+                .frame(maxWidth: .infinity)
+                .padding(13)
+                .detailButtonBackground(.accent)
+        }
+        .buttonStyle(.plain)
+        .disabled(asked)
+        .opacity(asked ? 0.6 : 1)
+        .padding(.top, 14)
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
@@ -343,7 +371,7 @@ struct EditProfileView: View {
             } header: {
                 Text("Tu foto")
             } footer: {
-                Text("Una foto de tu galería o de la cámara, un héroe de Comic Vine, un emoji o tu inicial. La ven tus amigos de la comunidad.")
+                Text("Una foto de tu galería o de la cámara, un héroe de Comic Vine, un emoji o tu inicial. La ven tus amigos y tus comunidades.")
             }
 
             Section("Nombre y bio") {
@@ -355,13 +383,13 @@ struct EditProfileView: View {
             Section {
                 Toggle("Compartir mis listas con mis amigos", isOn: $shareLists)
             } footer: {
-                Text("Tus amigos ven qué estás leyendo, qué querés leer y qué leíste, qué empezás y terminás, y tus puntos en las rutas. Tus comentarios y puntajes los ven siempre.")
+                Text("Tus amigos ven qué estás leyendo, qué querés leer y qué leíste, qué empezás y terminás, y tus puntos en las rutas. Tus comentarios y puntajes los ven siempre (y también tus comunidades, si elegís mostrarlos ahí).")
             }
 
             Section {
                 Toggle("Compartir mis estadísticas, medallas y favoritos", isOn: $shareStats)
             } footer: {
-                Text("Tus amigos ven en tu perfil cuántos cómics leíste este año, páginas, horas, tu mejor racha, tu meta, las series que más leés, tus medallas y tus favoritos. Tu historial (qué leíste, cuándo y cuánto tiempo) queda siempre solo en este iPhone.")
+                Text("Tus amigos ven en tu perfil cuántos cómics leíste este año, páginas, horas, tu mejor racha, tu meta, las series que más leés, tus medallas y tus favoritos. Tu historial (qué leíste, cuándo y cuánto tiempo) no lo ve nadie más.")
             }
 
             Section {
@@ -437,6 +465,7 @@ struct EditProfileView: View {
 // MARK: - Tarjeta en la pestaña Perfil
 
 struct ProfileCommunityCard: View {
+    @Environment(\.selectTab) private var selectTab
     private var community: Community { Community.shared }
 
     var body: some View {
@@ -467,10 +496,23 @@ struct ProfileCommunityCard: View {
                 await community.loadFriends()
             }
         } else {
-            Text("Entrá a la pestaña Comunidad para tener tu perfil y ver lo que comentan tus amigos.")
-                .font(.caption)
-                .foregroundStyle(Theme.ink2)
-                .padding(.top, 8)
+            Button { selectTab(.community) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle.badge.plus")
+                        .font(.title2)
+                        .foregroundStyle(Theme.magenta)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Creá tu cuenta o entrá").font(.headline).foregroundStyle(Theme.ink)
+                        Text("Guarda tu progreso y te deja entrar a comunidades").font(.subheadline).foregroundStyle(Theme.ink2)
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .modernCard(cornerRadius: 14)
+            }
+            .buttonStyle(CardPressStyle())
+            .padding(.top, 12)
         }
     }
 }

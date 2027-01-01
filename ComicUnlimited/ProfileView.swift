@@ -71,7 +71,7 @@ struct ProfileView: View {
                         ProfileListRow(status: status)
                     }
 
-                    Text("Tus listas, puntajes y estadísticas quedan guardados solo en este iPhone. Datos y portadas: Comic Vine. Las portadas pertenecen a sus editoriales.")
+                    Text((AccountProgress.shared.isOn ? "Tus listas, puntajes y estadísticas se guardan en tu cuenta." : "Tus listas, puntajes y estadísticas quedan guardados solo en este iPhone.") + " Datos y portadas: Comic Vine. Las portadas pertenecen a sus editoriales.")
                         .font(.footnote)
                         .foregroundStyle(Theme.ink2)
                         .padding(.top, 28)

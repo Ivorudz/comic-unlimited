@@ -364,7 +364,8 @@ struct CommunityView: View {
                     .buttonStyle(CardPressStyle())
                     .padding(.top, 14)
 
-                    if community.isConfigured && !community.addingSpace {
+                    // Con el servidor común no hay nada para elegir, salvo que también uses uno propio.
+                    if community.isConfigured && !community.addingSpace && (!CommonServer.isSet || community.spaces.count > 1) {
                         CommunitySwitcher()
                     }
 
@@ -376,16 +377,18 @@ struct CommunityView: View {
                         UsernameCard()
                     } else {
                         accountHeader
-                        if community.needsDatabaseUpdate { DatabaseUpdateBanner() }
+                        // El servidor común lo actualiza quien administra la app (el texto está en Tu cuenta → Avanzado).
+                        if community.needsDatabaseUpdate && !(CommonServer.isSet && community.isHome) { DatabaseUpdateBanner() }
+                        if Groups.shared.available { GroupsSection() }
                         SocialTopSections()
-                        SectionTitle("Comentarios")
+                        SectionTitle(Groups.shared.available ? "De tus amigos" : "Comentarios")
                         if loadingFeed && feed.isEmpty {
                             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
                         } else if let feedError {
                             Text(feedError).font(.subheadline).foregroundStyle(Theme.ink2)
                         } else if feed.isEmpty {
                             Text(community.friends.isEmpty
-                                 ? "Todavía no tenés amigos en la comunidad. Tocá \"Amigos\" para agregar a alguien por su nombre de usuario (y que esa persona te agregue a vos)."
+                                 ? "Todavía no tenés amigos acá. Tocá \"Amigos\" para agregar a alguien por su nombre de usuario (y que esa persona te agregue a vos)."
                                  : "Todavía no hay comentarios. Al terminar un cómic, en el lector aparece \"¿Qué te pareció?\".")
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.ink2)
@@ -505,6 +508,8 @@ enum CommunityRoute: Hashable {
     case guideBlock(String, Int, String)
     /// Un club de lectura (por su código en la comunidad).
     case club(String)
+    /// Una comunidad (por su código interno), sus miembros y ajustes, crear una y entrar a una (CommunityGroups.swift).
+    case group(String), groupSettings(String), newGroup, joinGroup
 }
 
 // MARK: - Tus comunidades
@@ -530,7 +535,7 @@ private struct CommunitySwitcher: View {
             Button {
                 community.addingSpace = true
             } label: {
-                Label("Sumar otra comunidad", systemImage: "plus")
+                Label("Usar otro servidor", systemImage: "plus")
             }
         } label: {
             HStack(spacing: 6) {
@@ -580,14 +585,14 @@ private struct CommunitySetupCard: View {
         VStack(alignment: .leading, spacing: 12) {
             if community.addingSpace && community.isConfigured {
                 HStack {
-                    Text("Sumar otra comunidad").font(.headline).foregroundStyle(Theme.ink)
+                    Text("Usar otro servidor").font(.headline).foregroundStyle(Theme.ink)
                     Spacer()
                     Button("Cancelar") { community.addingSpace = false }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.magenta)
                         .frame(minHeight: 44)
                 }
-                Text("Podés estar en varias comunidades. Se ve una por vez y cambiás arriba, tocando su nombre. Tus comentarios y puntajes se suben a todas.")
+                Text("Un servidor es una base de datos de Supabase que arma alguien (no hace falta para usar comunidades). Se ve uno por vez y cambiás arriba, tocando su nombre. Tus comentarios y puntajes se suben a todos.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.ink2)
             } else {
@@ -689,7 +694,12 @@ private struct CommunitySetupCard: View {
 
 // MARK: - Entrar / crear cuenta
 
-private struct CommunityLoginCard: View {
+struct CommunityLoginCard: View {
+    /// En la bienvenida: sin las opciones de más, y avisa al terminar.
+    var welcome = false
+    var onDone: () -> Void = {}
+    /// La cuenta de Cómic Unlimited (servidor común), no la de un servidor propio.
+    private var common: Bool { CommonServer.isSet && Community.shared.isHome }
     @State private var creating = true
     @State private var email = ""
     @State private var password = ""
@@ -705,6 +715,11 @@ private struct CommunityLoginCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if common && !welcome {
+                Text("Una sola cuenta para todo: guarda tu progreso para cuando cambies de teléfono y te deja entrar a comunidades. Es gratis y opcional.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink2)
+            }
             Picker("", selection: $creating) {
                 Text("Crear cuenta").tag(true)
                 Text("Ya tengo cuenta").tag(false)
@@ -747,16 +762,19 @@ private struct CommunityLoginCard: View {
                     .foregroundStyle(Theme.magenta)
                     .frame(minHeight: 44)
             }
-            Text("Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).")
+            Text(common ? "Es la contraseña de Cómic Unlimited, no la de Metron ni la de Comic Vine."
+                 : "Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).")
                 .font(.caption).foregroundStyle(Theme.ink2)
-            Button("Cambiar el código de invitación") {
-                // Saca esta comunidad (todavía sin cuenta) y vuelve a la pantalla del código.
-                Community.shared.removeActiveSpace()
-                Community.shared.addingSpace = Community.shared.isConfigured
-            }
+            if !welcome {
+                Button(common ? "Usar otro servidor (avanzado)" : "Cambiar el código de invitación") {
+                    // Un servidor propio todavía sin cuenta se saca, y vuelve la pantalla del código.
+                    if !common { Community.shared.removeActiveSpace() }
+                    Community.shared.addingSpace = common || Community.shared.isConfigured
+                }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.magenta)
                 .frame(minHeight: 44)
+            }
         }
         .padding(.top, 12)
         .sheet(isPresented: $forgot) { ForgotPasswordSheet(email: email) }
@@ -771,6 +789,7 @@ private struct CommunityLoginCard: View {
             } else {
                 try await Community.shared.signIn(email: email, password: password)
             }
+            onDone()
         } catch {
             errorText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -970,12 +989,19 @@ struct FriendsView: View {
     }
 }
 
-private enum AccountSheet: String, Identifiable {
+enum AccountSheet: String, Identifiable {
     case qr, password, username, delete
     var id: String { rawValue }
 }
 
+/// Tu cuenta: la de Cómic Unlimited (CommunityAccount.swift) o, si estás viendo un servidor propio, sus ajustes.
 struct CommunitySettingsView: View {
+    var body: some View {
+        if CommonServer.isSet && Community.shared.isHome { AccountView() } else { OwnServerSettings() }
+    }
+}
+
+private struct OwnServerSettings: View {
     private var community: Community { Community.shared }
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
@@ -1027,6 +1053,7 @@ struct CommunitySettingsView: View {
                 }
                 Button("Salir de tu cuenta", role: .destructive) { community.signOut() }
             }
+            if community.isHome && community.hasV6 { ProgressSection() }
             Section {
                 ForEach(community.spaces) { space in
                     Button {
@@ -1047,12 +1074,12 @@ struct CommunitySettingsView: View {
                     community.addingSpace = true
                     dismiss()
                 } label: {
-                    Label("Sumar otra comunidad", systemImage: "plus")
+                    Label("Usar otro servidor", systemImage: "plus")
                 }
             } header: {
-                Text("Tus comunidades")
+                Text("Tus servidores")
             } footer: {
-                Text("Se ve una por vez; tus comentarios y puntajes se suben a todas en las que entraste.")
+                Text("Se ve uno por vez; tus comentarios y puntajes se suben a todos en los que entraste.")
             }
             Section {
                 Button("Quitar esta comunidad de este iPhone", role: .destructive) { confirmingRemove = true }
@@ -1191,7 +1218,7 @@ struct FriendReviewsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             if !reviews.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    SectionTitle("Lo que dicen tus amigos")
+                    SectionTitle(Groups.shared.mine.isEmpty ? "Lo que dicen tus amigos" : "Lo que dicen los demás")
                     ForEach(reviews) { review in
                         RemoteReviewRow(review: review, showsUser: false)
                         SocialBar(user: review.userId, comicKey: review.comicKey, title: review.title, review: review)
@@ -1201,7 +1228,7 @@ struct FriendReviewsSection: View {
         }
         .task(id: comicKey) {
             guard community.isLoggedIn, !community.needsUsername else { return }
-            reviews = (try? await community.reviews(for: comicKey)) ?? []
+            reviews = (try? await Groups.shared.available ? Groups.shared.reviews(of: comicKey) : community.reviews(for: comicKey)) ?? []
             await SocialStore.shared.loadReactions(for: reviews.map { ($0.userId, $0.comicKey) })
         }
     }
