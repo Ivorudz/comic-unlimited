@@ -15,17 +15,19 @@ class CommunityCache(
     val recommendations: List<Recommendation>, val replies: List<ReplyItem>, val activity: List<ActivityItem>,
     val clubs: List<Club>, val routeRows: List<RouteProgressRow>,
     val reactions: Map<String, List<ReactionItem>>, val replyCounts: Map<String, Int>,
+    val groups: List<Group> = emptyList(), val groupFeeds: Map<String, List<RemoteReview>> = emptyMap(),
 ) {
     /** Con la misma forma que manda la base de datos, así se lee con lo mismo. */
     fun toJson(): JSONObject {
         fun who(name: String?, avatar: String?) = JSONObject().put("username", name).put("avatar", avatar)
+        fun review(r: RemoteReview) = JSONObject().put("user_id", r.userID).put("comic_key", r.comicKey).put("cv_id", r.cvID).put("metron_id", r.metronID)
+            .put("kind", r.kind).put("title", r.title).put("cover_url", r.coverURL).put("rating", r.rating).put("thumbs", r.thumbs)
+            .put("comment", r.comment).put("status", r.status).put("updated_at", r.updatedAt).put("spoiler", r.spoiler)
+            .put("profiles", who(r.authorName, r.authorAvatar)).put("pages", r.pages?.let { p -> array(p) { it.toJson() } })
         return JSONObject().put("account", account)
-            .put("feed", array(feed) { r ->
-                JSONObject().put("user_id", r.userID).put("comic_key", r.comicKey).put("cv_id", r.cvID).put("metron_id", r.metronID)
-                    .put("kind", r.kind).put("title", r.title).put("cover_url", r.coverURL).put("rating", r.rating).put("thumbs", r.thumbs)
-                    .put("comment", r.comment).put("status", r.status).put("updated_at", r.updatedAt).put("spoiler", r.spoiler)
-                    .put("profiles", who(r.authorName, r.authorAvatar)).put("pages", r.pages?.let { p -> array(p) { it.toJson() } })
-            })
+            .put("feed", array(feed, ::review))
+            .put("groups", array(groups) { it.toJson() })
+            .put("groupFeeds", JSONObject().apply { groupFeeds.forEach { (id, list) -> put(id, array(list.take(40), ::review)) } })
             .put("friends", array(friends) { it.toJson() })
             .put("requests", array(requests) { it.toJson() })
             .put("pending", array(pending) { it.toJson() })
@@ -90,6 +92,9 @@ class CommunityCache(
                 list("requests", CommunityProfile::fromJson), list("pending", CommunityProfile::fromJson),
                 list("recommendations", Recommendation::from), list("replies", ReplyItem::from), list("activity", ActivityItem::from),
                 list("clubs", Club::from), list("routeRows", RouteProgressRow::from), reactions, counts,
+                list("groups", Group::from), HashMap<String, List<RemoteReview>>().apply {
+                    o.optJSONObject("groupFeeds")?.let { m -> m.keys().forEach { put(it, m.getJSONArray(it).objectList().map(RemoteReview::fromJson)) } }
+                },
             )
         }
 

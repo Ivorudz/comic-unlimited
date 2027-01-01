@@ -153,7 +153,7 @@ fun ProfileScreen() {
                 }
             }
         }
-        Text("Tus listas, puntajes y estadísticas quedan guardados solo en este teléfono. Datos y portadas: Comic Vine. Las portadas pertenecen a sus editoriales.",
+        Text((if (AccountProgress.isOn) "Tus listas, puntajes y estadísticas se guardan en tu cuenta." else "Tus listas, puntajes y estadísticas quedan guardados solo en este teléfono.") + " Datos y portadas: Comic Vine. Las portadas pertenecen a sus editoriales.",
              color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 26.dp))
     }
     if (editingFavorites) FavoritesEditor { editingFavorites = false }

@@ -306,7 +306,7 @@ object Social {
     fun cache(account: String, feed: List<RemoteReview>, friends: List<CommunityProfile>, requests: List<CommunityProfile>,
               pending: List<CommunityProfile>) =
         CommunityCache(account, feed, friends, requests, pending, recommendations, repliesToMe, activity, clubs, routeRows,
-                       reactions.toMap(), replyCounts.toMap())
+                       reactions.toMap(), replyCounts.toMap(), Groups.mine, Groups.feeds.toMap())
 
     fun key(user: String, comicKey: String) = "$user|$comicKey"
     private fun safeKey(k: String) = k.isNotEmpty() && k.all { it.isLetterOrDigit() || it == '-' || it == '_' }
@@ -508,7 +508,7 @@ object Social {
     /** Sube tus puntos de cada ruta (solo si cambiaron). Si ganaste una medalla o terminaste una ruta, lo cuenta. */
     suspend fun syncMyProgress() {
         val mine = me ?: return
-        if (!Community.social) return
+        if (!Community.social || AccountProgress.holdsSharing) return
         val sent = runCatching { JSONObject(Settings.prefs.getString(Community.scoped(ROUTE_SENT_KEY), "{}") ?: "{}") }.getOrDefault(JSONObject())
         if (!Community.sharesLists) {
             // No compartís tus listas: se borra tu avance de las rutas (una vez).

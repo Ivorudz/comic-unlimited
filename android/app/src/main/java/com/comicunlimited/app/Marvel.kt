@@ -48,6 +48,17 @@ object MarvelLinks {
         val o = JSONObject()
         ids.forEach { (k, v) -> o.put(k.toString(), v) }
         runCatching { file.writeText(o.toString()) }
+        AccountProgress.changed()
+    }
+
+    /** Lo que llegó de tu cuenta (otro teléfono). */
+    fun restore(all: Map<Int, Int>) {
+        load()
+        ids.clear()
+        ids.putAll(all)
+        val o = JSONObject()
+        ids.forEach { (k, v) -> o.put(k.toString(), v) }
+        runCatching { file.writeText(o.toString()) }
     }
 
     fun viewerURL(id: Int) = "$SITE/viewer/$id"
@@ -291,7 +302,16 @@ object MarvelReading {
         }
     }
 
+    /** Lo que llegó de tu cuenta (otro teléfono). */
+    fun restore(put: List<Entry>, drop: Set<Int>) {
+        load()
+        drop.forEach { entries.remove(it) }
+        put.forEach { entries[it.id] = it }
+        save()
+    }
+
     private fun save() {
+        AccountProgress.changed()
         val a = JSONArray()
         entries.values.forEach { a.put(it.toJson()) }
         runCatching { file.writeText(a.toString()) }

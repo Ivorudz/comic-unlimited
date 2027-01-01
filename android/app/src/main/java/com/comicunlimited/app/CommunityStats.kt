@@ -121,7 +121,7 @@ object SharedStatsStore {
 
     /** Sube tus números si cambiaron (o los borra si dejaste de compartirlos). */
     suspend fun sync(force: Boolean = false) {
-        if (!Community.isLoggedIn || !Community.hasV5) return
+        if (!Community.isLoggedIn || !Community.hasV5 || AccountProgress.holdsSharing) return
         val me = Community.me?.id ?: return
         val key = Community.scoped(SENT_KEY)
         val prefs = Settings.prefs

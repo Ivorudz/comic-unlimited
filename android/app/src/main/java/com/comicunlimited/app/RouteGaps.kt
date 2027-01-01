@@ -79,8 +79,31 @@ object RouteAdditions {
         changed()
     }
 
+    fun export(): Map<String, Any> {
+        load()
+        return saved.entries.associate { (route, list) ->
+            "add:$route" to list.map { listOf(it.cvID.toLong(), it.series, it.volume.toLong(), it.number, it.before.toLong()) }
+        }
+    }
+
+    fun restore(items: Map<String, Any?>) {
+        load()
+        items.forEach { (name, value) ->
+            val rows = (value as? List<*>).orEmpty().mapNotNull { row ->
+                val r = row as? List<*> ?: return@mapNotNull null
+                val cv = (r.getOrNull(0) as? Number)?.toInt() ?: return@mapNotNull null
+                AddedIssue(cv, r.getOrNull(1) as? String ?: "", (r.getOrNull(2) as? Number)?.toInt() ?: 0,
+                           r.getOrNull(3) as? String ?: "", (r.getOrNull(4) as? Number)?.toInt() ?: 0)
+            }
+            val route = name.removePrefix("add:")
+            if (rows.isEmpty()) saved.remove(route) else saved[route] = rows
+        }
+        changed()
+    }
+
     private fun changed() {
         version++
+        AccountProgress.changed()
         AppFiles.writeJson(file, JSONObject().apply {
             saved.forEach { (route, list) ->
                 put(route, JSONArray(list.map {

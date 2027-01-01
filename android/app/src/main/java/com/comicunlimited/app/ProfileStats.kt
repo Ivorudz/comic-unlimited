@@ -264,7 +264,12 @@ object ReadingGoal {
     fun set(value: Int, year: Int = ReadingStats.thisYear) {
         Settings.prefs.edit().putInt(key(year), value.coerceAtLeast(0)).apply()
         version++
+        AccountProgress.changed()
     }
+    /** Año → meta, las que pusiste. */
+    fun saved(): Map<Int, Int> = Settings.prefs.all.mapNotNull { (k, v) ->
+        if (k.startsWith("profile.goal.") && v is Int && v > 0) k.removePrefix("profile.goal.").toIntOrNull()?.let { it to v } else null
+    }.toMap()
 }
 
 // MARK: - Medallas
@@ -362,6 +367,15 @@ object ProfileFavorites {
 
     private fun save() {
         Settings.prefs.edit().putString(KEY, JSONArray(items.map { it.toJson() }).toString()).apply()
+        AccountProgress.changed()
+    }
+
+    /** Lo que llegó de tu cuenta (otro teléfono). */
+    fun restore(list: List<FavoriteItem>) {
+        load()
+        items.clear()
+        items.addAll(list.take(LIMIT))
+        save()
     }
 
     fun contains(item: FavoriteItem) = items.any { it.key == item.key }
@@ -885,7 +899,15 @@ object FeaturedMedal {
         load()
         id = newID
         Settings.prefs.edit().putString(KEY, newID).apply()
+        AccountProgress.changed()
         AppFiles.scope.launch { SharedStatsStore.sync() }
+    }
+
+    /** Lo que llegó de tu cuenta (otro teléfono). */
+    fun restore(newID: String?) {
+        load()
+        id = newID
+        Settings.prefs.edit().putString(KEY, newID).apply()
     }
 
     /** La medalla elegida, solo si la seguís teniendo. */

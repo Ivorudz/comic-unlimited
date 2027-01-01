@@ -197,14 +197,26 @@ object CustomListStore {
         save()
     }
 
+    /** Lo que llegó de tu cuenta (otro teléfono). La más nueva, arriba. */
+    fun restore(put: List<CustomList>, drop: Set<Int>) {
+        load()
+        val ids = put.map { it.id }.toSet() + drop
+        val all = (lists.filter { it.id !in ids } + put).sortedByDescending { it.created }
+        lists.clear()
+        lists.addAll(all)
+        save()
+    }
+
     private fun save() {
+        AccountProgress.changed()
         val tmp = File(file.path + ".tmp")
         runCatching { tmp.writeText(JSONArray(lists.map { it.toJson() }).toString()); tmp.renameTo(file) }
     }
 
     /** El cómic tuyo que corresponde a ese elemento de la lista. */
     fun owned(item: ListItem): LocalComic? {
-        item.localID?.let { return Library.comic(it) }
+        // (En otro teléfono el mismo archivo tiene otro código: se busca por el nombre.)
+        item.localID?.let { id -> return Library.comic(id) ?: Library.comics.firstOrNull { it.displayTitle.equals(item.title, ignoreCase = true) } }
         val cv = item.cvID ?: return null
         return Library.byIssue(cv) ?: Library.collectedIssues[cv]
     }

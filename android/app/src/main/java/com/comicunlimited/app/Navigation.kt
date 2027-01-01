@@ -49,6 +49,11 @@ sealed interface Route {
     data object DeleteAccount : Route
     data object MutedPeople : Route
     data object InviteQR : Route
+    /** Comunidades (0.21, CommunityGroups.kt). */
+    data class Group(val id: String) : Route
+    data class GroupSettings(val id: String) : Route
+    data object NewGroup : Route
+    data object JoinGroup : Route
     data object WebShare : Route
     data object Sources : Route
     data class Source(val url: String) : Route
@@ -207,6 +212,10 @@ fun RouteScreen(route: Route) {
             Route.DeleteAccount -> DeleteAccountScreen()
             Route.MutedPeople -> MutedPeopleScreen()
             Route.InviteQR -> InviteQRScreen()
+            is Route.Group -> GroupScreen(route.id)
+            is Route.GroupSettings -> GroupSettingsScreen(route.id)
+            Route.NewGroup -> NewGroupScreen()
+            Route.JoinGroup -> JoinGroupScreen()
             is Route.FriendProfile -> FriendProfileScreen(route.userID)
             is Route.Club -> ClubScreen(route.id)
             is Route.TPBEditor -> TPBEditorScreen(route.comicID)

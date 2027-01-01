@@ -202,6 +202,7 @@ object RealLibrary {
         val e = entry.copy(updated = now, readDate = readDate)
         if (e.isEmpty) entries.remove(e.key) else entries[e.key] = e
         store()
+        AccountProgress.changed()
         // Pasó a Leído: vuelve a contar en las rutas aunque lo hubieras desmarcado.
         if (e.isIssue && e.status == ReadStatus.READ && old?.status != ReadStatus.READ) GuideProgress.finishedAgain(listOf(e.id))
         // Si entraste a la comunidad, se sube (o se borra) allá.
@@ -227,6 +228,13 @@ object RealLibrary {
 
     private fun store() {
         Settings.prefs.edit().putString(KEY, JSONArray(entries.values.map { it.toJson() }).toString()).apply()
+    }
+
+    /** Lo que llegó de tu cuenta (otro teléfono): se guarda tal cual, sin fechas nuevas ni avisar a tus amigos. */
+    fun restore(put: List<RealEntry>, drop: Set<String>) {
+        drop.forEach { entries.remove(it) }
+        put.forEach { entries[it.key] = it }
+        store()
     }
 
     /** Cambia la lista. Tocar la misma de nuevo la saca. */

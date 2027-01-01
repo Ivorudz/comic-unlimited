@@ -75,7 +75,9 @@ data class RemoteReview(
             val p = o.optJSONObject("profiles")
             return RemoteReview(o.optString("user_id"), o.optString("comic_key"), o.int("cv_id"), o.int("metron_id"), o.str("kind"),
                                 o.optString("title"), o.str("cover_url"), o.int("rating"), o.int("thumbs"), o.str("comment"),
-                                o.str("status"), o.str("updated_at"), p?.str("username"), p?.str("avatar"),
+                                o.str("status"), o.str("updated_at"),
+                                // Los comentarios de una comunidad traen el autor sin anidar.
+                                p?.str("username") ?: o.str("username"), if (p != null) p.str("avatar") else o.str("avatar"),
                                 o.optBoolean("spoiler", false), PageRef.list(o.optJSONArray("pages")))
         }
     }
@@ -91,6 +93,15 @@ data class CommunitySpace(val id: String, val name: String, val url: String, val
     }
 }
 
+/** El servidor común de Cómic Unlimited (0.21): acá viven las cuentas de todos. Su dirección y su clave pública se ponen
+ *  al compilar, desde los secretos de GitHub (nunca están en el código). Sin eso, la comunidad anda como antes. */
+object CommonServer {
+    const val NAME = "Cómic Unlimited"
+    val url get() = Settings.prefs.getString("debug.communityURL", null)?.takeIf { BuildConfig.DEBUG } ?: BuildConfig.COMMUNITY_URL
+    val key get() = Settings.prefs.getString("debug.communityKey", null)?.takeIf { BuildConfig.DEBUG } ?: BuildConfig.COMMUNITY_KEY
+    val isSet get() = url.startsWith("http") && key.isNotEmpty()
+}
+
 object Community {
     private const val URL_KEY = "community.url"
     private const val ANON_KEY = "community.key"
@@ -104,6 +115,7 @@ object Community {
     private const val V3_KEY = "community.v3"
     private const val V4_KEY = "community.v4"
     private const val V5_KEY = "community.v5"
+    private const val V6_KEY = "community.v6"
     private const val MUTED_KEY = "community.muted"
 
     var spaces by mutableStateOf<List<CommunitySpace>>(emptyList())
@@ -148,10 +160,13 @@ object Community {
     var hasV5 by mutableStateOf(false)
         private set
     private var checkedV5 by mutableStateOf(false)
+    /** La base de datos tiene lo de la 0.21 (comunidades con invitación y tu progreso guardado en la cuenta). */
+    var hasV6 by mutableStateOf(false)
+        private set
     /** Personas silenciadas en esta comunidad (solo en este teléfono): código → @usuario. */
     var muted by mutableStateOf<Map<String, String>>(emptyMap())
         private set
-    val needsDatabaseUpdate get() = isLoggedIn && me != null && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4) || (checkedV5 && !hasV5))
+    val needsDatabaseUpdate get() = isLoggedIn && me != null && ((checkedV2 && !hasProfileV2) || (checkedV3 && !hasV3) || (checkedV4 && !hasV4) || (checkedV5 && !hasV5) || (checkedV4 && !hasV6))
     /** Se puede usar lo nuevo de la 0.8. */
     val social get() = isLoggedIn && me != null && hasV3
     val myID: String? get() = session?.userID
@@ -174,12 +189,63 @@ object Community {
     val needsUsername get() = isLoggedIn && me == null
     val email get() = session?.email ?: ""
 
-    private val base: String?
-        get() {
-            val text = projectURL.trim().trimEnd('/')
-            val uri = runCatching { URI(text) }.getOrNull() ?: return null
-            return if (uri.scheme == "https" && !uri.host.isNullOrEmpty()) text else null
+    private val base: String? get() = address(projectURL)
+
+    private fun address(url: String): String? {
+        val text = url.trim().trimEnd('/')
+        val uri = runCatching { URI(text) }.getOrNull() ?: return null
+        // http:// solo en la versión de prueba, con un servidor en la misma computadora.
+        val ok = uri.scheme == "https" || (BuildConfig.DEBUG && uri.scheme == "http")
+        return if (ok && !uri.host.isNullOrEmpty()) text else null
+    }
+
+    // MARK: La cuenta de Cómic Unlimited (0.21)
+    // Es la del servidor común; si esta versión no lo trae, la de la primera comunidad.
+
+    val homeSpace: CommunitySpace?
+        get() = if (CommonServer.isSet) spaces.firstOrNull { sameURL(it.url, CommonServer.url) }
+                else spaces.firstOrNull { it.id == LEGACY_ID } ?: spaces.firstOrNull()
+    /** Lo que se está viendo es el servidor común. */
+    val isHome get() = activeID == homeSpace?.id
+    /** La sesión del servidor común cuando se está viendo otro (leerla del teléfono cada vez es lento). */
+    private var homeUserAway: String? = null
+    val homeUserID: String? get() = if (isHome) session?.userID else homeUserAway
+
+    /** Llama a una función de la base de datos del servidor común, aunque se esté viendo otra comunidad. */
+    suspend fun homeRPC(name: String, body: JSONObject): String {
+        if (isHome) return rest("POST", "rpc/$name", body)
+        val space = homeSpace ?: throw notLoggedIn()
+        val s = otherSession(space) ?: throw notLoggedIn()
+        return send("POST", "${address(space.url)}/rest/v1/rpc/$name",
+                    mapOf("apikey" to space.key, "Authorization" to "Bearer ${s.accessToken}"), body.toString())
+    }
+
+    /** El servidor común está siempre en la lista, sin que nadie tenga que pegar nada. */
+    private fun addCommonServer() {
+        if (!CommonServer.isSet) return
+        val known = spaces.indexOfFirst { sameURL(it.url, CommonServer.url) }
+        if (known >= 0) {
+            if (spaces[known].key != CommonServer.key) spaces = spaces.toMutableList().also { it[known] = it[known].copy(key = CommonServer.key) }
+            return
         }
+        spaces = spaces + CommunitySpace(if (spaces.any { it.id == LEGACY_ID }) "comun" else LEGACY_ID, CommonServer.NAME, CommonServer.url, CommonServer.key)
+    }
+
+    /** Los avisos de la base de datos, en palabras comunes. */
+    fun explain(e: Throwable): String {
+        val text = e.message ?: ""
+        return when {
+            "cu_sin_perfil" in text -> "Primero elegí tu nombre de usuario."
+            "cu_muchas_comunidades" in text -> "Ya administrás 10 comunidades, que es el máximo."
+            "cu_codigo_invalido" in text -> "Ese código no existe o ya lo cambiaron. Pedí la invitación de nuevo."
+            "cu_no_podes_entrar" in text -> "No podés entrar a esta comunidad."
+            "cu_llena" in text -> "Esta comunidad ya tiene 200 personas, que es el máximo."
+            "cu_sin_permiso" in text -> "Solo lo puede hacer quien administra la comunidad."
+            "cu_mucho_progreso" in text -> "Tu cuenta llegó al máximo de lo que se puede guardar."
+            e is CommunityException && e.code == 404 -> "El servidor todavía no tiene esta función."
+            else -> text.ifEmpty { "Algo salió mal. Probá de nuevo." }
+        }
+    }
 
     private val refreshLock = Mutex()
 
@@ -193,6 +259,7 @@ object Community {
             oldURL.isNotEmpty() -> listOf(CommunitySpace(LEGACY_ID, "Mi comunidad", oldURL, p.getString(ANON_KEY, "") ?: ""))
             else -> emptyList()
         }
+        addCommonServer()
         val active = p.getString(ACTIVE_KEY, "") ?: ""
         activeID = if (spaces.any { it.id == active }) active else spaces.firstOrNull()?.id ?: LEGACY_ID
         saveSpaces()
@@ -223,6 +290,7 @@ object Community {
             val o = JSONObject(p.getString(scoped(MUTED_KEY), "{}") ?: "{}")
             o.keys().asSequence().associateWith { o.optString(it) }
         }.getOrDefault(emptyMap())
+        hasV6 = p.getBoolean(scoped(V6_KEY), false)
         checkedV2 = false
         checkedV3 = false
         checkedV4 = false
@@ -230,8 +298,10 @@ object Community {
         // La sesión va cifrada (es como una llave de tu cuenta).
         session = readSession(activeID)
         me = readProfile(activeID)
+        homeUserAway = if (isHome) null else homeSpace?.let { readSession(it.id)?.userID }
         friends = emptyList(); requests = emptyList(); pending = emptyList()
         Social.reset()
+        Groups.reset()
         restoreCache()
     }
 
@@ -243,6 +313,7 @@ object Community {
         cachedFeed = emptyList()
         val account = session?.userID ?: return
         val saved = CommunityCache.load(activeID, account) ?: return
+        Groups.restore(saved.groups, saved.groupFeeds)
         cachedFeed = saved.feed.filter { !isMuted(it.userID) }
         friends = saved.friends
         requests = saved.requests.filter { !isMuted(it.id) }
@@ -304,6 +375,8 @@ object Community {
 
     /** Saca la comunidad elegida del teléfono (cierra la sesión; no borra nada de la base de datos). */
     fun removeActiveSpace() {
+        // El servidor común no se saca: solo se cierra la sesión.
+        if (isHome && CommonServer.isSet) { signOut(); return }
         signOut()
         spaces = spaces.filter { it.id != activeID }
         activeID = spaces.firstOrNull()?.id ?: LEGACY_ID
@@ -382,6 +455,7 @@ object Community {
         cachedFeed = emptyList()
         CommunityCache.remove(activeID)
         Social.reset()
+        Groups.reset()
         Settings.prefs.edit().remove(scoped(SESSION_KEY)).remove(scoped(PROFILE_KEY)).apply()
     }
 
@@ -422,10 +496,15 @@ object Community {
         }
         // ¿Y lo de la 0.10?
         try {
-            rest("POST", "rpc/cu_schema", JSONObject())
+            val version = rest("POST", "rpc/cu_schema", JSONObject()).trim().toIntOrNull() ?: 4
             setV4(true)
+            hasV6 = version >= 6
+            Settings.prefs.edit().putBoolean(scoped(V6_KEY), hasV6).apply()
         } catch (e: CommunityException) {
-            if (e.server) setV4(false)
+            if (e.server) {
+                setV4(false)
+                hasV6 = false
+            }
         }
         // ¿Y lo de la 0.14?
         try {
@@ -538,6 +617,7 @@ object Community {
             .forEach { edit.remove(scoped(it)) }
         edit.apply()
         muted = emptyMap()
+        if (isHome) AccountProgress.accountDeleted()
         signOut()
     }
 
@@ -730,8 +810,11 @@ object Community {
 
     /** Al entrar: sube todos tus comentarios y puntajes, y carga tus amigos. */
     suspend fun syncAfterLogin() {
-        val s = session ?: return
         if (me == null) return
+        // Primero tu progreso: en un teléfono nuevo trae lo tuyo antes de contarles a tus amigos cuánto leíste.
+        AccountProgress.sync()
+        val s = session ?: return
+        if (AccountProgress.holdsSharing) { loadFriends(); return }
         val entries = RealLibrary.entries.values.toList()
         val shared = entries.filter { shouldShare(it) }
         if (hasV4) runCatching {
@@ -771,8 +854,7 @@ object Community {
         val p = Settings.prefs
         for (space in spaces.filter { it.id != activeID }) {
             val profile = readProfile(space.id) ?: continue
-            val b = space.url.trim().trimEnd('/')
-            if (!b.startsWith("https://")) continue
+            val b = address(space.url) ?: continue
             runCatching {
                 val s = otherSession(space) ?: return@runCatching
                 val v2 = p.getBoolean(scoped(V2_KEY, space.id), false)
@@ -797,8 +879,7 @@ object Community {
 
     /** La sesión de otra comunidad (renovada si está por vencer). */
     private suspend fun otherSession(space: CommunitySpace): Session? {
-        val b = space.url.trim().trimEnd('/')
-        if (!b.startsWith("https://")) return null
+        val b = address(space.url) ?: return null
         var s = readSession(space.id) ?: return null
         if (System.currentTimeMillis() / 1000 > s.expiresAt - 120) {
             val r = runCatching {
@@ -903,7 +984,8 @@ object Community {
         if (names.isEmpty()) return
         for (space in spaces) {
             val done = uploaded(space.id)
-            val toDelete = names.filter { it in done }
+            // En tu cuenta puede haber imágenes que subió otro teléfono: esas no están anotadas acá.
+            val toDelete = if (space.id == homeSpace?.id) names else names.filter { it in done }
             if (toDelete.isEmpty()) continue
             val target: Triple<String, String, Session>? = if (space.id == activeID) {
                 runCatching { refreshIfNeeded() }

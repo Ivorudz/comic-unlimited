@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
         runCatching { ReadingHistory.addOldMarvelReads() }
         MetronSync.init()
         Community.init()
+        AccountProgress.init()
         WebShare.init(applicationContext)
         MarvelScripts.init(applicationContext)
         RemoteImages.init(applicationContext)
@@ -110,9 +111,17 @@ class MainActivity : ComponentActivity() {
         // Al volver a la app después de un rato, Recién salidos se actualiza por detrás.
         lifecycleScope.launch { DiscoverModel.refreshIfStale() }
         // Novedades de la comunidad (respuestas, recomendaciones, pedidos): aviso arriba y número en la pestaña.
+        // Antes, tu progreso: lo que leíste en otro teléfono aparece al abrir.
+        AppFiles.scope.launch { AccountProgress.sync() }
         lifecycleScope.launch { runCatching { Social.checkNews() } }
         // ¿Hay una versión nueva en GitHub? (como mucho una vez cada 6 horas; AppUpdates.kt)
         lifecycleScope.launch { AppUpdates.check() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Al salir de la app se guarda lo último sin esperar.
+        AppFiles.scope.launch { AccountProgress.sync() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -160,6 +169,7 @@ fun Root() {
     // Va antes del lector: así, al volver de leer, cada pantalla sigue donde la dejaste.
     val holder = rememberSaveableStateHolder()
 
+    if (AccountProgress.askOwner) ProgressOwnerDialog()
     Nav.skipAsk?.let { ask ->
         fun choose(again: Boolean) {
             Nav.skipAsk = null

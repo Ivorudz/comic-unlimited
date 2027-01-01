@@ -78,7 +78,18 @@ object ReadingHistory {
         }
     }
 
+    /** Lo que llegó de tu cuenta (otro teléfono). */
+    fun restore(put: List<ReadingSession>, drop: Set<String>) {
+        load()
+        val ids = put.map { it.id }.toSet() + drop
+        val all = (sessions.filter { it.id.lowercase() !in ids } + put).sortedByDescending { it.start }.take(LIMIT)
+        sessions.clear()
+        sessions.addAll(all)
+        save()
+    }
+
     private fun save() {
+        AccountProgress.changed()
         val a = JSONArray()
         sessions.forEach { a.put(it.toJson()) }
         runCatching {
@@ -143,7 +154,7 @@ object ReadingHistory {
     private const val OLD_MARVEL = "history.oldMarvelReads"
 
     fun delete(id: String) { load(); sessions.removeAll { it.id == id }; save() }
-    fun clear() { load(); sessions.clear(); save() }
+    fun clear() { load(); sessions.clear(); AccountProgress.cleared("hist"); save() }
 
     /** Últimos 7 días: tiempo, páginas y cómics distintos. */
     data class Summary(val seconds: Int, val pages: Int, val comics: Int, val days: Int)

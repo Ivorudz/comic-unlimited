@@ -175,6 +175,7 @@ object Library {
         if (i < 0) return
         comics[i] = change(comics[i])
         save()
+        AccountProgress.changed(slow = true)
     }
 
     // MARK: Lectura
@@ -216,9 +217,21 @@ object Library {
         if (finished) comic(id)?.let { finishedHere(it) }
     }
 
+    /** Por dónde ibas, traído de tu cuenta (AccountProgress.kt): sin avisos ni fechas nuevas. */
+    fun restoreReading(changes: Map<String, (LocalComic) -> LocalComic>) {
+        if (changes.isEmpty()) return
+        for (i in comics.indices) changes[comics[i].id]?.let { comics[i] = it(comics[i]) }
+        save()
+    }
+
     // MARK: Unión con Comic Vine
 
-    fun link(id: String, series: CVVolume, issue: CVIssue, reviewed: Boolean) = update(id) { c ->
+    fun link(id: String, series: CVVolume, issue: CVIssue, reviewed: Boolean) {
+        setLink(id, series, issue, reviewed)
+        AccountProgress.claim(id)
+    }
+
+    private fun setLink(id: String, series: CVVolume, issue: CVIssue, reviewed: Boolean) = update(id) { c ->
         c.copy(
             cvReviewed = reviewed, cvIssueID = issue.id, cvCoverURL = issue.image?.small, cvSeriesID = series.id,
             cvTitle = CVText.issueTitle(series.name ?: c.title, issue.issueNumber), cvSeriesName = series.name,
@@ -309,6 +322,7 @@ object Library {
 
     fun delete(id: String) {
         val comic = comic(id) ?: return
+        AccountProgress.keep(comic)
         file(comic).delete()
         File(coversFolder, "$id.jpg").delete()
         CoverCache.forget(id)
@@ -409,6 +423,8 @@ object Library {
             withContext(Dispatchers.Main) {
                 comics.add(0, comic)
                 save()
+                // Si ya lo habías leído (en otro teléfono, o antes de borrarlo), sigue donde quedaste.
+                AccountProgress.claim(comic.id)
             }
             added += title
             addedIDs += id to packYear

@@ -284,7 +284,11 @@ object GuideProgress {
         if (loaded) return
         loaded = true
         AppFiles.readJson(file)?.let(::read)
-        // Si a una ruta se le sumaron números, tu punto de partida pasa a la posición nueva del mismo número.
+        moveStarts()
+    }
+
+    /** Si a una ruta se le sumaron números, tu punto de partida pasa a la posición nueva del mismo número. */
+    private fun moveStarts() {
         RouteStories.revisions.forEach { (id, revision) ->
             if ((revisions[id] ?: 0) >= revision) return@forEach
             starts[id]?.let { if (it > 0) starts[id] = RouteStories.newPosition(it, id, revisions[id] ?: 0) }
@@ -309,8 +313,51 @@ object GuideProgress {
         }
     }
 
+    /** Para guardar en tu cuenta (AccountProgress.kt): ítem → datos, con los mismos nombres que el iPhone. */
+    fun export(): Map<String, Any> {
+        load()
+        val out = HashMap<String, Any>()
+        if (marked.isNotEmpty()) out["marked"] = marked.sorted().map { it.toLong() }
+        if (unmarked.isNotEmpty()) out["unmarked"] = unmarked.sorted().map { it.toLong() }
+        (starts.filterValues { it > 0 }.keys + startIssues.keys + paths.keys + formats.keys + customs.keys).forEach { id ->
+            val start = starts[id]?.takeIf { it > 0 }
+            out["route:$id"] = ProgressMerge.obj(
+                "s" to start?.toLong(), "i" to startIssues[id]?.toLong(), "r" to start?.let { (revisions[id] ?: 0).toLong() },
+                "p" to paths[id], "f" to formats[id], "c" to customs[id]?.map { it.raw }?.sorted())
+        }
+        return out
+    }
+
+    fun restore(items: Map<String, Any?>) {
+        load()
+        fun ints(v: Any?) = (v as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toInt() }
+        items.forEach { (name, value) ->
+            when {
+                name == "marked" -> { marked.clear(); marked.addAll(ints(value)) }
+                name == "unmarked" -> { unmarked.clear(); unmarked.addAll(ints(value)) }
+                name.startsWith("route:") -> {
+                    val id = name.removePrefix("route:")
+                    val o = value as? Map<*, *> ?: emptyMap<String, Any?>()
+                    fun <T> set(map: HashMap<String, T>, v: T?) { if (v == null) map.remove(id) else map[id] = v }
+                    val issue = (o["i"] as? Number)?.toInt()
+                    set(startIssues, issue)
+                    set(starts, (o["s"] as? Number)?.toInt())
+                    revisions[id] = (o["r"] as? Number)?.toInt() ?: RouteStories.revisions[id] ?: 0
+                    set(paths, o["p"] as? String)
+                    set(formats, o["f"] as? String)
+                    set(customs, (o["c"] as? List<*>)?.let { raw -> RoutePart.entries.filter { it.raw in raw }.toSet() }?.takeIf { it.isNotEmpty() })
+                    moveStarts()
+                    // Si el otro teléfono tiene otra versión de la ruta, vale el número exacto donde empezás.
+                    issue?.let { i -> GuideRoutesStore.plainRoute(id)?.items?.indexOfFirst { it.cvID == i }?.takeIf { it > 0 } }?.let { starts[id] = it }
+                }
+            }
+        }
+        save()
+    }
+
     private fun save() {
         version++
+        AccountProgress.changed()
         AppFiles.writeJson(file, JSONObject().apply {
             put("marked", JSONArray(marked.toList()))
             if (unmarked.isNotEmpty()) put("unmarked", JSONArray(unmarked.toList()))
@@ -368,6 +415,8 @@ object GuideProgress {
         load()
         version
         val set = HashSet(marked)
+        // Lo terminado en otro teléfono cuyo archivo todavía no está en este (AccountProgress.kt).
+        set.addAll(AccountProgress.finishedElsewhere)
         Library.comics.forEach { c ->
             if (!c.finished) return@forEach
             c.cvIssueID?.let(set::add)

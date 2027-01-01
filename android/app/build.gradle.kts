@@ -17,7 +17,11 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.20"
+        versionName = "0.21"
+        // El servidor común de la comunidad: dirección y clave pública, desde los secretos de GitHub (nunca en el código).
+        fun secret(name: String) = "\"" + (System.getenv(name) ?: "").filter { it.isLetterOrDigit() || it in ":/._-" } + "\""
+        buildConfigField("String", "COMMUNITY_URL", secret("COMMUNITY_URL"))
+        buildConfigField("String", "COMMUNITY_KEY", secret("COMMUNITY_KEY"))
     }
 
     signingConfigs {
@@ -58,6 +62,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

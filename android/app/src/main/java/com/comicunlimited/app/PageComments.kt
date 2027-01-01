@@ -125,6 +125,8 @@ object SharedPages {
         return withContext(Dispatchers.IO) {
             data(source)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
         }?.also { cache.put(source, it) }
+            // Un comentario tuyo de otro teléfono: la imagen está en tu carpeta de la comunidad.
+            ?: Community.myID?.let { Community.pageImage("$it/$source") }
     }
 
     /** Arma la imagen achicada de una página de tu archivo (JPG de hasta 200 KB) y devuelve su nombre. */

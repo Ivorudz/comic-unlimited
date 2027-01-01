@@ -319,12 +319,12 @@ fun FriendReviewsSection(comicKey: String) {
     var reviews by remember(comicKey) { mutableStateOf<List<RemoteReview>>(emptyList()) }
     LaunchedEffect(comicKey, Community.isLoggedIn) {
         if (!Community.isLoggedIn || Community.needsUsername) return@LaunchedEffect
-        reviews = runCatching { Community.reviews(comicKey) }.getOrDefault(emptyList())
+        reviews = runCatching { if (Groups.available) Groups.reviewsOf(comicKey) else Community.reviews(comicKey) }.getOrDefault(emptyList())
         Social.loadReactions(reviews.map { it.userID to it.comicKey })
     }
     if (reviews.isNotEmpty()) {
         Column {
-            SectionTitle("Lo que dicen tus amigos")
+            SectionTitle(if (Groups.mine.isEmpty()) "Lo que dicen tus amigos" else "Lo que dicen los demás")
             reviews.forEach {
                 RemoteReviewRow(it, showsCover = false)
                 SocialBar(it.userID, it.comicKey, it.title, it)
@@ -442,7 +442,8 @@ fun CommunityTab() {
         }
         Spacer(Modifier.size(12.dp))
         SettingsRow(Icons.Filled.CalendarMonth, "Próximos", "Qué cómics salen esta semana y las que vienen") { Nav.push(Route.Upcoming) }
-        if (Community.isConfigured && !Community.addingSpace) CommunitySwitcher()
+        // Con el servidor común no hay nada para elegir, salvo que también uses uno propio.
+        if (Community.isConfigured && !Community.addingSpace && (!CommonServer.isSet || Community.spaces.size > 1)) CommunitySwitcher()
         when {
             !Community.isConfigured || Community.addingSpace -> CommunitySetupCard()
             !Community.isLoggedIn -> CommunityLoginCard()
@@ -450,14 +451,15 @@ fun CommunityTab() {
             else -> {
                 AccountHeader()
                 if (Community.needsDatabaseUpdate) DatabaseUpdateBanner()
+                GroupsSection()
                 SocialTopSections()
-                SectionTitle("Comentarios")
+                SectionTitle(if (Groups.available) "De tus amigos" else "Comentarios")
                 val feed = CommunityFeed.items
                 when {
                     CommunityFeed.loading && feed.isEmpty() -> LoadingRow("Cargando…")
                     CommunityFeed.error != null -> Text(CommunityFeed.error ?: "", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
                     feed.isEmpty() -> Text(if (Community.friends.isEmpty())
-                        "Todavía no tenés amigos en la comunidad. Tocá \"Amigos\" para agregar a alguien por su nombre de usuario (y que esa persona te agregue a vos)."
+                        "Todavía no tenés amigos acá. Tocá \"Amigos\" para agregar a alguien por su nombre de usuario (y que esa persona te agregue a vos)."
                         else "Todavía no hay comentarios. Al terminar un cómic, en el lector aparece \"¿Qué te pareció?\".", color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
                 }
                 feed.forEach { FeedItem(it) }
@@ -528,7 +530,7 @@ private fun CommunitySwitcher() {
                     onClick = { open = false; Community.switchTo(space.id) })
             }
             DropdownMenuItem(
-                text = { Text("Sumar otra comunidad", color = AppColors.ink) },
+                text = { Text("Usar otro servidor", color = AppColors.ink) },
                 leadingIcon = { Icon(Icons.Filled.Add, null, tint = AppColors.ink2) },
                 onClick = { open = false; Community.addingSpace = true })
         }
@@ -575,10 +577,10 @@ private fun CommunitySetupCard() {
     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (Community.addingSpace && Community.isConfigured) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Sumar otra comunidad", color = AppColors.ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Usar otro servidor", color = AppColors.ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 AccentLink("Cancelar") { Community.addingSpace = false }
             }
-            Text("Podés estar en varias comunidades. Se ve una por vez y cambiás arriba, tocando su nombre. Tus comentarios y puntajes se suben a todas.",
+            Text("Un servidor es una base de datos de Supabase que arma alguien (no hace falta para usar comunidades). Se ve uno por vez y cambiás arriba, tocando su nombre. Tus comentarios y puntajes se suben a todos.",
                  color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
         } else {
             Text("Para ver lo que comentan tus amigos, la comunidad usa una base de datos gratuita (Supabase) que crea una sola persona. Los demás se suman con un código de invitación.",
@@ -639,7 +641,8 @@ private fun CommunitySetupCard() {
 private val USERNAME = Regex("^[a-z0-9_]{3,24}$")
 
 @Composable
-private fun CommunityLoginCard() {
+fun CommunityLoginCard(welcome: Boolean = false, onDone: () -> Unit = {}) {
+    val common = CommonServer.isSet && Community.isHome
     var creating by rememberSaveable { mutableStateOf(true) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -649,6 +652,8 @@ private fun CommunityLoginCard() {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (common && !welcome) Text("Una sola cuenta para todo: guarda tu progreso para cuando cambies de teléfono y te deja entrar a comunidades. Es gratis y opcional.",
+                         color = AppColors.ink2, style = MaterialTheme.typography.bodyMedium)
         ChoiceChips(listOf(true, false), creating, { if (it) "Crear cuenta" else "Ya tengo cuenta" }) { creating = it }
         OutlinedTextField(email, { email = it.trim() }, placeholder = { Text("Mail") }, singleLine = true,
                           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), colors = fieldColors(),
@@ -673,6 +678,7 @@ private fun CommunityLoginCard() {
                 error = null
                 try {
                     if (creating) Community.signUp(email, password, username) else Community.signIn(email, password)
+                    onDone()
                 } catch (e: Exception) {
                     error = e.message
                 }
@@ -680,10 +686,12 @@ private fun CommunityLoginCard() {
             }
         }
         error?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.bodyMedium) }
-        Text("Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).", color = AppColors.ink2,
+        Text(if (common) "Es la contraseña de Cómic Unlimited, no la de Metron ni la de Comic Vine." else "Tu contraseña es solo para la comunidad (no es la de Metron ni la de Comic Vine).", color = AppColors.ink2,
              style = MaterialTheme.typography.bodySmall)
+        if (welcome) return@Column
         if (!creating) AccentLink("Me olvidé la contraseña") { Nav.push(Route.ForgotPassword(email)) }
-        AccentLink("Cambiar el código de invitación") {
+        if (common) AccentLink("Usar otro servidor (avanzado)") { Community.addingSpace = true }
+        else AccentLink("Cambiar el código de invitación") {
             // Saca esta comunidad (todavía sin cuenta) y vuelve a la pantalla del código.
             Community.removeActiveSpace()
             Community.addingSpace = Community.isConfigured
@@ -723,6 +731,8 @@ private fun UsernameCard() {
 /** Si la base de datos se armó antes de la 0.30 del iPhone, hay que pegar un texto corto más en Supabase. */
 @Composable
 fun DatabaseUpdateBanner() {
+    // El servidor común lo actualiza quien administra la app: el texto está en Tu cuenta → Avanzado.
+    if (CommonServer.isSet && Community.isHome) return
     var copied by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val uri = LocalUriHandler.current
@@ -855,6 +865,8 @@ private fun PersonLine(person: CommunityProfile, onClick: (() -> Unit)? = null, 
 
 @Composable
 fun CommunitySettingsScreen() {
+    // La cuenta de Cómic Unlimited (servidor común) es más simple: nada de códigos ni claves.
+    if (CommonServer.isSet && Community.isHome) { AccountScreen(); return }
     var copied by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -886,7 +898,8 @@ fun CommunitySettingsScreen() {
                 AccentLink("Mostrar código QR para invitar", Icons.Filled.QrCode) { Nav.push(Route.InviteQR) }
                 SecondaryButton("Salir de tu cuenta") { Community.signOut(); Nav.pop() }
             }
-            SectionTitle("Tus comunidades")
+            if (Community.isHome && Community.hasV6) ProgressSection()
+            SectionTitle("Tus servidores")
             Card {
                 Community.spaces.forEach { space ->
                     Row(Modifier.fillMaxWidth().clickable {
@@ -898,7 +911,7 @@ fun CommunitySettingsScreen() {
                         if (space.id == Community.activeID) Icon(Icons.Filled.Check, null, tint = AppColors.accent)
                     }
                 }
-                AccentLink("Sumar otra comunidad", Icons.Filled.Add) {
+                AccentLink("Usar otro servidor", Icons.Filled.Add) {
                     Community.rename(editingID, name)
                     Community.addingSpace = true
                     Nav.pop()
@@ -985,7 +998,15 @@ fun FriendProfileScreen(userID: String) {
                 }
             }
             profile?.bio?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.ink, modifier = Modifier.padding(top = 10.dp)) }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 14.dp)) {
+            // De alguien de una comunidad que no es tu amigo no se ven sus listas ni sus números.
+            val friend = Community.friends.any { it.id == userID }
+            if (profile != null && !isMe && !friend) Column(Modifier.padding(top = 14.dp)) {
+                val asked = Community.pending.any { it.id == userID }
+                PrimaryButton(if (asked) "Pedido enviado" else if (Community.requests.any { it.id == userID }) "Aceptar como amigo" else "Agregar como amigo", enabled = !asked) {
+                    profile?.let { who -> scope.launch { runCatching { Community.follow(who) }.onFailure { error = it.message } } }
+                }
+            }
+            if (isMe || friend) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 14.dp)) {
                 Stat("${profile?.readCount ?: list("leido").size}", "leídos", Modifier.weight(1f))
                 Stat("${opinions.count { it.comment != null }}", "comentarios", Modifier.weight(1f))
                 Stat("${opinions.count { it.rating != null || it.thumbs != null }}", "puntuados", Modifier.weight(1f))
@@ -1106,7 +1127,7 @@ fun EditProfileScreen() {
                         .clickable { avatar = emoji; pendingPhoto = null }.padding(6.dp))
                 }
             }
-            Text("Una foto de tu galería o de la cámara, un héroe de Comic Vine, un emoji o tu inicial. La ven tus amigos de la comunidad.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall,
+            Text("Una foto de tu galería o de la cámara, un héroe de Comic Vine, un emoji o tu inicial. La ven tus amigos y tus comunidades.", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall,
                  modifier = Modifier.padding(top = 6.dp))
             SectionTitle("Nombre y bio")
             OutlinedTextField(displayName, { displayName = it.take(40) }, placeholder = { Text("Nombre para mostrar (opcional)") }, singleLine = true,
@@ -1117,13 +1138,13 @@ fun EditProfileScreen() {
             Spacer(Modifier.size(14.dp))
             Card {
                 SwitchLine("Compartir mis listas con mis amigos", shareLists) { shareLists = it }
-                Text("Tus amigos ven qué estás leyendo, qué querés leer y qué leíste, qué empezás y terminás, y tus puntos en las rutas. Tus comentarios y puntajes los ven siempre.",
+                Text("Tus amigos ven qué estás leyendo, qué querés leer y qué leíste, qué empezás y terminás, y tus puntos en las rutas. Tus comentarios y puntajes los ven siempre (y también tus comunidades, si elegís mostrarlos ahí).",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.size(14.dp))
             Card {
                 SwitchLine("Compartir mis estadísticas, medallas y favoritos", shareStats) { shareStats = it }
-                Text("Tus amigos ven en tu perfil cuántos cómics leíste este año, páginas, horas, tu mejor racha, tu meta, las series que más leés, tus medallas y tus favoritos. Tu historial (qué leíste, cuándo y cuánto tiempo) queda siempre solo en este teléfono.",
+                Text("Tus amigos ven en tu perfil cuántos cómics leíste este año, páginas, horas, tu mejor racha, tu meta, las series que más leés, tus medallas y tus favoritos. Tu historial (qué leíste, cuándo y cuánto tiempo) no lo ve nadie más.",
                      color = AppColors.ink2, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.size(14.dp))
@@ -1181,7 +1202,6 @@ fun ProfileCommunityCard() {
             }
         }
     } else {
-        Text("Entrá a la pestaña Comunidad para tener tu perfil y ver lo que comentan tus amigos.", color = AppColors.ink2,
-             style = MaterialTheme.typography.bodySmall)
+        SettingsRow(Icons.Filled.People, "Creá tu cuenta o entrá", "Guarda tu progreso y te deja entrar a comunidades") { Nav.selectTab(Tab.COMUNIDAD) }
     }
 }

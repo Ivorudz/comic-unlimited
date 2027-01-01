@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Icon
@@ -72,7 +73,10 @@ fun WelcomeScreen(onFinish: (toLibrary: Boolean) -> Unit) {
     var cvKey by rememberSaveable { mutableStateOf("") }
     var metronUser by rememberSaveable { mutableStateOf("") }
     var metronPassword by rememberSaveable { mutableStateOf("") }
-    val last = 4
+    // Los pasos: el de la cuenta aparece solo si esta versión trae el servidor común.
+    val steps = remember { WelcomeStep.entries.filter { it != WelcomeStep.ACCOUNT || CommonServer.isSet } }
+    val last = steps.lastIndex
+    val current = steps[step.coerceIn(0, last)]
 
     fun go(delta: Int) {
         val next = step + delta
@@ -83,29 +87,31 @@ fun WelcomeScreen(onFinish: (toLibrary: Boolean) -> Unit) {
     var connecting by remember { mutableStateOf<SignUpService?>(null) }
     LaunchedEffect(AccountSignUp.open) {
         if (AccountSignUp.open == null) when (connecting) {
-            SignUpService.COMIC_VINE -> if (step == 1 && Settings.hasComicVine) { cvKey = ""; go(1) }
-            SignUpService.METRON -> if (step == 2 && Settings.hasMetron) { metronPassword = ""; go(1) }
+            SignUpService.COMIC_VINE -> if (current == WelcomeStep.COMIC_VINE && Settings.hasComicVine) { cvKey = ""; go(1) }
+            SignUpService.METRON -> if (current == WelcomeStep.METRON && Settings.hasMetron) { metronPassword = ""; go(1) }
             null -> Unit
         }
         connecting = AccountSignUp.open
     }
 
-    val primaryTitle = when (step) {
-        0 -> "Empezar"
-        1 -> if (Settings.hasComicVine) "Seguir" else if (cvKey.isBlank()) "Conseguir mi clave" else "Guardar y seguir"
-        2 -> if (Settings.hasMetron) "Seguir" else if (metronUser.isBlank() && metronPassword.isEmpty()) "Conectar mi cuenta" else "Guardar y seguir"
-        3 -> "Seguir"
-        else -> "Importar mis cómics"
+    val primaryTitle = when (current) {
+        WelcomeStep.HELLO -> "Empezar"
+        WelcomeStep.ACCOUNT -> if (Community.isLoggedIn) "Seguir" else null
+        WelcomeStep.COMIC_VINE -> if (Settings.hasComicVine) "Seguir" else if (cvKey.isBlank()) "Conseguir mi clave" else "Guardar y seguir"
+        WelcomeStep.METRON -> if (Settings.hasMetron) "Seguir" else if (metronUser.isBlank() && metronPassword.isEmpty()) "Conectar mi cuenta" else "Guardar y seguir"
+        WelcomeStep.MARVEL -> "Seguir"
+        WelcomeStep.DONE -> "Importar mis cómics"
     }
-    val primaryEnabled = when (step) {
+    val primaryEnabled = when (current) {
         // Escribió solo el usuario o solo la contraseña.
-        2 -> Settings.hasMetron || metronUser.isBlank() == metronPassword.isEmpty()
+        WelcomeStep.METRON -> Settings.hasMetron || metronUser.isBlank() == metronPassword.isEmpty()
         else -> true
     }
-    val secondaryTitle = when (step) {
-        1 -> if (Settings.hasComicVine) null else "Ahora no"
-        2 -> if (Settings.hasMetron) null else "Saltar"
-        4 -> "Ir al Inicio"
+    val secondaryTitle = when (current) {
+        WelcomeStep.ACCOUNT -> if (Community.isLoggedIn) null else "Ahora no"
+        WelcomeStep.COMIC_VINE -> if (Settings.hasComicVine) null else "Ahora no"
+        WelcomeStep.METRON -> if (Settings.hasMetron) null else "Saltar"
+        WelcomeStep.DONE -> "Ir al Inicio"
         else -> null
     }
 
@@ -139,28 +145,29 @@ fun WelcomeScreen(onFinish: (toLibrary: Boolean) -> Unit) {
                 },
                 label = "paso",
                 modifier = Modifier.weight(1f),
-            ) { current ->
+            ) { shown ->
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 8.dp),
                        verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    when (current) {
-                        0 -> HelloPage()
-                        1 -> ComicVinePage(cvKey) { cvKey = it }
-                        2 -> MetronPage(metronUser, metronPassword, { metronUser = it }, { metronPassword = it })
-                        3 -> MarvelPage()
-                        else -> DonePage()
+                    when (steps[shown.coerceIn(0, last)]) {
+                        WelcomeStep.HELLO -> HelloPage()
+                        WelcomeStep.ACCOUNT -> AccountPage { go(1) }
+                        WelcomeStep.COMIC_VINE -> ComicVinePage(cvKey) { cvKey = it }
+                        WelcomeStep.METRON -> MetronPage(metronUser, metronPassword, { metronUser = it }, { metronPassword = it })
+                        WelcomeStep.MARVEL -> MarvelPage()
+                        WelcomeStep.DONE -> DonePage()
                     }
                 }
             }
 
             // Abajo: botón principal y, a veces, uno para saltear.
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp)) {
-                PrimaryButton(primaryTitle, enabled = primaryEnabled) {
+                if (primaryTitle != null) PrimaryButton(primaryTitle, enabled = primaryEnabled) {
                     when {
                         // Sin nada escrito, el botón abre la página para conseguir la clave (AccountSignUp.kt).
-                        step == 1 && !Settings.hasComicVine && cvKey.isBlank() -> { AccountSignUp.open = SignUpService.COMIC_VINE; return@PrimaryButton }
-                        step == 2 && !Settings.hasMetron && metronUser.isBlank() -> { AccountSignUp.open = SignUpService.METRON; return@PrimaryButton }
-                        step == 1 && !Settings.hasComicVine -> { Settings.saveComicVineKey(cvKey); cvKey = "" }
-                        step == 2 && !Settings.hasMetron -> { Settings.saveMetron(metronUser, metronPassword); metronPassword = "" }
+                        current == WelcomeStep.COMIC_VINE && !Settings.hasComicVine && cvKey.isBlank() -> { AccountSignUp.open = SignUpService.COMIC_VINE; return@PrimaryButton }
+                        current == WelcomeStep.METRON && !Settings.hasMetron && metronUser.isBlank() -> { AccountSignUp.open = SignUpService.METRON; return@PrimaryButton }
+                        current == WelcomeStep.COMIC_VINE && !Settings.hasComicVine -> { Settings.saveComicVineKey(cvKey); cvKey = "" }
+                        current == WelcomeStep.METRON && !Settings.hasMetron -> { Settings.saveMetron(metronUser, metronPassword); metronPassword = "" }
                         step == last -> { onFinish(true); return@PrimaryButton }
                     }
                     go(1)
@@ -172,6 +179,20 @@ fun WelcomeScreen(onFinish: (toLibrary: Boolean) -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+private enum class WelcomeStep { HELLO, ACCOUNT, COMIC_VINE, METRON, MARVEL, DONE }
+
+@Composable
+private fun AccountPage(onDone: () -> Unit) {
+    Header(Icons.Filled.Person, "Tu cuenta", "Guarda lo que leíste, tus listas y puntajes para cuando cambies de teléfono, y te deja entrar a comunidades con tus amigos. Es gratis y opcional.")
+    when {
+        !Community.isLoggedIn -> CommunityLoginCard(welcome = true, onDone = onDone)
+        else -> {
+            Saved("Entraste como @${Community.me?.username ?: Community.email}")
+            if (AccountProgress.status == AccountProgress.Status.WORKING) Text("Trayendo tu progreso…", color = AppColors.ink2)
         }
     }
 }
@@ -255,6 +276,7 @@ private fun DonePage() {
     Header(Icons.Filled.Verified, "¡Listo!",
            "Para empezar, importá tus cómics a la Biblioteca: desde la carpeta de Descargas, Google Drive o cualquier carpeta del teléfono.")
     Card {
+        if (CommonServer.isSet) Status("Tu cuenta", Community.isLoggedIn)
         Status("Comic Vine", Settings.hasComicVine)
         Status("Metron", Settings.hasMetron)
         Status("Marvel Comics", Settings.marvelEnabled)

@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -298,7 +299,7 @@ fun PasteInviteButton(onPaste: (String) -> Unit) {
     SecondaryButton("Pegar", Icons.Filled.ContentPaste) {
         val text = clipboard.getText()?.text ?: ""
         // Si se copió el mensaje entero de la invitación, se queda solo con el código.
-        val code = Regex("CU1-[A-Za-z0-9+/=_-]+").find(text)?.value ?: text.trim()
+        val code = Regex("CU[1C]-[A-Za-z0-9+/=_-]+").find(text)?.value ?: text.trim()
         onPaste(code)
     }
 }
@@ -342,7 +343,7 @@ fun ScanInviteButton(onCode: (String) -> Unit) {
             com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options).startScan()
                 .addOnSuccessListener { barcode ->
                     val text = barcode.rawValue ?: ""
-                    val code = Regex("CU1-[A-Za-z0-9+/=_-]+").find(text)?.value
+                    val code = Regex("CU[1C]-[A-Za-z0-9+/=_-]+").find(text)?.value
                     if (code != null) onCode(code) else error = "Ese QR no es una invitación de Cómic Unlimited."
                 }
                 .addOnFailureListener {
@@ -352,3 +353,75 @@ fun ScanInviteButton(onCode: (String) -> Unit) {
     }
     error?.let { Text(it, color = AppColors.accent, style = MaterialTheme.typography.bodySmall) }
 }
+
+// MARK: - Tu cuenta (0.21): la de Cómic Unlimited, con tu progreso guardado
+
+@Composable
+fun AccountScreen() {
+    var copied by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    Page("Tu cuenta") {
+        item {
+            if (!Community.isLoggedIn) { CommunityLoginCard(); return@item }
+            SectionTitle("Cuenta")
+            Card {
+                Text("@${Community.me?.username ?: ""}", color = AppColors.ink, fontWeight = FontWeight.Bold)
+                Text(Community.email, color = AppColors.ink2)
+                AccentLink("Editar mi perfil") { Nav.push(Route.EditProfile) }
+                AccentLink("Cambiar el nombre de usuario") { Nav.push(Route.ChangeUsername) }
+                AccentLink("Cambiar la contraseña") { Nav.push(Route.ChangePassword) }
+                AccentLink("Silenciados" + if (Community.muted.isNotEmpty()) " (${Community.muted.size})" else "") { Nav.push(Route.MutedPeople) }
+                SecondaryButton("Salir de tu cuenta") { Community.signOut(); Nav.pop() }
+            }
+            ProgressSection()
+            SectionTitle("Avanzado")
+            Card {
+                Community.spaces.filter { it.id != Community.activeID }.forEach { space ->
+                    AccentLink("Ver ${space.name}") { Community.switchTo(space.id); Nav.pop() }
+                }
+                AccentLink("Usar otro servidor") { Community.addingSpace = true; Nav.pop(); Nav.selectTab(Tab.COMUNIDAD) }
+                AccentLink(if (copied) "¡Copiado!" else "Copiar el texto de la base de datos") { clipboard.setText(AnnotatedString(CommunitySetup.UPDATE_V3)); copied = true }
+                Hint("No hace falta tocar nada de esto. Es para quien administra un servidor propio de Supabase.")
+            }
+            TextButton(onClick = { Nav.push(Route.DeleteAccount) }, modifier = Modifier.padding(top = 12.dp)) {
+                Text("Borrar mi cuenta", color = AppColors.danger, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun ProgressSection() {
+    val scope = rememberCoroutineScope()
+    var confirm by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    SectionTitle("Tu progreso")
+    Card {
+        SwitchLine("Guardar mi progreso en la cuenta", AccountProgress.enabled) { error = null; AccountProgress.turn(it) }
+        Text(when {
+            !AccountProgress.enabled -> "Apagado: lo nuevo queda solo en este teléfono."
+            AccountProgress.status == AccountProgress.Status.WORKING -> "Guardando…"
+            AccountProgress.status == AccountProgress.Status.UNAVAILABLE -> "El servidor todavía no tiene esta función."
+            AccountProgress.savedAt == 0L -> "Todavía no se guardó."
+            else -> ago(AccountProgress.savedAt).let { "Guardado " + if (it == "ahora") "recién" else it }
+        }, color = AppColors.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+        AccountProgress.message?.let { ErrorText(it) }
+        ErrorText(error)
+        Hint("Lo leído, tus listas, puntajes, rutas, medallas, historial y por dónde ibas. Entrá con tu cuenta en otro teléfono y aparece todo. Los archivos de los cómics no se guardan: al importarlos de nuevo, siguen donde los dejaste. Las claves de Comic Vine, Metron y Marvel tampoco.")
+        if (AccountProgress.isOn) AccentLink("Guardar ahora") { AppFiles.scope.launch { AccountProgress.sync() } }
+        AccentLink("Borrar lo guardado en la cuenta") { confirm = true }
+    }
+    if (confirm) ConfirmDialog("¿Borrar tu progreso de la cuenta?", "Lo de este teléfono queda. Se apaga el guardado; lo podés prender de nuevo cuando quieras.", "Borrar", { confirm = false }) {
+        scope.launch { error = runCatching { AccountProgress.forget() }.exceptionOrNull()?.let(Community::explain) }
+    }
+}
+
+/** Entraste con otra cuenta en un teléfono que ya tenía el progreso de alguien. */
+@Composable
+fun ProgressOwnerDialog() = androidx.compose.material3.AlertDialog(
+    onDismissRequest = {}, containerColor = AppColors.card,
+    title = { Text("¿Sumar lo de este teléfono a tu cuenta?", color = AppColors.ink) },
+    text = { Text("Lo leído, las listas y los puntajes que hay acá se guardaban en otra cuenta. Si es tuyo, sumalo. Si es de otra persona, no: entonces en este teléfono no se guarda ni se trae nada.", color = AppColors.ink2) },
+    confirmButton = { TextButton(onClick = { AccountProgress.answerOwner(true) }) { Text("Es mío, sumarlo", color = AppColors.accent) } },
+    dismissButton = { TextButton(onClick = { AccountProgress.answerOwner(false) }) { Text("No", color = AppColors.ink2) } },
+)

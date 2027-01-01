@@ -68,8 +68,10 @@ fun SettingsScreen() {
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle("Cuentas")
         SettingsRow(Icons.Filled.Key, "Cuentas", "Comic Vine, Metron y Marvel Comics") { Nav.push(Route.Accounts) }
-        if (Community.isLoggedIn) {
-            SettingsRow(Icons.Filled.Group, "Comunidad", "Tu cuenta, contraseña, comunidades y silenciados") { Nav.push(Route.CommunitySettings) }
+        if (Community.isLoggedIn || CommonServer.isSet) {
+            SettingsRow(Icons.Filled.Group, "Tu cuenta", if (Community.isLoggedIn) "Progreso guardado, contraseña y silenciados" else "Guarda tu progreso y te deja entrar a comunidades") {
+                Nav.push(Route.CommunitySettings)
+            }
         }
 
         SectionTitle("Apariencia")
@@ -123,7 +125,7 @@ fun SettingsScreen() {
         AppUpdateRow()
         SettingsRow(Icons.Filled.NetworkCheck, "Revisar conexión", "Prueba si Metron y Comic Vine responden") { Nav.push(Route.Diagnostics) }
         SettingsRow(Icons.Filled.WavingHand, "Ver la bienvenida otra vez", "La guía del principio, para cargar las cuentas") { Settings.setWelcome(false) }
-        Text("Tus listas, puntajes, estadísticas y cuentas quedan guardados solo en este teléfono. Datos y portadas: Comic Vine y Metron. Las portadas pertenecen a sus editoriales.",
+        Text((if (AccountProgress.isOn) "Tus listas, puntajes y lo que leíste se guardan en tu cuenta; los archivos de los cómics y las claves, solo en este teléfono." else "Tus listas, puntajes, estadísticas y cuentas quedan guardados solo en este teléfono.") + " Datos y portadas: Comic Vine y Metron. Las portadas pertenecen a sus editoriales.",
              color = AppColors.ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 14.dp))
         Text("Cómic Unlimited para Android · versión $version", color = AppColors.ink2, style = MaterialTheme.typography.bodySmall,
              modifier = Modifier.padding(bottom = 28.dp))
