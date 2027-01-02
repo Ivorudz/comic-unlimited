@@ -12,6 +12,7 @@ on:
       - "android/**"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch: # permite lanzarlo a mano desde la pestaña Actions
+  # Lanzado a mano desde una rama de borrador, solo prueba que compile: no guarda ni publica nada.
 
 permissions:
   contents: write # necesario para crear la Release
@@ -68,12 +69,14 @@ jobs:
           ls -lh ComicUnlimited.ipa
 
       - name: Guardar el .ipa como artefacto (copia de respaldo)
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude/')
         uses: actions/upload-artifact@v4
         with:
           name: ComicUnlimited-ipa
           path: ComicUnlimited.ipa
 
       - name: Publicar la Release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -93,6 +96,7 @@ jobs:
       # Si el mismo cambio también armó la versión de Android y ya está lista,
       # se suma el .apk a esta misma Release (las dos juntas).
       - name: Sumar el .apk de Android si salió del mismo cambio
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude/')
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
